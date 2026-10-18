@@ -68,7 +68,7 @@ def fill_live_shares(rows, live_traits):
             out.append(r)        # not on the field: keep the sheet's own (0) shares, never the live blend
             continue
         t = by_key.get(match_key(r.get("player_name", ""))) if r.get("player_name") else None
-        if t is not None and (r.get("hand_edit") or "").strip().upper() != "TRUE":
+        if t is not None and (r.get("hand_edit") or "").strip().upper() not in ("TRUE", "LOCK"):
             for col in SHARE_COLS:
                 v = _live_share(t, col)
                 if v is not None:

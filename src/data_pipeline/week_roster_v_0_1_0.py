@@ -166,7 +166,12 @@ def resolve_week_rows(rows, week):
         out_rows.append(nr)
         # A force-activated reserve player is on the field, so it can also
         # absorb a same-position teammate's pooled share.
-        if (slot in ACTIVE_SLOTS or (forced and slot in RESERVE_SLOTS)) and not dfs_out:
+        # hand_edit=LOCK (2026-10-17): like TRUE, but ALSO refuses a teammate's pooled
+        # share (TRUE rows still absorb it, which hand-sized rows elsewhere rely on).
+        # Without it PHI's RBs hand-set to 12% total targets came out at 27%, because
+        # Barkley/Bigsby/Shipley's pooled share was poured onto them.
+        hand = (r.get("hand_edit") or "").strip().upper() == "LOCK"
+        if (slot in ACTIVE_SLOTS or (forced and slot in RESERVE_SLOTS)) and not dfs_out and not hand:
             recipients_by_pos.setdefault(r.get("pos"), []).append(nr)
 
     report = []
@@ -223,7 +228,7 @@ def normalize_team_shares(rows, target=1.0):
     players = [r for r in out_rows if is_player_row(r)]
     report = []
     for f in SHARE_FIELDS:
-        fixed = [r for r in players if (r.get("hand_edit") or "").strip().upper() == "TRUE"]
+        fixed = [r for r in players if (r.get("hand_edit") or "").strip().upper() in ("TRUE", "LOCK")]
         free = [r for r in players if r not in fixed]
         total = sum(_num(r.get(f)) for r in players)
         if total <= 0 or abs(total - target) < 1e-6:
