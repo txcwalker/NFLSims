@@ -9,6 +9,15 @@
 
 ---
 
+### [2026-10-18] Handoff from Claude Sonnet 5.5 (week 6 injuries, trades, totals)
+
+- **Week 6 news applied** (season_long sheets, `dfs_status_ledger.json`, week_06 sheets): Harrison ARI->HOU (10% targets); Montgomery IR (return wk9), Marks 78% carries; Love out; Bourne .16 / Brooks .11 targets; Coker held .209; CAR Etienne active (20% carries); PHI McKee starts (neutral cpoe override, wk6), Bigsby IR wk8, Pierce starts with Steele/Blue promoted, RBs locked ~12% targets; NE Hollins IR (wk10), KC Thornton out for season; BAL Huntley starts (cpoe 2.2, sack .08, scramble .045, TTT 2.72, carries 2%). Stale ledger "out"s flipped active for players not on the wk6 injury report (non-active sheet slots skipped). NFL.com text was cut off for WAS/SF, so their statuses were not applied.
+- **New: `hand_edit=LOCK`** (week_roster / build_week_overrides / audit): like TRUE but the row also refuses a teammate's pooled share. TRUE rows still absorb pools (other teams' hand-sized rows rely on that). `avg_time_to_throw_sec` is now a valid `qb_rate_overrides.csv` field.
+- **Game totals (boost NOT stored, same as DET@ARI):** CHI@ATL and ARI@LA sim totals were ~42; Cam asked for 49.5. Ran with `NFL_SIM_GAIN_BOOST="CHI:1.145,ATL:1.135,ARI:1.12,LA:1.135"`; result CHI 25.6 / ATL 23.6 (49.2), ARI 20.5 / LA 28.9 (49.5). **Any resim of either game must pass the same env var or it reverts to ~42.**
+- `data/dk_main_slate_pins.json` is rewritten by a background process; left uncommitted.
+
+---
+
 ### [2026-10-13] Handoff from Claude Sonnet 5.5 (week share normalization)
 
 - Week sheets now ALWAYS normalize to 1.0: `normalize_team_shares()` in [src/data_pipeline/week_roster_v_0_1_0.py](src/data_pipeline/week_roster_v_0_1_0.py), called at the end of `build_team_week_rows` (so build_week_overrides, the Game Explorer toggle path and later-week rebuilds all get it). Each of the 6 share columns is scaled separately; `hand_edit=TRUE` rows held fixed, blended rows fill the remainder. Before: active players summed to ~1.2 league-wide (carry 38.6 / target 37.2 vs 32 ideal) and the raw shares are model features (air-yards/YAC/rush models), not just sampling weights.
