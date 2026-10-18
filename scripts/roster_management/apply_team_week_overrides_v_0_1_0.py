@@ -146,7 +146,7 @@ QB_RATE_OVERRIDES_PATH = os.path.join("data", "overrides", "2026", "qb_rate_over
 # AND splits.primary (the copy game_engine.py's zone vectors read); cpoe is
 # additionally written to the redzone/goalline splits, where tiny-sample zone
 # CPOE values (e.g. +39) otherwise bypass the override.
-QB_OVERRIDE_FIELDS = ("cpoe", "avg_air_yards_per_att", "sack_rate", "scramble_rate")
+QB_OVERRIDE_FIELDS = ("cpoe", "avg_air_yards_per_att", "sack_rate", "scramble_rate", "avg_time_to_throw_sec")
 
 
 def apply_qb_rate_overrides(traits, team, week, path=QB_RATE_OVERRIDES_PATH):
