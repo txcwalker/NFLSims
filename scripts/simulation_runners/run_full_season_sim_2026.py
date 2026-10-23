@@ -252,6 +252,9 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
         "data/dna/*.json",
         "data/dna/*.csv",
         f"data/external/schedule_{SIM_YEAR}.csv",
+        # Engine code: a game_engine.py change (e.g. the 2026-10-23 goal-to-go fix) must invalidate the
+        # cache too, or the old numbers are silently reused until someone deletes the parquet by hand.
+        "src/nfl_sim/game_engine.py",
     ]
     if WEEK_AWARE_ROSTERS:
         cache_input_globs += [
