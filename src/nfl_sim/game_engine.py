@@ -2966,6 +2966,29 @@ class NFLGameEngine:
         self.last_play_rusher_name = play_rusher
         self.last_play_is_normal_play = normal_play
 
+        # Goal-to-go: runs last, after every branch above (first down, possession
+        # change, kickoff, penalty, sack) has finished writing `distance`.
+        self._cap_distance_to_goal()
+
+    def _cap_distance_to_goal(self):
+        """Enforce distance-to-go <= yards-to-goal-line ("1st and goal").
+
+        Inputs : self.distance, self.yardline_100 (int32 arrays, length N; mutated in place).
+        Outputs: self.distance, capped at max(yardline_100, 1) for every lane.
+        Purpose: first downs, kickoffs and possession changes all reset `distance` to 10
+        without looking at field position, so a team first-downing to the 3 was "1st and 10
+        at the 3" -- and after a 2-yard gain "2nd and 8 at the 1". Play selection, the
+        completion/air-yards/YAC/rush models and the 4th-down decision all read `distance`
+        and were trained on real data where it is always capped, so goal-line snaps were
+        off-distribution (sim passed 55% at the 1 vs 29% real). Called once at the end of
+        simulate_play_step -- one call site instead of patching each `= 10` -- so the
+        invariant holds at the start of every play. max(.., 1) keeps a lane that is exactly
+        on the goal line (yardline 0, TD already scored and awaiting kickoff) at distance 1
+        instead of 0. Sacks and offensive penalties move distance and yardline together, so
+        a lane they push back past the cap is unaffected. Found 2026-10-23, see
+        docs/eda_outputs/touchdown_lengths/README.md."""
+        np.minimum(self.distance, np.maximum(self.yardline_100, 1), out=self.distance)
+
     def _sample_pace_runoff(self, mask):
         """
         Vectorized bootstrap sample from the clock_pace_v_0_1_0 empirical pools

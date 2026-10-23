@@ -17,5 +17,6 @@ This folder contains one-off and recurring EDA/diagnostic scripts used to compar
 * **`diagnose_scoring_efficiency.py`**: Broader scoring/efficiency diagnostics using real PBP data.
 * **`fit_return_distributions.py`**: Fits statistical distributions for kick/punt return yardage.
 * **`run_returns_eda.py`**: EDA on kick/punt return outcomes.
+* **`analyze_touchdown_lengths.py`**: 1-yard TD share by season/team and TD-length histogram, 2021-2025 + current season (2026-10-23). Output: `docs/eda_outputs/touchdown_lengths/`.
 * **`inspect_single_game.py`**: Single-game inspection/debug utility.
 * **`test_sacks_diversion_hypothesis.py`**: Tests whether gate 2's raw (pre-diversion) sack probability already approximates the real recorded sack rate — see AGENTS.md §11.11.

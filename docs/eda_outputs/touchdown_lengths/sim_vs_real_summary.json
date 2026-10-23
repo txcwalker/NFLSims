@@ -1,0 +1,36 @@
+{
+  "sim_games": 2560,
+  "sim_tds": 11839,
+  "sim_zero_length_tds_dropped": 0,
+  "real_tds": 6447,
+  "one_yd_pct": {
+    "real": 15.53,
+    "sim": 21.41
+  },
+  "median_len": {
+    "real": 7.0,
+    "sim": 6.0
+  },
+  "mean_len": {
+    "real": 14.2,
+    "sim": 11.86
+  },
+  "off_tds_per_game_sim": 4.625,
+  "by_kind": {
+    "rush": {
+      "real_one_yd_pct": 30.37,
+      "sim_one_yd_pct": 43.71,
+      "real_share_of_tds_pct": 38.51,
+      "sim_share_of_tds_pct": 36.68
+    },
+    "pass": {
+      "real_one_yd_pct": 6.23,
+      "sim_one_yd_pct": 8.5,
+      "real_share_of_tds_pct": 61.49,
+      "sim_share_of_tds_pct": 63.32
+    }
+  },
+  "bucket_chi2_p": 3.432831899085342e-97,
+  "ks_stat": 0.0802,
+  "ks_p": 8.187345313167041e-24
+}
