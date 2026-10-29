@@ -245,7 +245,9 @@ function ContestPicker({ dkContests, setSettings }) {
 
   const matches = filter.trim()
     ? dkContests.filter(c => c.name && c.name.toLowerCase().includes(filter.trim().toLowerCase()))
-    : dkContests.slice(0, 100); // unfiltered default view: biggest contests first (dkContests is pre-sorted by entries)
+    // unfiltered default view: biggest live contests first (dkContests is pre-sorted by entries, live
+    // before closed), plus the biggest filled/locked ones so they stay reachable without a search.
+    : [...dkContests.filter(c => !c.closed).slice(0, 100), ...dkContests.filter(c => c.closed).slice(0, 30)];
 
   const applyContest = async (contestId) => {
     const c = dkContests.find(c => String(c.contest_id) === contestId);
@@ -309,7 +311,7 @@ function ContestPicker({ dkContests, setSettings }) {
         </option>
         {matches.map(c => (
           <option key={c.contest_id} value={c.contest_id}>
-            {c.name} — ${c.entry_fee} entry, ${Number(c.prize_pool).toLocaleString()} pool
+            {c.closed ? '[filled/locked] ' : ''}{c.name} — ${c.entry_fee} entry, ${Number(c.prize_pool).toLocaleString()} pool
           </option>
         ))}
       </select>

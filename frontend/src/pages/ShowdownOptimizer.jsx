@@ -1226,7 +1226,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
               const q = contestFilter.trim().toLowerCase();
               const matches = q
                 ? dkContests.filter(c => c.name && c.name.toLowerCase().includes(q))
-                : dkContests.slice(0, 150);   // biggest first (feed is pre-sorted by entries)
+                : [...dkContests.filter(c => !c.closed).slice(0, 150), ...dkContests.filter(c => c.closed).slice(0, 30)];   // biggest first (feed is pre-sorted by entries, live before filled/locked)
               return (
                 <div style={{ marginBottom: '10px' }}>
                   <label style={labelStyle}>Live DK Contest</label>
@@ -1240,7 +1240,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                     </option>
                     {matches.map(c => (
                       <option key={c.contest_id} value={c.contest_id}>
-                        {c.name} — ${c.entry_fee}, {Number(c.max_entries || 0).toLocaleString()} max
+                        {c.closed ? '[filled/locked] ' : ''}{c.name} — ${c.entry_fee}, {Number(c.max_entries || 0).toLocaleString()} max
                       </option>
                     ))}
                   </select>
@@ -1248,7 +1248,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                     {contestStatus === 'loading' && 'Fetching payout table…'}
                     {contestStatus === 'ok' && `✓ Entry $, field size & paying spots filled; EV uses this contest's real payout table (${settings.payoutStructure?.length} tiers).`}
                     {contestStatus === 'error' && "Entry $ & field size filled — no cash payout table for this contest, using the type-shaped estimate."}
-                    {contestStatus === '' && `${dkContests.length} live contests on this slate.`}
+                    {contestStatus === '' && `${dkContests.filter(c => !c.closed).length} live contests on this slate` + (dkContests.some(c => c.closed) ? ` (+${dkContests.filter(c => c.closed).length} filled/locked, still selectable).` : '.')}
                   </div>
                 </div>
               );

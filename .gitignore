@@ -149,3 +149,6 @@ data/workspace/
 data/eval/*/player_actuals_week.parquet
 # Evaluation per-week grading cache (src/evaluation/rankings_eval.py) -- rebuilt automatically.
 data/eval/*/_cache/
+
+# DK contest ledger (2026-10-29): rolling cache of lobby contests, regenerates itself
+data/dk_contest_ledger.json

@@ -59,6 +59,12 @@ SHOWDOWN_IGNORE_PATH = os.path.join(BASE_DIR, "data", "overrides", "2026", "dk_s
 
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 
+# Every contest any lobby pull has shown, kept after DK drops it from the lobby
+# (fill / lock) so the Optimizer's contest picker can still offer it. See
+# _update_contest_ledger(). Small, regenerates itself, gitignored.
+CONTEST_LEDGER_PATH = os.path.join(BASE_DIR, "data", "dk_contest_ledger.json")
+CONTEST_LEDGER_KEEP_DAYS = 28
+
 # In-process cache, split in two because the two DK calls have different
 # scopes: the lobby (contests + slate list) is one fetch that covers every
 # slate, while draftables (salaries) is one fetch per slate and only needed
@@ -518,6 +524,67 @@ def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optio
     return slates
 
 
+def _load_contest_ledger() -> Dict[str, Dict[str, Any]]:
+    """Reads the contest ledger: {str(draft_group_id): {str(contest_id): contest
+    dict + "last_seen" (epoch s)}}. Missing/corrupt file -> {} (fail-soft)."""
+    try:
+        with open(CONTEST_LEDGER_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _update_contest_ledger(contests_by_dg: Dict[int, List[Dict[str, Any]]]) -> None:
+    """Merges the contests seen in this lobby pull into the on-disk ledger.
+
+    Inputs:  contests_by_dg -- {draft_group_id: [contest dict, ...]} straight
+             from _extract_contests().
+    Output:  none; rewrites CONTEST_LEDGER_PATH atomically. Never raises.
+    Purpose: DK drops a contest from the lobby the moment it fills or locks,
+             which made it vanish from the Optimizer's contest picker even
+             though DK's contest-detail endpoint (and so the real payout
+             table) keeps answering for it. Remembering every contest each
+             lobby pull has ever shown lets get_dk_contests() keep offering
+             the ones that left. Entries are refreshed in place while the
+             contest is live and pruned CONTEST_LEDGER_KEEP_DAYS after the
+             last sighting, which keeps the file small (~0.4 MB per draft
+             group)."""
+    try:
+        now = time.time()
+        cutoff = now - CONTEST_LEDGER_KEEP_DAYS * 86400
+        ledger = _load_contest_ledger()
+        for dg, contests in contests_by_dg.items():
+            slot = ledger.setdefault(str(dg), {})
+            for c in contests:
+                if c.get("contest_id") is not None:
+                    slot[str(c["contest_id"])] = {**c, "last_seen": now}
+        for dg in list(ledger):
+            ledger[dg] = {cid: c for cid, c in ledger[dg].items() if c.get("last_seen", 0) >= cutoff}
+            if not ledger[dg]:
+                del ledger[dg]
+        os.makedirs(os.path.dirname(CONTEST_LEDGER_PATH), exist_ok=True)
+        tmp = CONTEST_LEDGER_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(ledger, f, separators=(",", ":"))
+        os.replace(tmp, CONTEST_LEDGER_PATH)
+    except Exception as e:
+        print(f"DK scraper: contest ledger update failed: {e}")
+
+
+def _closed_contests(draft_group_id: int, live: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Ledger contests for this draft group that the live lobby no longer
+    lists (filled or locked), flagged closed=True, biggest first. `last_seen`
+    is dropped; current_entries is the last count DK showed (stale)."""
+    live_ids = {str(c.get("contest_id")) for c in live}
+    out = []
+    for cid, c in _load_contest_ledger().get(str(draft_group_id), {}).items():
+        if cid in live_ids:
+            continue
+        out.append({**{k: v for k, v in c.items() if k != "last_seen"}, "closed": True})
+    out.sort(key=lambda c: c.get("current_entries") or 0, reverse=True)
+    return out
+
+
 def _refresh_lobby() -> None:
     """Fetches the lobby once and populates every slate's contest list plus
     the discoverable slate menu -- this is the only call needed to answer
@@ -531,6 +598,7 @@ def _refresh_lobby() -> None:
     dg_ids = {c.get("dg") for c in contests if c.get("dg") is not None}
     contests_by_dg = {dg: _extract_contests(contests, dg) for dg in dg_ids}
     slates = _build_slates(contests, dg_ids, default_dg)
+    _update_contest_ledger(contests_by_dg)
 
     _lobby_cache.update({
         "fetched_at": time.time(),
@@ -1007,11 +1075,14 @@ def get_dk_contests(draft_group_id: Optional[int] = None, force_refresh: bool = 
     """
     _maybe_refresh_lobby(force_refresh)
     dg = draft_group_id if draft_group_id is not None else _lobby_cache["default_draft_group_id"]
+    live = _lobby_cache["contests_by_dg"].get(dg, []) if dg is not None else []
     return {
         "draft_group_id": dg,
         "fetched_at": _lobby_cache["fetched_at"],
         "is_live": _lobby_cache["fetched_at"] is not None,
-        "contests": _lobby_cache["contests_by_dg"].get(dg, []) if dg is not None else [],
+        # Live contests first, then ones that left the lobby (closed=True) --
+        # callers that only want live ones filter on `not c.get("closed")`.
+        "contests": live + (_closed_contests(dg, live) if dg is not None else []),
     }
 
 
