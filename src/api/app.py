@@ -56,6 +56,7 @@ from src.api import sim_replay_store
 from src.api import account_store
 from src.api import cash_pool_store
 from src.api import week_freeze
+from src.api import injury_report_job
 from src.api.lineup_stats import (
     get_default_payout_structure as _get_default_payout_structure,
     compute_lineup_field_stats_batch as _compute_lineup_field_stats_batch,
@@ -2152,6 +2153,27 @@ def post_refresh_vegas_lines(year: int = 2026):
         return refresh_vegas_lines(year)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Vegas line refresh failed: {e}")
+
+
+# -------------------------------------------------------------------------
+# DK INJURY REPORT (2026-11-05) -- see docs/injury_report/README.md.
+# Report only: nothing here touches rosters, overrides or the status ledger.
+# -------------------------------------------------------------------------
+@app.get("/api/injury_report")
+def get_injury_report():
+    """The last good injury report plus the state of any run in progress:
+    {"report": {...} | null, "run": {state, phase, done, total, error, ...}}.
+    `report` is null until the first run has finished."""
+    return {"report": injury_report_job.read_latest(), "run": injury_report_job.get_status()}
+
+
+@app.post("/api/injury_report/refresh")
+def post_injury_report_refresh():
+    """Button-triggered run (like the Vegas lines button, but ~2 minutes, so it
+    runs in a background thread and the page polls GET /api/injury_report for
+    progress). Starting while a run is already going is harmless: it returns the
+    running status with started=false."""
+    return injury_report_job.start_run()
 
 
 # -------------------------------------------------------------------------

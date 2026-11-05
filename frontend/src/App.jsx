@@ -21,6 +21,7 @@ import Leverage from './pages/Leverage'
 import PropMarkets from './pages/PropMarkets'
 import PickemLines from './pages/PickemLines'
 import PickemResults from './pages/PickemResults'
+import InjuryReport from './pages/InjuryReport'
 import './App.css'
 
 export default function App() {
@@ -343,6 +344,8 @@ export default function App() {
             setSelectedDraftGroupId={setSelectedDraftGroupId}
           />
         );
+      case 'injury_report':
+        return <InjuryReport />;
       case 'props':
         return <PropMarkets weeks={weeks} selectedWeek={selectedWeek} setSelectedWeek={setSelectedWeek} />;
       case 'pickem_lines':
@@ -363,7 +366,7 @@ export default function App() {
       display: 'flex',
       flexDirection: 'column',
       minHeight: '100vh',
-      maxWidth: (currentPage === 'optimizer' || currentPage === 'showdown_optimizer' || currentPage === 'shortlist' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
+      maxWidth: (currentPage === 'optimizer' || currentPage === 'showdown_optimizer' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
       margin: '0 auto',
       padding: '20px',
       boxSizing: 'border-box'

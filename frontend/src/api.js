@@ -397,6 +397,28 @@ export const ApiService = {
     return res.json();
   },
 
+  // DK injury report (2026-11-05, pages/InjuryReport.jsx). Same rule as
+  // refreshVegasLines: no safeFetch -- a silent mock fallback would show a fake
+  // report. getInjuryReport -> {report: {...}|null, run: {state, phase, done, total, error}};
+  // runInjuryReport starts the ~2 min background run (poll getInjuryReport for progress).
+  async getInjuryReport() {
+    const res = await fetch(`${API_BASE}/injury_report`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async runInjuryReport() {
+    const res = await fetch(`${API_BASE}/injury_report/refresh`, { method: 'POST' });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   async getWeekProjections(week, draftGroupId) {
     const fallback = {
       week: week,

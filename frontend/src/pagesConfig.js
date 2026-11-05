@@ -141,6 +141,14 @@ export const PAGES = [
     description: 'Median, ceiling, optimal-lineup rate, projected ownership, and box-score volume stats (attempts/yards/TDs/catches) for every player -- leverage = optimal% - own%.'
   },
   {
+    id: 'injury_report',
+    label: 'Injury Report',
+    showInNavbar: true,
+    category: 'tool',
+    icon: '🩹',
+    description: 'Every player DraftKings tags Q / D / OUT / IR, with the newest RotoWire blurbs read into one call (Out, In, Questionable trending In / Out) -- a research starting point; the official team reports stay the source of truth.'
+  },
+  {
     id: 'props',
     label: 'Prop Bet Finder',
     showInNavbar: true,
