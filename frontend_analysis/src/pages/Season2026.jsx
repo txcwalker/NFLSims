@@ -22,8 +22,8 @@ const SUB_TABS = ['Standings', 'Leaders', 'Team Stats', 'Matchups', 'Teams'];
 // ---------------------------------------------------------------------------
 // MAIN PAGE
 // ---------------------------------------------------------------------------
-function Season2026() {
-  const [subTab, setSubTab] = useState('Standings');
+function Season2026({ initialTab, initialPos }) {
+  const [subTab, setSubTab] = useState(SUB_TABS.includes(initialTab) ? initialTab : 'Standings');
   const [loading, setLoading] = useState(true);
   const [standings, setStandings] = useState([]);
   const [teamStats, setTeamStats] = useState([]);
@@ -71,7 +71,7 @@ function Season2026() {
       ) : (
         <>
           {subTab === 'Standings' && <StandingsTab standings={standings} />}
-          {subTab === 'Leaders' && <LeadersTab leaders={leaders} />}
+          {subTab === 'Leaders' && <LeadersTab leaders={leaders} initialPos={initialPos} />}
           {subTab === 'Team Stats' && <TeamStatsTab teamStats={teamStats} />}
           {subTab === 'Matchups' && <MatchupsTab matchups={matchups} />}
           {subTab === 'Teams' && <TeamsTab teams={teams} />}

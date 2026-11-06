@@ -38,8 +38,8 @@ function LeadersTable({ rows, cols, defaultSort }) {
   );
 }
 
-function LeadersTab({ leaders }) {
-  const [pos, setPos] = useState('qb');
+function LeadersTab({ leaders, initialPos }) {
+  const [pos, setPos] = useState(['qb', 'rb', 'wr', 'te'].includes(initialPos) ? initialPos : 'qb');
   const [scope, setScope] = useState('overall');
   const positions = [['qb', 'QB'], ['rb', 'RB'], ['wr', 'WR'], ['te', 'TE']];
   const rawData = leaders?.[scope === 'overall' ? 'overall' : 'rookies']?.[pos] || [];

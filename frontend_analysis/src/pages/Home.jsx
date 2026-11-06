@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { ApiService } from '../api';
 import { Play, Cpu, Award, Trophy, ArrowRight } from 'lucide-react';
+import LeaderCards from '../components/home/LeaderCards';
+import FeaturedArticle from '../components/home/FeaturedArticle';
+import AwardsWatch from '../components/home/AwardsWatch';
+import { SITE_NAME, SITE_TAGLINE } from '../siteConfig';
 
 // Formats a Date as ESPN's YYYYMMDD scoreboard param.
 function toEspnDate(d) {
@@ -67,12 +71,11 @@ function Home({ navigateTo }) {
 
   return (
     <div>
-      {/* Hero Strategic Overview */}
-      <div className="panel" style={{ marginBottom: '24px', background: 'linear-gradient(135deg, var(--bg-secondary) 0%, rgba(0, 242, 254, 0.03) 100%)' }}>
-        <h1 style={{ fontSize: '32px', marginBottom: '8px', color: 'var(--text-primary)' }}>TACTICAL COMMAND & STRATEGY CENTER</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '14px', maxWidth: '800px' }}>
-          Evaluate coaching aggressiveness, situation utilities, and live game dynamics driven by 10,000 parallel Monte Carlo simulation runs. Keep emotion out of the evaluation—track raw win probabilities and expected values.
-        </p>
+      {/* Title banner. "Deepthrow" is a placeholder name (Cam, 2026-11-06) -- it may
+          later belong to the chess-style evaluator only. Keep it in SITE_NAME below. */}
+      <div className="panel" style={{ marginBottom: '24px', padding: '28px 24px', background: 'linear-gradient(135deg, var(--bg-secondary) 0%, rgba(0, 242, 254, 0.03) 100%)' }}>
+        <h1 style={{ fontSize: '40px', letterSpacing: '0.08em', color: 'var(--text-primary)', margin: 0 }}>{SITE_NAME}</h1>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '6px' }}>{SITE_TAGLINE}</p>
       </div>
 
       {loading ? (
@@ -178,20 +181,9 @@ function Home({ navigateTo }) {
               ))}
             </div>
 
-            {/* Quick Strategic Actions */}
-            <h2 style={{ fontSize: '18px', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Command Tools</h2>
-            <div className="games-grid">
-              <div className="panel" style={{ cursor: 'pointer' }} onClick={() => navigateTo('fourth-downs')}>
-                <div style={{ color: 'var(--accent-orange)', marginBottom: '12px' }}><Cpu size={24} /></div>
-                <h3 style={{ fontSize: '16px', marginBottom: '6px' }}>4th Down Decision Explorer</h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  Evaluate actual live game calls or input your own parameters in the situational strategy sandbox.
-                </p>
-              </div>
-            </div>
           </div>
 
-          {/* Right Column: Top Contenders & Model Status */}
+          {/* Right Column: Top Contenders */}
           <div>
             <h2 style={{ fontSize: '18px', marginBottom: '16px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Top Contenders Summary</h2>
             <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -223,29 +215,47 @@ function Home({ navigateTo }) {
               </button>
             </div>
 
-            <div className="panel" style={{ marginTop: '24px', backgroundColor: 'var(--bg-tertiary)' }}>
-              <div className="panel-header" style={{ marginBottom: '8px', paddingBottom: '8px' }}>
-                <span className="panel-title" style={{ fontSize: '12px' }}><Award size={14} /> Analytics Status</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Win Probability Model:</span>
-                  <span style={{ color: 'var(--accent-green)' }}>ACTIVE</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>4th Down Mono-XGBoost:</span>
-                  <span style={{ color: 'var(--accent-green)' }}>ACTIVE</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Playoff Sim Iterations:</span>
-                  <span style={{ color: 'var(--accent-cyan)' }}>10,000 parallel</span>
-                </div>
-              </div>
-            </div>
           </div>
 
         </div>
       )}
+
+      {/* Stat leaders, weekly feature, awards. Article and awards are placeholders
+          until their data feeds exist (article store = phase 2; awards = prediction-
+          market odds, then an offseason sim model) -- null renders the empty state. */}
+      <LeaderCards navigateTo={navigateTo} />
+      <FeaturedArticle article={null} />
+      <AwardsWatch awards={null} />
+
+      {/* Page footer strip: tools + model status (moved down from the old hero area). */}
+      <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', marginTop: '40px', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
+        <div className="panel" style={{ flex: '1 1 320px', cursor: 'pointer' }} onClick={() => navigateTo('fourth-downs')}>
+          <div style={{ color: 'var(--accent-orange)', marginBottom: '10px' }}><Cpu size={22} /></div>
+          <h3 style={{ fontSize: '15px', marginBottom: '6px' }}>4th Down Decision Explorer</h3>
+          <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+            Evaluate actual live game calls or input your own parameters in the situational strategy sandbox.
+          </p>
+        </div>
+        <div className="panel" style={{ flex: '1 1 320px', backgroundColor: 'var(--bg-tertiary)' }}>
+          <div className="panel-header" style={{ marginBottom: '8px', paddingBottom: '8px' }}>
+            <span className="panel-title" style={{ fontSize: '12px' }}><Award size={14} /> Analytics Status</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Win Probability Model:</span>
+              <span style={{ color: 'var(--accent-green)' }}>ACTIVE</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>4th Down Mono-XGBoost:</span>
+              <span style={{ color: 'var(--accent-green)' }}>ACTIVE</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Playoff Sim Iterations:</span>
+              <span style={{ color: 'var(--accent-cyan)' }}>10,000 parallel</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
