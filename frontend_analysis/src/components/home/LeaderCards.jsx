@@ -35,10 +35,10 @@ const CARD_SPECS = {
     cols: [
       ['Yds', r => r.rYds_avg],
       ['Att', r => r.rAtt_avg],
-      // third element = "not available in the REAL (so-far) data": build_actual_season_stats_2026.py
-      // joins RB receiving from NGS, which doesn't list most RBs, so every RB shows 0 rec there.
-      ['Rec', r => r.rec_avg, true],
-      ['TD', r => (r.rTD_avg || 0) + (r.recTD_avg || 0)],
+      // Rushing only, on purpose (Cam, 2026-11-06): RB receiving is out of this card for now.
+      // The real-data feed has no RB receptions anyway (build_actual_season_stats_2026.py joins
+      // receiving from NGS, which omits most RBs). A receiving leaderboard is a separate to-do.
+      ['TD', r => r.rTD_avg],
     ],
   },
   wr: {
@@ -68,13 +68,14 @@ function fmt(n) {
   return Number.isInteger(n) ? String(n) : n.toFixed(Math.abs(n) < 100 ? 1 : 0);
 }
 
-function LeaderCard({ pos, rows, onOpen, actualScope }) {
+function LeaderCard({ pos, rows, onOpen }) {
   const spec = CARD_SPECS[pos];
   const top = useMemo(
     () => [...rows].sort((a, b) => (spec.cols[0][1](b) || 0) - (spec.cols[0][1](a) || 0)).slice(0, 5),
     [rows, spec]
   );
-  const gridCols = '1.6fr repeat(4, minmax(34px, 0.55fr))';
+  // Name column + one column per stat (RB has 3, the others 4).
+  const gridCols = `1.6fr repeat(${spec.cols.length}, minmax(34px, 0.55fr))`;
   return (
     <div className="panel" style={{ cursor: 'pointer', padding: '16px' }} onClick={onOpen}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
@@ -96,9 +97,9 @@ function LeaderCard({ pos, rows, onOpen, actualScope }) {
               <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.Player}</span>
               <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>{r.Team}</span>
             </div>
-            {spec.cols.map(([label, get, noActual], ci) => (
+            {spec.cols.map(([label, get], ci) => (
               <div key={label} style={{ textAlign: 'right', fontWeight: ci === 0 ? 700 : 400, color: ci === 0 ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                {noActual && actualScope ? '–' : fmt(get(r))}
+                {fmt(get(r))}
               </div>
             ))}
           </div>
@@ -143,13 +144,13 @@ function LeaderCards({ navigateTo }) {
       ) : (
         <div className="leaders-grid">
           {POSITIONS.map(pos => (
-            <LeaderCard key={pos} pos={pos} rows={data[pos] || []} onOpen={() => open(pos)} actualScope={scope === 'actual'} />
+            <LeaderCard key={pos} pos={pos} rows={data[pos] || []} onOpen={() => open(pos)} />
           ))}
         </div>
       )}
       <div style={{ color: 'var(--text-muted)', fontSize: '11px', marginTop: '8px' }}>
         {scope === 'actual'
-          ? 'Real 2026 totals through the last completed week. RB receptions are not in the real-data feed yet (shown as –).'
+          ? 'Real 2026 totals through the last completed week.'
           : 'Full-season simulated means: real results to date plus projected rest of schedule.'}
       </div>
     </section>

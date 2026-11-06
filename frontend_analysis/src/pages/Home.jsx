@@ -73,10 +73,14 @@ function Home({ navigateTo }) {
     <div>
       {/* Title banner. "Deepthrow" is a placeholder name (Cam, 2026-11-06) -- it may
           later belong to the chess-style evaluator only. Keep it in SITE_NAME below. */}
-      <div className="panel" style={{ marginBottom: '24px', padding: '28px 24px', background: 'linear-gradient(135deg, var(--bg-secondary) 0%, rgba(0, 242, 254, 0.03) 100%)' }}>
-        <h1 style={{ fontSize: '40px', letterSpacing: '0.08em', color: 'var(--text-primary)', margin: 0 }}>{SITE_NAME}</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '6px' }}>{SITE_TAGLINE}</p>
+      <div className="panel" style={{ marginBottom: '16px', padding: '20px 24px', background: 'linear-gradient(135deg, var(--bg-secondary) 0%, rgba(0, 242, 254, 0.03) 100%)' }}>
+        <h1 style={{ fontSize: '36px', letterSpacing: '0.08em', color: 'var(--text-primary)', margin: 0 }}>{SITE_NAME}</h1>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '4px' }}>{SITE_TAGLINE}</p>
       </div>
+
+      {/* Featured article sits directly under the title so it is visible without
+          scrolling. Receives null until the phase-2 article store/endpoint exists. */}
+      <FeaturedArticle article={null} />
 
       {loading ? (
         <div style={{ textAlign: 'center', padding: '40px', color: 'var(--accent-cyan)' }}>LOADING TACTICAL GRID STATE...</div>
@@ -220,11 +224,10 @@ function Home({ navigateTo }) {
         </div>
       )}
 
-      {/* Stat leaders, weekly feature, awards. Article and awards are placeholders
-          until their data feeds exist (article store = phase 2; awards = prediction-
-          market odds, then an offseason sim model) -- null renders the empty state. */}
+      {/* Stat leaders and awards. Awards is a placeholder until its feed exists
+          (prediction-market odds first, then an offseason sim model); null renders
+          the empty state. */}
       <LeaderCards navigateTo={navigateTo} />
-      <FeaturedArticle article={null} />
       <AwardsWatch awards={null} />
 
       {/* Page footer strip: tools + model status (moved down from the old hero area). */}
