@@ -4,23 +4,25 @@ run_full_season_sim_2026.py's hypothetical/simulated "Rest of Season" report.
 
 Data sources (both real, no simulation):
   - nfl_data_py.import_schedules([2026]) -- real final scores, for standings.
-  - nfl_data_py.import_ngs_data(..., [2026]) -- Next Gen Stats passing/
-    rushing/receiving. Its own `week == 0` row is NGS's pre-aggregated
-    season-to-date total per player, so no manual week-by-week summing is
-    needed here. NGS uses 'LAR' for the Rams where the rest of this repo
-    uses 'LA' (TEAM_ABBR_FIX below).
+  - nflverse `stats_player` weekly player stats (via
+    src/evaluation/player_actuals.py, summed to season totals) -- EVERY counting
+    stat: passing, rushing, receiving, fumbles, sacks. Changed 2026-11-06: these
+    used to come from NGS, whose season-total rows list only QUALIFYING players
+    (rushing: 45 RBs and no QB/WR/TE; receiving: almost no RBs; passing: misses
+    backup QBs). That left QB/WR/TE rushing and RB receiving out of the leaders and
+    understated team rush yards by about a third. nflverse lists every player.
+  - nfl_data_py.import_ngs_data(..., [2026]) -- Next Gen Stats, now ONLY for average
+    intended air yards (`adot` / `air_yards_avg`); players without an NGS row get
+    None (the site shows "–"). NGS uses 'LAR' for the Rams where the rest of this
+    repo uses 'LA'.
 
-Known gaps (no real per-play data source is published for 2026 yet --
-nfl_data_py's import_pbp_data/import_weekly_data both 404 as of this
-writing): fumbles and sacks_taken are not available from NGS, so they're
-left at 0 for every player (std_score is understated by a small amount for
-QBs who've been sacked or fumbled). DST stats and the "rookies" leader
-split are not built here (would need PBP / roster join work) -- Current
-Season leaders are QB/RB/WR/TE "overall" only until a real PBP source is
-available. Revisit both once nfl_data_py publishes 2026 PBP.
+Known gaps: DST stats and the "rookies" leader split are not built here (would
+need PBP / roster join work) -- Current Season leaders are QB/RB/WR/TE "overall"
+only. Fumbles are ALL fumbles (the sim's convention), not just fumbles lost.
 
 Run by hand after each week completes (same manual pattern as
-refresh_weekly_dna_v_0_1_0.py -- not scheduled/automated).
+refresh_weekly_dna_v_0_1_0.py -- not scheduled/automated). It re-downloads the
+nflverse weekly file first and falls back to the cached copy if offline.
 
 Usage:
     venv\\Scripts\\python.exe scripts/simulation_runners/build_actual_season_stats_2026.py
@@ -36,6 +38,7 @@ import pandas as pd  # noqa: E402
 
 from src.data_pipeline.current_week_v_0_1_0 import get_current_week  # noqa: E402
 from src.data_pipeline.real_results_v_0_1_0 import import_real_played_games, import_real_player_ngs  # noqa: E402
+from src.evaluation.player_actuals import refresh_player_actuals, load_player_actuals  # noqa: E402
 from src.nfl_sim.scoring import calculate_fantasy_points  # noqa: E402
 
 SIM_YEAR = 2026
@@ -111,9 +114,63 @@ def build_standings(played_games):
     return rows
 
 
-def build_team_stats(passing, rushing, standings_rows):
-    pass_by_team = passing.groupby('team_abbr')['pass_yards'].sum()
-    rush_by_team = rushing.groupby('team_abbr')['rush_yards'].sum()
+# ---------------------------------------------------------------------------
+# Player stats: nflverse weekly stats (complete) + NGS only for air-yards fields
+# ---------------------------------------------------------------------------
+# NGS "season total" rows only list QUALIFYING players (rushing: 45 RBs, no QB/WR/TE;
+# receiving: almost no RBs; passing: misses backup QBs), which understated team rush
+# yards by ~1/3 and left QB/WR/TE rushing and RB receiving out of the leaders entirely
+# (found 2026-11-06). nflverse's `stats_player` release lists every player, so all
+# counting stats come from it; NGS is kept ONLY for average intended air yards (adot),
+# which nflverse does not provide in the cached frame.
+
+SKILL_POSITIONS = {'rb': {'RB', 'FB'}, 'wr': {'WR'}, 'te': {'TE'}}
+SUM_COLS = ['pAtt', 'pCmp', 'pYds', 'pTD', 'int', 'sacks_taken', 'rAtt', 'rYds', 'rTD',
+            'targets', 'rec', 'recYds', 'recTD', 'fumbles']
+
+
+def load_season_totals(year):
+    """Season-to-date totals per player from nflverse's weekly player stats.
+
+    Inputs:  year (int). Tries a fresh download via refresh_player_actuals(); on any
+             failure (offline etc.) falls back to the cached parquet and says so.
+    Outputs: DataFrame, one row per player_id: player_name, team (latest week's team,
+             so a mid-season trade counts toward the current team), position, SUM_COLS.
+    Purpose: single complete source for leaders, team stats and team usage boards.
+    """
+    try:
+        info = refresh_player_actuals(year)
+        print(f"Refreshed nflverse player stats: weeks {info['weeks']}, {info['rows']} rows")
+    except Exception as e:  # noqa: BLE001 -- offline / release hiccup: use the cache, loudly
+        print(f"WARNING: nflverse refresh failed ({e}); using cached player_actuals_week.parquet")
+    df = load_player_actuals(year, fetch_if_missing=False)
+    if df.empty:
+        raise SystemExit("No nflverse player stats available (no download, no cache).")
+    df = df.sort_values('week')
+    agg = {c: 'sum' for c in SUM_COLS}
+    agg.update({'player_name': 'last', 'team': 'last', 'position': 'last'})
+    return df.groupby('player_id', as_index=False).agg(agg)
+
+
+def _stat_line(r):
+    """calculate_fantasy_points()-compatible stats dict from one season-totals row."""
+    return {'pYds': r['pYds'], 'pTD': r['pTD'], 'int': r['int'], 'rYds': r['rYds'], 'rTD': r['rTD'],
+            'rec': r['rec'], 'recYds': r['recYds'], 'recTD': r['recTD'], 'fumbles': r['fumbles']}
+
+
+def _ngs_adot(ngs_df):
+    """{gsis_id: average intended air yards} from an NGS passing/receiving frame (NaN dropped)."""
+    out = {}
+    for _, r in ngs_df.iterrows():
+        v = r.get('avg_intended_air_yards')
+        if pd.notna(v):
+            out[r['player_gsis_id']] = float(v)
+    return out
+
+
+def build_team_stats(totals, standings_rows):
+    pass_by_team = totals.groupby('team')['pYds'].sum()
+    rush_by_team = totals.groupby('team')['rYds'].sum()
     rows = []
     for r in standings_rows:
         team = r['Team']
@@ -129,139 +186,102 @@ def build_team_stats(passing, rushing, standings_rows):
     return rows
 
 
-def _stat_line(pass_row=None, rush_row=None, rec_row=None):
-    """Builds a calculate_fantasy_points()-compatible stats dict from
-    whichever NGS rows exist for this player, real counting stats only.
-    fumbles/sacks_taken stay 0 -- see module docstring (no PBP source yet)."""
-    s = {'pYds': 0, 'pTD': 0, 'int': 0, 'rYds': 0, 'rTD': 0, 'rec': 0, 'recYds': 0, 'recTD': 0, 'fumbles': 0}
-    if pass_row is not None:
-        s['pYds'] = pass_row['pass_yards']
-        s['pTD'] = pass_row['pass_touchdowns']
-        s['int'] = pass_row['interceptions']
-    if rush_row is not None:
-        s['rYds'] += rush_row['rush_yards']
-        s['rTD'] += rush_row['rush_touchdowns']
-    if rec_row is not None:
-        s['rec'] = rec_row['receptions']
-        s['recYds'] = rec_row['yards']
-        s['recTD'] = rec_row['rec_touchdowns']
-    return s
+def _qb_row(r, adot):
+    """One QB leaders row (passing + rushing + real fumbles/sacks). adot None = no NGS value."""
+    stats = _stat_line(r)
+    return {
+        'Player': r['player_name'], 'Team': r['team'],
+        'pAtt_avg': float(r['pAtt']), 'pCmp_avg': float(r['pCmp']),
+        'cmp_pct': (r['pCmp'] / r['pAtt'] * 100) if r['pAtt'] else 0.0,
+        'pYds_avg': float(r['pYds']), 'pTD_avg': float(r['pTD']),
+        'rAtt_avg': float(r['rAtt']), 'rYds_avg': float(r['rYds']), 'rTD_avg': float(r['rTD']),
+        'fumbles_avg': float(r['fumbles']), 'sacks_taken_avg': float(r['sacks_taken']), 'int_avg': float(r['int']),
+        'air_yards_avg': adot * float(r['pAtt']) if adot is not None else None, 'adot': adot,
+        'std_score_avg': calculate_fantasy_points(stats, 'STD'),
+    }
 
 
-def build_leaders(passing, rushing, receiving):
-    rush_by_id = {r['player_gsis_id']: r for _, r in rushing.iterrows()}
-    rec_by_id = {r['player_gsis_id']: r for _, r in receiving.iterrows()}
+def _skill_row(r, adot):
+    """One RB/WR/TE leaders row (rushing + receiving). adot None = no NGS value."""
+    stats = _stat_line(r)
+    return {
+        'Player': r['player_name'], 'Team': r['team'], 'Slot': '',
+        'rAtt_avg': float(r['rAtt']), 'rYds_avg': float(r['rYds']), 'rTD_avg': float(r['rTD']),
+        'targets_avg': float(r['targets']), 'rec_avg': float(r['rec']), 'recYds_avg': float(r['recYds']),
+        'recTD_avg': float(r['recTD']), 'fumbles_avg': float(r['fumbles']),
+        'air_yards_avg': adot * float(r['targets']) if adot is not None else None, 'adot': adot,
+        'std_score_avg': calculate_fantasy_points(stats, 'STD'),
+    }
 
-    qb_rows = []
-    for _, p in passing.iterrows():
-        pid = p['player_gsis_id']
-        rush_row = rush_by_id.get(pid)
-        stats = _stat_line(pass_row=p, rush_row=rush_row)
-        adot = float(p.get('avg_intended_air_yards', 0) or 0)
-        qb_rows.append({
-            'Player': p['player_display_name'], 'Team': p['team_abbr'],
-            'pAtt_avg': float(p['attempts']), 'pCmp_avg': float(p['completions']),
-            'cmp_pct': (p['completions'] / p['attempts'] * 100) if p['attempts'] else 0.0,
-            'pYds_avg': float(p['pass_yards']), 'pTD_avg': float(p['pass_touchdowns']),
-            'rYds_avg': stats['rYds'], 'rTD_avg': stats['rTD'],
-            'fumbles_avg': 0.0, 'sacks_taken_avg': 0.0, 'int_avg': float(p['interceptions']),
-            'air_yards_avg': adot * float(p['attempts']), 'adot': adot,
-            'std_score_avg': calculate_fantasy_points(stats, 'STD'),
-        })
 
-    def _skill_rows(pos_filter):
-        rows = []
-        seen = set()
-        for pid, rush_row in rush_by_id.items():
-            if pos_filter is not None and rush_row.get('player_position') not in pos_filter:
-                continue
-            rec_row = rec_by_id.get(pid)
-            stats = _stat_line(rush_row=rush_row, rec_row=rec_row)
-            adot = float(rec_row['avg_intended_air_yards']) if rec_row is not None and pd.notna(rec_row.get('avg_intended_air_yards')) else 0.0
-            targets = float(rec_row['targets']) if rec_row is not None else 0.0
-            rows.append({
-                'Player': rush_row['player_display_name'], 'Team': rush_row['team_abbr'], 'Slot': '',
-                'rAtt_avg': float(rush_row['rush_attempts']), 'rYds_avg': float(rush_row['rush_yards']),
-                'rTD_avg': float(rush_row['rush_touchdowns']),
-                'targets_avg': targets, 'rec_avg': stats['rec'], 'recYds_avg': stats['recYds'],
-                'recTD_avg': stats['recTD'], 'fumbles_avg': 0.0,
-                'air_yards_avg': adot * targets, 'adot': adot,
-                'std_score_avg': calculate_fantasy_points(stats, 'STD'),
-            })
-            seen.add(pid)
-        # Receivers with zero rush attempts never show up in rush_by_id --
-        # add them from receiving directly so pure pass-catchers aren't lost.
-        for pid, rec_row in rec_by_id.items():
-            if pid in seen:
-                continue
-            if pos_filter is not None and rec_row.get('player_position') not in pos_filter:
-                continue
-            stats = _stat_line(rec_row=rec_row)
-            adot = float(rec_row['avg_intended_air_yards']) if pd.notna(rec_row.get('avg_intended_air_yards')) else 0.0
-            targets = float(rec_row['targets'])
-            rows.append({
-                'Player': rec_row['player_display_name'], 'Team': rec_row['team_abbr'], 'Slot': '',
-                'rAtt_avg': 0.0, 'rYds_avg': 0.0, 'rTD_avg': 0.0,
-                'targets_avg': targets, 'rec_avg': stats['rec'], 'recYds_avg': stats['recYds'],
-                'recTD_avg': stats['recTD'], 'fumbles_avg': 0.0,
-                'air_yards_avg': adot * targets, 'adot': adot,
-                'std_score_avg': calculate_fantasy_points(stats, 'STD'),
-            })
-        return rows
+def build_leaders(totals, ngs_passing, ngs_receiving):
+    """Leaders JSON ({overall, rookies} x {qb, rb, wr, te}) from complete nflverse totals.
+
+    A skill player is listed under his position if he has ANY rushing or receiving
+    activity, so a QB/WR/TE who rushes still shows rushing numbers and an RB's receiving
+    is complete -- the by-yardage Leaders views pool across these lists.
+    """
+    pass_adot = _ngs_adot(ngs_passing)
+    rec_adot = _ngs_adot(ngs_receiving)
+
+    qbs = totals[(totals['position'] == 'QB') & (totals['pAtt'] > 0)]
+    qb_rows = [_qb_row(r, pass_adot.get(r['player_id'])) for _, r in qbs.iterrows()]
+
+    def skill(positions):
+        active = totals[totals['position'].isin(positions)
+                        & ((totals['rAtt'] > 0) | (totals['targets'] > 0) | (totals['rec'] > 0))]
+        return [_skill_row(r, rec_adot.get(r['player_id'])) for _, r in active.iterrows()]
 
     return {
-        'overall': {
-            'qb': qb_rows,
-            'rb': _skill_rows({'RB', 'FB'}),
-            'wr': _skill_rows({'WR'}),
-            'te': _skill_rows({'TE'}),
-        },
-        # Rookie split needs a roster join this script doesn't do yet -- see
-        # module docstring.
+        'overall': {'qb': qb_rows, 'rb': skill(SKILL_POSITIONS['rb']),
+                    'wr': skill(SKILL_POSITIONS['wr']), 'te': skill(SKILL_POSITIONS['te'])},
+        # Rookie split needs a roster join this script doesn't do yet -- see module docstring.
         'rookies': {'qb': [], 'rb': [], 'wr': [], 'te': []},
     }
 
 
-def build_teams_data(passing, rushing, receiving):
+def build_teams_data(totals):
     """Per-team usage boards, same shape TeamsTab already renders. Field
     names deliberately keep the existing '_p50' suffix (originally meaning
     "simulated median") purely so the shared TeamsTab component can render
     real actual totals with zero code changes -- a real total is its own
-    single-point distribution."""
+    single-point distribution.
+
+    Rushing board = non-QB players with carries (QB rushing lives on the QB board, as
+    before); targets board = every non-QB with a target.
+    """
     teams = {}
     for team in TEAM_DIVISIONS:
-        team_rush = rushing[rushing['team_abbr'] == team].sort_values('rush_yards', ascending=False)
-        team_rec = receiving[receiving['team_abbr'] == team].sort_values('targets', ascending=False)
-        team_pass = passing[passing['team_abbr'] == team].sort_values('pass_yards', ascending=False)
-        rush_by_id = {r['player_gsis_id']: r for _, r in rushing.iterrows()}
+        t = totals[totals['team'] == team]
+        team_rush = t[(t['position'] != 'QB') & (t['rAtt'] > 0)].sort_values('rYds', ascending=False)
+        team_rec = t[(t['position'] != 'QB') & (t['targets'] > 0)].sort_values('targets', ascending=False)
+        team_pass = t[(t['position'] == 'QB') & (t['pAtt'] > 0)].sort_values('pYds', ascending=False)
 
         usage_rushing = [{
-            'Player': r['player_display_name'], 'Pos': r.get('player_position', ''),
-            'rAtt_p50': round(float(r['rush_attempts']), 1), 'rYds_p50': round(float(r['rush_yards']), 1),
-            'rTD_p50': round(float(r['rush_touchdowns']), 1),
-            'std_score_p50': calculate_fantasy_points(_stat_line(rush_row=r), 'STD'),
+            'Player': r['player_name'], 'Pos': r['position'],
+            'rAtt_p50': round(float(r['rAtt']), 1), 'rYds_p50': round(float(r['rYds']), 1),
+            'rTD_p50': round(float(r['rTD']), 1),
+            'std_score_p50': calculate_fantasy_points(_stat_line(r), 'STD'),
         } for _, r in team_rush.iterrows()]
 
         usage_targets = [{
-            'Player': r['player_display_name'], 'Pos': r.get('player_position', ''),
-            'targets_p50': round(float(r['targets']), 1), 'rec_p50': round(float(r['receptions']), 1),
-            'recYds_p50': round(float(r['yards']), 1), 'recTD_p50': round(float(r['rec_touchdowns']), 1),
-            'std_score_p50': calculate_fantasy_points(_stat_line(rec_row=r), 'STD'),
+            'Player': r['player_name'], 'Pos': r['position'],
+            'targets_p50': round(float(r['targets']), 1), 'rec_p50': round(float(r['rec']), 1),
+            'recYds_p50': round(float(r['recYds']), 1), 'recTD_p50': round(float(r['recTD']), 1),
+            'std_score_p50': calculate_fantasy_points(_stat_line(r), 'STD'),
         } for _, r in team_rec.iterrows()]
 
         usage_qb = []
         for _, p in team_pass.iterrows():
-            rush_row = rush_by_id.get(p['player_gsis_id'])
-            stats = _stat_line(pass_row=p, rush_row=rush_row)
+            stats = _stat_line(p)
             usage_qb.append({
-                'Player': p['player_display_name'], 'Slot': '',
-                'pAtt_p50': round(float(p['attempts']), 1), 'pCmp_p50': round(float(p['completions']), 1),
-                'cmp_pct_p50': round((p['completions'] / p['attempts'] * 100) if p['attempts'] else 0.0, 1),
-                'pYds_p50': round(float(p['pass_yards']), 1), 'pTD_p50': round(float(p['pass_touchdowns']), 1),
-                'int_p50': round(float(p['interceptions']), 1),
-                'rAtt_p50': round(float(rush_row['rush_attempts']), 1) if rush_row is not None else 0.0,
-                'rYds_p50': round(float(rush_row['rush_yards']), 1) if rush_row is not None else 0.0,
-                'rTD_p50': round(float(rush_row['rush_touchdowns']), 1) if rush_row is not None else 0.0,
+                'Player': p['player_name'], 'Slot': '',
+                'pAtt_p50': round(float(p['pAtt']), 1), 'pCmp_p50': round(float(p['pCmp']), 1),
+                'cmp_pct_p50': round((p['pCmp'] / p['pAtt'] * 100) if p['pAtt'] else 0.0, 1),
+                'pYds_p50': round(float(p['pYds']), 1), 'pTD_p50': round(float(p['pTD']), 1),
+                'int_p50': round(float(p['int']), 1),
+                'rAtt_p50': round(float(p['rAtt']), 1), 'rYds_p50': round(float(p['rYds']), 1),
+                'rTD_p50': round(float(p['rTD']), 1),
                 'std_score_p50': calculate_fantasy_points(stats, 'STD'),
                 'dk_score_p50': calculate_fantasy_points(stats, 'DK'),
             })
@@ -290,12 +310,14 @@ def build():
 
     standings_rows = build_standings(played)
 
-    passing, rushing, receiving = import_real_player_ngs(SIM_YEAR)
-    print(f"NGS season-to-date rows: passing={len(passing)} rushing={len(rushing)} receiving={len(receiving)}")
+    totals = load_season_totals(SIM_YEAR)
+    print(f"nflverse season totals: {len(totals)} players")
+    # NGS is only used for average intended air yards (see the comment above load_season_totals).
+    passing, _rushing, receiving = import_real_player_ngs(SIM_YEAR)
 
-    team_stats_rows = build_team_stats(passing, rushing, standings_rows)
-    leaders = build_leaders(passing, rushing, receiving)
-    teams_data = build_teams_data(passing, rushing, receiving)
+    team_stats_rows = build_team_stats(totals, standings_rows)
+    leaders = build_leaders(totals, passing, receiving)
+    teams_data = build_teams_data(totals)
 
     os.makedirs(OUT_DIR, exist_ok=True)
     pd.DataFrame(standings_rows).to_csv(os.path.join(OUT_DIR, 'standings.csv'), index=False)

@@ -73,9 +73,9 @@ function App() {
       case 'home':
         return <Home navigateTo={navigateTo} />;
       case 'standings':
-        return <Standings initialTab={pageParams.tab} initialPos={pageParams.pos} />;
+        return <Standings initialTab={pageParams.tab} initialPos={pageParams.pos} initialView={pageParams.view} initialCat={pageParams.cat} />;
       case 'season-2026':
-        return <Season2026 initialTab={pageParams.tab} initialPos={pageParams.pos} />;
+        return <Season2026 initialTab={pageParams.tab} initialPos={pageParams.pos} initialView={pageParams.view} initialCat={pageParams.cat} />;
       case 'fourth-downs':
         return <FourthDowns />;
       case 'game-summary':

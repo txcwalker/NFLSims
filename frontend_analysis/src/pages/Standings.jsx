@@ -25,7 +25,7 @@ const SUB_TABS = ['Standings', 'Leaders', 'Team Stats', 'Matchups', 'Teams'];
 // build_actual_season_stats_2026.py. The Matchups tab shows just the
 // current week's game(s), simmed via the same per-week DFS roster tree the
 // DFS site uses (run_week_sim_2026.py), not the season-long file.
-function Standings({ initialTab, initialPos }) {
+function Standings({ initialTab, initialPos, initialView, initialCat }) {
   const [subTab, setSubTab] = useState(SUB_TABS.includes(initialTab) ? initialTab : 'Standings');
   const [loading, setLoading] = useState(true);
   const [standings, setStandings] = useState([]);
@@ -74,7 +74,7 @@ function Standings({ initialTab, initialPos }) {
       ) : (
         <>
           {subTab === 'Standings' && <StandingsTab standings={standings} showProjections={false} />}
-          {subTab === 'Leaders' && <LeadersTab leaders={leaders} initialPos={initialPos} />}
+          {subTab === 'Leaders' && <LeadersTab leaders={leaders} initialPos={initialPos} initialView={initialView} initialCat={initialCat} />}
           {subTab === 'Team Stats' && <TeamStatsTab teamStats={teamStats} />}
           {subTab === 'Matchups' && <MatchupsTab matchups={matchups} />}
           {subTab === 'Teams' && <TeamsTab teams={teams} showFullSchedule={false} />}
