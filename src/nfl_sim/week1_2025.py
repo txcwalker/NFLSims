@@ -98,7 +98,8 @@ def _load_schedule():
     if not _NFL_DATA_AVAILABLE:
         raise RuntimeError("nfl_data_py is not installed.")
 
-    sched = nfl.import_schedules([2025])
+    from src.data_pipeline.nflverse_schedule import import_schedules
+    sched = import_schedules([2025])
     w1 = sched[sched["week"] == 1]
 
     games = []

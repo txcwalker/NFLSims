@@ -20,7 +20,8 @@ TEAM_ABBR_FIX = {'LAR': 'LA'}
 
 def import_real_played_games(year: int):
     """Real REG-season games with a final score, from nfl_data_py's schedule."""
-    sched = nfl.import_schedules([year])
+    from src.data_pipeline.nflverse_schedule import import_schedules
+    sched = import_schedules([year])
     reg = sched[sched['game_type'] == 'REG']
     return reg[reg['home_score'].notna() & reg['away_score'].notna()].copy()
 

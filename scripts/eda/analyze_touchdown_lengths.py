@@ -31,6 +31,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 OUT = os.path.join("docs", "eda_outputs", "touchdown_lengths")
 CACHE = os.path.join("data", "interim", "_td_length_pbp_cache.parquet")
 BASE_YEARS = list(range(2021, 2026))
@@ -44,7 +46,8 @@ def load(refresh=False):
     The cache is also re-pulled when the current season has gained weeks since it was written."""
     if os.path.exists(CACHE) and not refresh:
         df = pd.read_parquet(CACHE)
-        latest = nfl.import_schedules([CURRENT])
+        from src.data_pipeline.nflverse_schedule import import_schedules
+        latest = import_schedules([CURRENT])
         done = latest[(latest["game_type"] == "REG") & latest["result"].notna()]["week"].max()
         if pd.isna(done) or df[df["season"] == CURRENT]["week"].max() >= done:
             return df

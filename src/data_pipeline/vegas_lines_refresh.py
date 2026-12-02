@@ -51,7 +51,8 @@ def refresh_vegas_lines(year: int = 2026, csv_path: str = None) -> dict:
     if csv_path is None:
         csv_path = os.path.join(BASE_DIR, "data", "external", f"schedule_{year}.csv")
 
-    new_df = nfl.import_schedules([year])
+    from src.data_pipeline.nflverse_schedule import import_schedules
+    new_df = import_schedules([year])
 
     changed_game_ids = []
     if os.path.exists(csv_path):
