@@ -41,6 +41,10 @@ export default function App() {
   const [generatedLineups, setGeneratedLineups] = useState([]);
   const [optimizerLineups, setOptimizerLineups] = useState([]);
   const [optimizerSettings, setOptimizerSettings] = useState(null);
+  // ETR optimizer keeps its own lineups/settings so switching between the two
+  // optimizer pages never shows one's results on the other.
+  const [etrOptimizerLineups, setEtrOptimizerLineups] = useState([]);
+  const [etrOptimizerSettings, setEtrOptimizerSettings] = useState(null);
 
   // DK slate selection (Main Slate today; more slate types once DK has them
   // live -- e.g. Showdown/split-Sunday). Lifted here rather than kept local
@@ -48,6 +52,10 @@ export default function App() {
   // whichever slate is selected as this grows beyond just the Optimizer.
   const [dkSlates, setDkSlates] = useState([]);
   const [selectedDraftGroupId, setSelectedDraftGroupId] = useState(null);
+  // Week the dkSlates list belongs to, and which week + slate the loaded
+  // weekProjections were priced for (see slateLoad below).
+  const [slatesWeek, setSlatesWeek] = useState(null);
+  const [loadedSlate, setLoadedSlate] = useState(null);
 
   // Sim-run auto-refresh state (see the sim-status poll below).
   const [simStatus, setSimStatus] = useState(null);         // latest GET /api/sim_status
@@ -78,6 +86,7 @@ export default function App() {
         if (cancelled) return;
         setDkSlates(data.slates || []);
         setSelectedDraftGroupId(data.default_draft_group_id ?? null);
+        setSlatesWeek(selectedWeek);
       })
       .catch(err => console.error("Error fetching DK slates:", err));
     return () => { cancelled = true; };
@@ -106,21 +115,46 @@ export default function App() {
   // re-trigger an expensive Monte Carlo re-simulation.
   useEffect(() => {
     let cancelled = false;
-    ApiService.getGames(selectedWeek, selectedDraftGroupId)
+    // Right after a week change the selected id still belongs to the old week;
+    // send none (= that week's main slate) until the new slate list arrives.
+    const draftGroupId = slatesWeek === selectedWeek ? selectedDraftGroupId : null;
+    ApiService.getGames(selectedWeek, draftGroupId)
       .then(data => {
         if (cancelled) return;
         setGames(data.games || []);
       })
       .catch(err => console.error("Error fetching games:", err));
 
-    ApiService.getWeekProjections(selectedWeek, selectedDraftGroupId)
+    ApiService.getWeekProjections(selectedWeek, draftGroupId)
       .then(data => {
         if (cancelled) return;
         setWeekProjections(data.players || []);
+        setLoadedSlate({ week: selectedWeek, draftGroupId, failed: !!data.isSandbox, info: data.slate || null });
       })
       .catch(err => console.error("Error fetching week projections:", err));
     return () => { cancelled = true; };
-  }, [selectedWeek, selectedDraftGroupId, dataNonce]);
+  }, [selectedWeek, selectedDraftGroupId, slatesWeek, dataNonce]);
+
+  // Are the prices on screen the selected slate's? A smaller slate takes a
+  // while to price, and until it lands weekProjections still holds the previous
+  // slate -- `blocked` stops the Optimizer building lineups from that.
+  const slateLoad = (() => {
+    const isSmaller = (id) => dkSlates.some(s => s.draft_group_id === id && !s.is_default);
+    const keyOf = (id) => (isSmaller(id) ? id : 'main');
+    const wantSmaller = slatesWeek === selectedWeek && isSmaller(selectedDraftGroupId);
+    const matches = !!loadedSlate && loadedSlate.week === selectedWeek
+      && keyOf(loadedSlate.draftGroupId) === keyOf(selectedDraftGroupId);
+    const status = !matches ? 'loading'
+      : loadedSlate.failed ? 'error'
+      : loadedSlate.info?.priced === false ? 'unpriced'
+      : 'ready';
+    return {
+      status,
+      secondary: wantSmaller,
+      blocked: status !== 'ready' && (wantSmaller || !!loadedSlate?.info?.secondary),
+      info: status === 'ready' ? loadedSlate.info : null,
+    };
+  })();
 
   useEffect(() => {
     // Prepopulate every game's baseline sim results from the parquet cache so
@@ -286,6 +320,30 @@ export default function App() {
             setCurrentPage={setCurrentPage}
             dkSlates={dkSlates}
             selectedDraftGroupId={selectedDraftGroupId}
+            slateLoad={slateLoad}
+            setSelectedDraftGroupId={setSelectedDraftGroupId}
+          />
+        );
+      case 'optimizer_etr':
+        return (
+          <Optimizer
+            key="optimizer_etr"
+            projectionSource="etr"
+            allSimResults={allSimResults}
+            simResults={simResults}
+            weekProjections={weekProjections}
+            games={games}
+            weeks={weeks}
+            selectedWeek={selectedWeek}
+            setSelectedWeek={setSelectedWeek}
+            optimizerLineups={etrOptimizerLineups}
+            setOptimizerLineups={setEtrOptimizerLineups}
+            optimizerSettings={etrOptimizerSettings}
+            setOptimizerSettings={setEtrOptimizerSettings}
+            setCurrentPage={setCurrentPage}
+            dkSlates={dkSlates}
+            selectedDraftGroupId={selectedDraftGroupId}
+            slateLoad={slateLoad}
             setSelectedDraftGroupId={setSelectedDraftGroupId}
           />
         );
@@ -312,9 +370,11 @@ export default function App() {
           />
         );
       case 'eval_games':
+      case 'eval_thinking':
       case 'eval_players':
       case 'eval_rankings':
       case 'eval_pool':
+      case 'eval_structures':
         return (
           <EvaluationPage
             view={currentPage.replace('eval_', '')}
@@ -341,6 +401,7 @@ export default function App() {
             allSimResults={allSimResults}
             dkSlates={dkSlates}
             selectedDraftGroupId={selectedDraftGroupId}
+            slateLoad={slateLoad}
             setSelectedDraftGroupId={setSelectedDraftGroupId}
           />
         );
@@ -366,7 +427,7 @@ export default function App() {
       display: 'flex',
       flexDirection: 'column',
       minHeight: '100vh',
-      maxWidth: (currentPage === 'optimizer' || currentPage === 'showdown_optimizer' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
+      maxWidth: (currentPage === 'optimizer' || currentPage === 'optimizer_etr' || currentPage === 'showdown_optimizer' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
       margin: '0 auto',
       padding: '20px',
       boxSizing: 'border-box'

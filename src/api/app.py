@@ -29,7 +29,7 @@ import pulp
 from typing import Dict, List, Any, Literal, Optional, Tuple, Union
 from fastapi import FastAPI, HTTPException, Query, Body, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Try loading environment variables from .env
 try:
@@ -41,14 +41,17 @@ except ImportError:
 from src.nfl_sim.batch import BatchSimulator, StatAggregator
 from src.nfl_sim.scoring import calculate_fantasy_points
 from src.nfl_sim.field_simulator import build_field_sample, score_field_at_iteration, load_archetype_params
+from src.scrapers import dk_classic_slates
 from src.scrapers.dk_scraper import (
     get_dk_salaries, get_dk_contests, get_dk_contest_payout, get_dk_slates, resolve_dk_salary,
     get_dk_showdown_slates, get_dk_showdown_salaries, resolve_main_slate_draft_group_id,
     get_main_slate_pin, load_prelock_salary_snapshot,
 )
+from src.api import portfolio_select
 from src.ownership.heuristic import _ownership_soft_cap, _compute_ownership, _compute_showdown_ownership
 from src.ownership.model_inference import predict_classic_ownership, predict_showdown_ownership
 from src.api import optimizer_store
+from src.api import etr_projections
 from src.api import shortlist_store
 from src.api import workspace_store
 from src.api import paper_store
@@ -57,6 +60,8 @@ from src.api import account_store
 from src.api import cash_pool_store
 from src.api import week_freeze
 from src.api import injury_report_job
+from src.data_pipeline.week_availability import name_key, unavailable_players
+from src.data_pipeline.dk_roster_check import run_check as run_roster_check
 from src.api.lineup_stats import (
     get_default_payout_structure as _get_default_payout_structure,
     compute_lineup_field_stats_batch as _compute_lineup_field_stats_batch,
@@ -76,7 +81,8 @@ from src.evaluation.rankings_eval import (build_rankings_eval, summarize_ranking
                                           FORMATS as RANKING_FORMATS,
                                           FORMAT_LABELS as RANKING_FORMAT_LABELS)
 from src.evaluation.season_rankings import snapshot_summary as season_snapshot_summary
-from src.evaluation import cash_lineup_eval, tournament_pool_eval
+from src.evaluation import cash_lineup_eval, tournament_pool_eval, contest_structure, rake_payers
+from src.evaluation import sim_thinking
 from src.evaluation.prop_markets import build_week_props, SIM_COLUMNS as PROP_SIM_COLUMNS
 from src.data_pipeline.polymarket_us_client import fetch_events_for_games
 from src.evaluation.game_line_eval import _kickoff_ts as kickoff_ts_eval
@@ -165,6 +171,7 @@ from roster_feed_v_0_1_0 import read_rows as roster_read_rows, write_rows as ros
 from resim_games_2026 import resim_games  # noqa: E402
 from sim_run_status import read_run_marker as read_sim_run_marker, run_marker as sim_run_marker  # noqa: E402
 from build_week_overrides_v_0_1_0 import build_team_week_rows  # noqa: E402
+import injury_apply  # noqa: E402
 from dfs_status_ledger import load_ledger as load_dfs_ledger, save_ledger as save_dfs_ledger, record_toggle as record_dfs_toggle  # noqa: E402
 
 # DFS site is scoped to 2026 Weeks 1-2 for now (see /api/weeks below) -- those
@@ -500,6 +507,9 @@ SEASON2026_PATHS = {
     "leaders": os.path.join(SEASON2026_DIR, "season_leaders_2026.json"),
     "matchups": os.path.join(SEASON2026_DIR, "matchup_win_probabilities_2026.json"),
     "teams": os.path.join(SEASON2026_DIR, "2026", "teams_data.json"),
+    # Projected seeding / draft odds from N whole-season Monte Carlos with the NFL.com tiebreakers
+    # (scripts/simulation_runners/build_rest_of_season_picture_2026.py).
+    "picture": os.path.join(SEASON2026_DIR, "rest_of_season_picture_2026.json"),
 }
 SEASON2026_CACHE: Dict[str, Any] = {}
 SEASON2026_MTIMES: Dict[str, float] = {}
@@ -567,6 +577,16 @@ def get_season2026_teams():
     return SEASON2026_CACHE["teams"]
 
 
+@app.get("/api/season2026/picture")
+def get_season2026_picture():
+    """Projected playoff picture + draft order (odds per team, most likely field, projected
+    draft) for the Rest of Season page's Playoff Picture / Draft Order tabs."""
+    reload_season2026_cache_if_changed()
+    if "picture" not in SEASON2026_CACHE:
+        raise HTTPException(status_code=404, detail="rest_of_season_picture_2026.json not found -- run refresh_rest_of_season_2026.py first.")
+    return SEASON2026_CACHE["picture"]
+
+
 # -------------------------------------------------------------------------
 # 2026 CURRENT SEASON (frontend_analysis "Current Season" page) -- real,
 # actual stats to date, as opposed to SEASON2026_* above (fully hypothetical
@@ -580,6 +600,8 @@ SEASON2026_CURRENT_PATHS = {
     "team_stats": os.path.join(SEASON2026_CURRENT_DIR, "team_stats.csv"),
     "leaders": os.path.join(SEASON2026_CURRENT_DIR, "leaders.json"),
     "teams": os.path.join(SEASON2026_CURRENT_DIR, "teams_data.json"),
+    "playoff_picture": os.path.join(SEASON2026_CURRENT_DIR, "playoff_picture.json"),
+    "draft_order": os.path.join(SEASON2026_CURRENT_DIR, "draft_order.json"),
 }
 SEASON2026_CURRENT_CACHE: Dict[str, Any] = {}
 SEASON2026_CURRENT_MTIMES: Dict[str, float] = {}
@@ -637,6 +659,69 @@ def get_season2026_current_teams():
     if "teams" not in SEASON2026_CURRENT_CACHE:
         raise HTTPException(status_code=404, detail="teams_data.json not found -- run build_actual_season_stats_2026.py first.")
     return SEASON2026_CURRENT_CACHE["teams"]
+
+
+_CURRENT_SEASON_REFRESH_LOCK = threading.Lock()
+
+
+def _current_season_updated_at() -> Optional[float]:
+    """Epoch seconds the Current Season reports were last rebuilt (standings.csv mtime)."""
+    p = SEASON2026_CURRENT_PATHS["standings"]
+    return os.path.getmtime(p) if os.path.exists(p) else None
+
+
+@app.get("/api/season2026/current/status")
+def get_season2026_current_status():
+    """Current NFL week (shown in both season pages' headers), when the Current Season
+    reports were last rebuilt, when the Rest of Season sim reports were last written
+    (`sim_updated_at`), and whether a rebuild is running."""
+    sim_path = SEASON2026_PATHS["standings"]
+    return {
+        "current_week": get_current_week(2026),
+        "updated_at": _current_season_updated_at(),
+        "sim_updated_at": os.path.getmtime(sim_path) if os.path.exists(sim_path) else None,
+        "running": _CURRENT_SEASON_REFRESH_LOCK.locked(),
+    }
+
+
+@app.post("/api/season2026/current/refresh")
+def post_season2026_current_refresh():
+    """Rebuild every Current Season report from real results (standings + form columns,
+    playoff picture, draft order, leaders, team stats, teams) -- the button on the
+    Current Season page. Runs scripts/simulation_runners/build_actual_season_stats_2026.py
+    in-process (~5 s: re-downloads nflverse weekly stats, falls back to the cached
+    copy offline). One rebuild at a time; a second click while one runs gets 409."""
+    if not _CURRENT_SEASON_REFRESH_LOCK.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="A Current Season rebuild is already running.")
+    try:
+        import importlib
+        builder = importlib.import_module("build_actual_season_stats_2026")
+        builder.build()
+        reload_season2026_current_cache_if_changed()
+        return {"updated_at": _current_season_updated_at(), "running": False}
+    except Exception as e:  # noqa: BLE001 -- surface source/network failures to the UI
+        raise HTTPException(status_code=502, detail=f"Current Season rebuild failed: {e}")
+    finally:
+        _CURRENT_SEASON_REFRESH_LOCK.release()
+
+
+@app.get("/api/season2026/current/playoff-picture")
+def get_season2026_current_playoff_picture():
+    """Seeds 1-7 per conference "if the season ended today" (NFL.com tiebreakers,
+    src/standings/tiebreakers.py), built by build_actual_season_stats_2026.py."""
+    reload_season2026_current_cache_if_changed()
+    if "playoff_picture" not in SEASON2026_CURRENT_CACHE:
+        raise HTTPException(status_code=404, detail="playoff_picture.json not found -- run build_actual_season_stats_2026.py first.")
+    return SEASON2026_CURRENT_CACHE["playoff_picture"]
+
+
+@app.get("/api/season2026/current/draft-order")
+def get_season2026_current_draft_order():
+    """Draft order "if the season ended today" (worst record first, NFL.com tiebreakers)."""
+    reload_season2026_current_cache_if_changed()
+    if "draft_order" not in SEASON2026_CURRENT_CACHE:
+        raise HTTPException(status_code=404, detail="draft_order.json not found -- run build_actual_season_stats_2026.py first.")
+    return SEASON2026_CURRENT_CACHE["draft_order"]
 
 
 @app.get("/api/season2026/current/matchups")
@@ -804,6 +889,9 @@ class OptimizeRequest(BaseModel):
     # moment a caller does supply it, without another API contract change.
     max_entries: Optional[float] = None
     week: Optional[int] = None  # looks up the cached archetype field sample (FIELD_SAMPLE_CACHE) built by get_week_sim_results(); falls back to a uniform-random field if omitted or not yet built
+    # The DK Slate dropdown's draft group. Only changes anything for a smaller
+    # Classic slate: its own field sample, and DK's 2-game rule.
+    draft_group_id: Optional[int] = None
     # When set, skip lineup generation entirely and just run these hand-built
     # lineups through the same field sim + EV/ITM/Top%/portfolio scoring --
     # the classic-optimizer "Lineup Lab" (see ManualShowdownLineup for the
@@ -847,6 +935,19 @@ class OptimizeRequest(BaseModel):
     # 'sim'/'sim_corr' silently degrade to 'gaussian' when the week has no
     # sim data; the response's portfolio.draw_source says which one ran.
     draw_source: Literal['sim', 'gaussian', 'sim_corr'] = 'gaussian'
+    # Forced QB stack for every generated lineup: 0 = off, 1 = skinny (QB + 1
+    # same-team RB/WR/TE), 2 = double, 3 = onslaught (QB + 3+). See
+    # _solve_lineup_ilp's stack_min.
+    qb_stack_min: int = Field(0, ge=0, le=3)
+    # Three-step flow (2026-10-22), same contract as ShowdownOptimizeRequest:
+    # 'full' = legacy one-shot (and the Lineup Lab); 'generate' = lineups only,
+    # no contest / field sim; 'portfolio' = `manual_lineups` is the step-1
+    # pool, scored against the contest, then `portfolio_size` of them are
+    # picked for `portfolio_objective` and the picked set is graded.
+    stage: str = 'full'
+    randomness: float = 1.0                  # step-1 draw width multiplier (0 = deterministic)
+    portfolio_size: int = 20
+    portfolio_objective: str = 'top1'        # top1 | top01 | itm | ev
 
 # -------------------------------------------------------------------------
 # ENDPOINTS
@@ -899,59 +1000,46 @@ def get_weeks():
 
 @app.get("/api/dk/slates")
 def get_dk_slates_endpoint(week: Optional[int] = None, year: int = 2026, force_refresh: bool = False):
-    """Every DraftKings slate currently live (Main Slate always first when
-    present; Showdown/Snake/split-Sunday slates appear alongside it as DK
-    adds them) -- see dk_scraper.get_dk_slates(). Powers a slate picker so
-    the user can choose which draft group's salaries/contests to work with
-    instead of being locked to whichever slate the auto-detect heuristic
-    picks.
+    """The Classic optimizer's DK Slate dropdown: CLASSIC slates only (main
+    slate first, then the week's smaller slates -- see
+    src/scrapers/dk_classic_slates.py). Showdown has its own page
+    (/api/dk/showdown_slates); Madden, Single Stat, Snake, Tiers and Best Ball
+    are not salary-cap Classic formats. dk_scraper.get_dk_slates() itself still
+    returns everything (the injury report scrapes Showdown slates from it).
 
-    When `week` is given, `default_draft_group_id` (and the matching entry's
-    `is_default`/label in `slates`) is overridden with the sticky per-week
-    main-slate pin (see dk_scraper.resolve_main_slate_draft_group_id)
-    instead of DK's raw live "most open contests" pick, which flips to a
-    small leftover slate once the real main slate's contests lock. Omit
-    `week` to get the unpinned live view (e.g. a slate picker not yet tied
-    to a specific week)."""
-    result = get_dk_slates(force_refresh=force_refresh)
+    When `week` is given, `default_draft_group_id` is the sticky per-week
+    main-slate pin (see dk_scraper.resolve_main_slate_draft_group_id) instead
+    of DK's raw live "most open contests" pick, which flips to a small leftover
+    slate once the real main slate's contests lock. Omit `week` to get the
+    unpinned live view."""
+    result = dict(get_dk_slates(force_refresh=force_refresh))
+    lobby = result.get("slates", [])
+    classic = [s for s in lobby if s.get("game_type") == "Classic"]
     if week is None:
+        result["slates"] = classic
         return result
-    pinned_dg = resolve_main_slate_draft_group_id(year, week, force_refresh=force_refresh)
-    if pinned_dg is None:
+    main_dg = resolve_main_slate_draft_group_id(year, week, force_refresh=force_refresh)
+    if main_dg is None:
+        main_dg = result.get("default_draft_group_id")
+    if main_dg is None:
+        result["slates"] = classic
         return result
+    result["default_draft_group_id"] = main_dg
 
-    result = dict(result)
-    result["default_draft_group_id"] = pinned_dg
-    slates = result.get("slates", [])
-    found_pinned = any(s["draft_group_id"] == pinned_dg for s in slates)
-    new_slates = []
-    for s in slates:
-        is_pinned = s["draft_group_id"] == pinned_dg
-        if s.get("is_default") and not is_pinned:
-            # This slate lost the pin (its contests locked and dropped out of
-            # the live lobby's count, or a bigger classic slate now exists) --
-            # it's still real and pickable, just no longer "the" main slate,
-            # so it needs a label that isn't also "Main Slate (Classic)".
-            s = {**s, "label": f"{s.get('game_type') or 'Classic'} (locked/secondary)"}
-        new_slates.append({**s, "is_default": is_pinned})
-    if not found_pinned:
-        # The pinned draft group has no currently-open contests at all, so it
-        # dropped out of the live lobby fetch entirely -- synthesize an entry
-        # from the pin record so it still shows up as selectable/default.
-        pin_record = get_main_slate_pin(year, week) or {}
-        # A manual/backfilled pin (see dk_scraper.pin_main_slate_draft_group_id)
-        # stores an effectively-infinite contest_count so it can't be outvoted
-        # -- real, but meaningless to a human, so don't surface it verbatim.
-        raw_count = pin_record.get("contest_count", 0)
-        new_slates.insert(0, {
-            "draft_group_id": pinned_dg,
-            "game_type": "Classic",
-            "label": "Main Slate (Classic)",
-            "contest_count": raw_count if raw_count < 10**6 else None,
-            "total_entries": None,
-            "is_default": True,
-        })
-    result["slates"] = new_slates
+    main_row = next((s for s in lobby if s["draft_group_id"] == main_dg), None)
+    if main_row is None:
+        # The pinned draft group has no currently-open contests, so it dropped
+        # out of the live lobby -- synthesize its row from the pin record.
+        # A manual/backfilled pin stores an effectively-infinite contest_count
+        # so it can't be outvoted -- don't surface that number.
+        raw_count = (get_main_slate_pin(year, week) or {}).get("contest_count", 0)
+        main_row = {"draft_group_id": main_dg, "game_type": "Classic",
+                    "contest_count": raw_count if raw_count < 10**6 else None,
+                    "total_entries": None, "game_count": None}
+    n_games = main_row.get("game_count")
+    main_row = {**main_row, "is_default": True,
+                "label": "Main Slate" + (f" \u00b7 {n_games} games" if n_games else "")}
+    result["slates"] = [main_row] + dk_classic_slates.list_for_week(year, week, lobby, main_dg)
     return result
 
 @app.get("/api/dk/salaries")
@@ -1040,10 +1128,21 @@ def _resolve_dk_pool(week_games_df, year: int, draft_group_id: Optional[int]) ->
     load_prelock_salary_snapshot's docstring for the confirmed 2026-09-16
     case on week 1's own pin). A live fetch is only actually correct for the
     current, still-open week, which is exactly the case with no snapshot
-    written yet."""
+    written yet.
+
+    A remembered SMALLER Classic slate (Thanksgiving, Afternoon...) follows the
+    same rule with its OWN snapshot (classic_<name>/) and its own draft
+    group -- never the main slate's snapshot, since DK prices each slate
+    separately."""
     if week_games_df.empty:
         return get_dk_salaries(draft_group_id=draft_group_id)
     week = int(week_games_df["week"].iloc[0])
+    if dk_classic_slates.get_secondary(year, week, draft_group_id) is not None:
+        own = load_prelock_salary_snapshot(
+            year, week, dk_classic_slates.folder_name(year, week, draft_group_id))
+        return own if own is not None else dk_classic_slates.slate_salaries(year, week, draft_group_id)
+    if dk_classic_slates.is_registered(year, draft_group_id):
+        draft_group_id = None  # a smaller slate of a different week -- stale id
     snapshot = load_prelock_salary_snapshot(year, week)
     if snapshot is not None:
         return snapshot
@@ -1068,6 +1167,18 @@ def _week_roster_names(team: str, year: int = 2026) -> List[str]:
     return list(names)
 
 
+def _week_out_keys(week_games_df, teams, year: int = 2026) -> set:
+    """Inputs: the week's games frame (needs a `week` column), team abbrs.
+    Output: {(name_key, team)} the week sheets say will not play (out toggle,
+    IR, cut/left team). Purpose: Classic pricing/ids read the same availability
+    truth as the sim and the Showdown pool (src/data_pipeline/week_availability.py)."""
+    try:
+        week = int(week_games_df["week"].iloc[0])
+    except (KeyError, IndexError, ValueError, TypeError):
+        return set()
+    return unavailable_players(week, teams, BASE_DIR, year)
+
+
 def get_week_salaries(week_games_df, year=2026, draft_group_id: Optional[int] = None) -> Dict[Tuple[str, str], Optional[int]]:
     """Real DraftKings salaries only -- None (not a fabricated placeholder)
     for a defense or player DK's live board doesn't currently price, e.g. a
@@ -1076,12 +1187,16 @@ def get_week_salaries(week_games_df, year=2026, draft_group_id: Optional[int] = 
     salaries: Dict[Tuple[str, str], Optional[int]] = {}
     teams = set(week_games_df["away_team"].unique()).union(set(week_games_df["home_team"].unique()))
     dk = _resolve_dk_pool(week_games_df, year, draft_group_id)
+    out_keys = _week_out_keys(week_games_df, teams, year)
 
     for team in teams:
         salaries[("Defense", team)] = dk["defense"].get(team)
 
         for name in _week_roster_names(team, year):
             dk_salary, _ = resolve_dk_salary(name, team, dk)
+            # Out/cut/IR per the week sheet -> unpriced, same as the Showdown pool.
+            if (name_key(name), team) in out_keys:
+                dk_salary = None
             salaries[(name, team)] = dk_salary
     return salaries
 
@@ -1095,11 +1210,14 @@ def get_week_dk_ids(week_games_df, year=2026, draft_group_id: Optional[int] = No
     ids: Dict[Tuple[str, str], Optional[int]] = {}
     teams = set(week_games_df["away_team"].unique()).union(set(week_games_df["home_team"].unique()))
     dk = _resolve_dk_pool(week_games_df, year, draft_group_id)
+    out_keys = _week_out_keys(week_games_df, teams, year)
 
     for team in teams:
         ids[("Defense", team)] = dk["defense_ids"].get(team)
         for name in _week_roster_names(team, year):
             _, dk_id = resolve_dk_salary(name, team, dk)
+            if (name_key(name), team) in out_keys:
+                dk_id = None
             ids[(name, team)] = dk_id
     return ids
 
@@ -1169,7 +1287,14 @@ def _overlay_live_salaries(players_list: List[Dict[str, Any]], week: int, year: 
 def get_week_projections(week: int = 1, year: int = 2026, draft_group_id: Optional[int] = None):
     """Live computation, except that each game that has already kicked off is
     served from its frozen entries (data/frozen/, per-game freeze -- see
-    src/api/week_freeze.py). Older whole-week snapshots are served verbatim."""
+    src/api/week_freeze.py). Older whole-week snapshots are served verbatim.
+
+    A smaller Classic slate is built on top of the main-slate payload and is
+    never written to the freeze or the main slate's disk caches."""
+    if dk_classic_slates.get_secondary(year, week, draft_group_id) is not None:
+        return _get_secondary_week_projections(week, year, draft_group_id)
+    if dk_classic_slates.is_registered(year, draft_group_id):
+        draft_group_id = None  # a smaller slate of a different week -- stale id
     return week_freeze.serve(year, week, "projections",
                              lambda: _get_week_projections_live(week, year, draft_group_id),
                              SCHEDULE_CSV_PATH, draft_group_id=draft_group_id)
@@ -1541,6 +1666,167 @@ def _compute_week_projections(week: int, year: int, draft_group_id: Optional[int
     WEEK_PROJECTIONS_CACHE_FRESHNESS[cache_key] = fresh_token
     return result
 
+# (week, year, draft_group_id) -> (input token, payload). Memory only: a
+# smaller slate is cheap enough to rebuild (~30s) and must never share the main
+# slate's disk caches.
+SECONDARY_PROJECTIONS_CACHE: Dict[tuple, tuple] = {}
+_secondary_projections_lock = threading.Lock()
+SECONDARY_OPTIMAL_ITERATIONS = 300
+# From this many games up, ownership is handled like the main slate (field
+# sample, then the soft cap). Below it, the field builder's softmax-on-points
+# piles onto the top projection (seen: one WR in 99% of 2-game field lineups)
+# and the cap would flatten real short-slate chalk to ~40%, so the displayed
+# number is the average of the model prior and the field. Both sum to DK's
+# roster totals, so the average does too. NOT calibrated: no short-slate
+# contest results exist yet. The field itself is left as built.
+SHORT_SLATE_BELOW_GAMES = 5
+
+
+def _get_secondary_week_projections(week: int, year: int, draft_group_id: int) -> Dict[str, Any]:
+    """Inputs: week, year, draft_group_id of a remembered smaller Classic slate.
+    Output: the /api/week_projections payload re-priced for that slate. Every
+    player row from the main payload is kept (off-slate players get salary
+    None), and each carries slate_priced=True so the frontend takes salary,
+    ownership_proj and optimal_pct from THIS payload rather than from the
+    main-slate week_sim_results. Also builds the slate's own field sample at
+    FIELD_SAMPLE_CACHE[(week, draft_group_id)] for /api/optimize.
+    Reads the main payload; writes only in-memory caches."""
+    base = get_week_projections(week=week, year=year, draft_group_id=None)
+    if not base.get("players"):
+        return base
+    sched_df = pd.read_csv(SCHEDULE_CSV_PATH)
+    week_games_df = sched_df[(sched_df["week"] == week) & (sched_df["game_type"] == "REG")]
+    salaries = get_week_salaries(week_games_df, year, draft_group_id)
+    dk_ids = get_week_dk_ids(week_games_df, year, draft_group_id)
+    dk_names = get_week_dk_names(week_games_df, year, draft_group_id)
+    dk = _resolve_dk_pool(week_games_df, year, draft_group_id)
+    rec = dk_classic_slates.get_secondary(year, week, draft_group_id) or {}
+    slate_teams = set(dk["main_slate_teams"] if dk["is_live"] else rec.get("teams") or [])
+
+    token = (
+        _dfs_week_input_mtime(week, year),
+        hash(tuple(sorted((k, v) for k, v in salaries.items() if v is not None))),
+        len(base["players"]),
+        round(sum(p.get("dk_score") or 0.0 for p in base["players"]), 1),
+    )
+    cache_key = (week, year, draft_group_id)
+    with _secondary_projections_lock:
+        hit = SECONDARY_PROJECTIONS_CACHE.get(cache_key)
+        if hit and hit[0] == token and (week, draft_group_id) in FIELD_SAMPLE_CACHE:
+            return hit[1]
+        result = _build_secondary_payload(week, week_games_df, base, salaries, dk_ids, dk_names,
+                                          slate_teams, draft_group_id)
+        SECONDARY_PROJECTIONS_CACHE[cache_key] = (token, result)
+        return result
+
+
+def _build_secondary_payload(week, week_games_df, base, salaries, dk_ids, dk_names,
+                             slate_teams, draft_group_id) -> Dict[str, Any]:
+    """The compute half of _get_secondary_week_projections (see there). Never
+    mutates `base`."""
+    games = [{**g, "dk_main": g["away_team"] in slate_teams and g["home_team"] in slate_teams}
+             for g in base.get("games", [])]
+    n_games = sum(1 for g in games if g["dk_main"])
+
+    players = []
+    for row in base["players"]:
+        key = (row.get("name"), row.get("team"))
+        players.append({
+            **row,
+            "salary": salaries.get(key), "dk_id": dk_ids.get(key),
+            "dk_name": dk_names.get(row.get("team")) if row.get("pos") == "DST" else None,
+            "is_main": row.get("team") in slate_teams,
+            "slate_priced": True,
+            "ownership_proj": None, "ownership_leverage": 0.0,
+            "optimal_pct": 0.0, "value_pct": 0.0,
+        })
+    result = {**base, "week": week, "players": players, "games": games,
+              "slate": {"draft_group_id": draft_group_id, "secondary": True, "n_games": n_games,
+                        "priced": any(p["salary"] is not None for p in players)}}
+
+    priced = [p for p in players if p["salary"] is not None]
+    if not priced:
+        return result
+    shaped = [{"name": p["name"], "team": p["team"], "pos": p["pos"], "salary": p["salary"],
+               "projection": p["dk_score"], "dk_pcts_all": p.get("dk_pcts_all"),
+               "game": p.get("game_id")} for p in priced]
+
+    # Value % and Optimal % from this week's real sim iterations at THIS
+    # slate's prices.
+    trial_map, n_iter, _ = _build_week_trial_scores(week, {p["team"] for p in priced})
+    if n_iter:
+        zeros = np.zeros(n_iter)
+        matrix = np.array([trial_map.get((p["name"], p["team"], p["pos"]), zeros) for p in priced])
+        for i, p in enumerate(priced):
+            p["value_pct"] = round(float(np.mean(matrix[i] >= 3.0 * p["salary"] / 1000.0)) * 100.0, 2)
+        sample = np.linspace(0, n_iter - 1, min(n_iter, SECONDARY_OPTIMAL_ITERATIONS)).astype(int)
+        counts = np.zeros(len(priced))
+        solved = 0
+        for it in sample:
+            picked = _solve_lineup_milp(shaped, matrix[:, it], 50000, [], 1, True, 1.0, 1, set(), set())
+            if picked:
+                counts[picked] += 1
+                solved += 1
+        if solved:
+            for i, p in enumerate(priced):
+                p["optimal_pct"] = round(float(counts[i]) / solved * 100.0, 2)
+
+    # Ownership: the same pipeline as the main slate (cash consensus -> model
+    # prior -> field sample), run on this slate's pool alone.
+    implied: Dict[str, float] = {}
+    for _, row in week_games_df.iterrows():
+        spread, total = row.get("spread_line"), row.get("total_line")
+        if pd.isna(spread) or pd.isna(total):
+            continue
+        implied[str(row["home_team"])] = (float(total) + float(spread)) / 2.0
+        implied[str(row["away_team"])] = (float(total) - float(spread)) / 2.0
+    cash_counts, n_cash, _ = _generate_cash_consensus_lineups(
+        shaped, salary_cap=50000, pos_max_exposure={"DST": 0.5})
+    ownership_input = [{
+        "name": p["name"], "team": p["team"], "pos": p["pos"], "salary": p["salary"],
+        "projection": p["projection"], "dk_pcts_all": p["dk_pcts_all"], "ownership_pct": None,
+        "implied_total": implied.get(p["team"]),
+        "cash_consensus_frac": cash_counts.get((p["name"], p["team"]), 0) / n_cash if n_cash else 0.0,
+    } for p in shaped]
+    predict_classic_ownership(ownership_input, week=week, seed=week, n_games=n_games or None)
+    prior_own = {(p["name"], p["team"]): p["ownership_pct"]
+                 for p in ownership_input if p["ownership_pct"] is not None}
+    field = _drop_single_game_lineups(
+        build_field_sample(shaped, prior_own, salary_cap=50000, K=FIELD_SAMPLE_K, seed=week))
+    FIELD_SAMPLE_CACHE[(week, draft_group_id)] = {**field, "built_at": time.time(), "week": week}
+
+    short = n_games < SHORT_SLATE_BELOW_GAMES
+    for p in priced:
+        key = (p["name"], p["team"])
+        own = field["ownership_pct"].get(key, 0.0)
+        if short:
+            own = round((own + prior_own.get(key, own)) / 2.0, 1)
+        p["ownership_proj"] = own
+    if not short:
+        _apply_ownership_cap(priced, own_key="ownership_proj", proj_key="dk_score")
+    result["slate"]["short"] = short
+    for p in priced:
+        own = p["ownership_proj"]
+        p["ownership_leverage"] = round(p["dk_score"] / own, 2) if own else 0.0
+    return result
+
+
+def _drop_single_game_lineups(field: Dict[str, Any]) -> Dict[str, Any]:
+    """DK requires players from 2+ games. The field builder doesn't know that
+    (it only matters on very small slates), so remove violating lineups and
+    recount ownership. Players need a 'game' key. Returns a field dict."""
+    lineups = field.get("lineups") or []
+    keep = [lu for lu in lineups if len({p.get("game") for p in lu}) > 1]
+    if len(keep) == len(lineups):
+        return field
+    counts: Dict[Tuple[str, str], int] = {}
+    for lu in keep:
+        for p in lu:
+            counts[(p["name"], p["team"])] = counts.get((p["name"], p["team"]), 0) + 1
+    own = {k: round(100.0 * c / len(keep), 1) for k, c in counts.items()} if keep else {}
+    return {**field, "lineups": keep, "k_built": len(keep), "ownership_pct": own}
+
+
 # Parquet mtime -> sims-per-game, so /api/sim_status stays cheap (read only
 # the parquet footer, once per new run).
 _SIM_ITERATIONS_BY_MTIME: Dict[tuple, int] = {}
@@ -1555,6 +1841,8 @@ def freeze_week_endpoint(week: int, year: int = 2026, force: bool = False,
     WARNING: force=True overwrites EVERY game, including ones that already
     kicked off (their live data degrades after kickoff) -- normal updates need
     no manual freeze, the per-game freeze in week_freeze.serve handles them."""
+    if dk_classic_slates.is_registered(year, draft_group_id):
+        draft_group_id = None  # only the main slate is ever frozen
     if not draft_group_id and os.path.exists(SCHEDULE_CSV_PATH):
         sched_df = pd.read_csv(SCHEDULE_CSV_PATH)
         wk = sched_df[(sched_df["week"] == week) & (sched_df["game_type"] == "REG")]
@@ -2055,6 +2343,7 @@ def get_games(week: int = 1, draft_group_id: Optional[int] = None):
     # salary lookup fix for why even a caller-supplied, once-correct
     # draft_group_id can't be trusted for a past week once DK repoints it.
     dk = _resolve_dk_pool(df[(df["week"] == week) & (df["game_type"] == "REG")], 2026, draft_group_id)
+    secondary = dk_classic_slates.get_secondary(2026, week, draft_group_id)
 
     # Calculate records for all teams prior to the selected week
     records = {} # Team name -> [wins, losses, ties]
@@ -2102,7 +2391,10 @@ def get_games(week: int = 1, draft_group_id: Optional[int] = None):
         # contests. Falls back to a weekday/time heuristic (Thu/Fri/Sat/Mon
         # and Sun games at/after 20:00 are night games, not on Main) when the
         # live feed hasn't been fetched successfully yet.
-        if dk["is_live"] and dk["main_slate_teams"]:
+        if secondary is not None and not dk["is_live"]:
+            teams = set(secondary.get("teams") or [])
+            is_main = away_team in teams and home_team in teams
+        elif dk["is_live"] and dk["main_slate_teams"]:
             is_main = away_team in dk["main_slate_teams"] and home_team in dk["main_slate_teams"]
         else:
             is_main = True
@@ -2126,8 +2418,10 @@ def get_games(week: int = 1, draft_group_id: Optional[int] = None):
             "gameday": str(row["gameday"]),
             "gametime": gametime,
             "weekday": weekday,
-            "spread_line": float(home_spread),
-            "total_line": float(total_line),
+            # NaN (a game the books haven't posted yet) is not valid JSON and
+            # used to 500 the whole route -> frontend fell back to MOCK games.
+            "spread_line": None if pd.isna(home_spread) else float(home_spread),
+            "total_line": None if pd.isna(total_line) else float(total_line),
             "away_moneyline": None if pd.isna(away_ml) else int(away_ml),
             "home_moneyline": None if pd.isna(home_ml) else int(home_ml),
             "dk_main": is_main,
@@ -2157,14 +2451,59 @@ def post_refresh_vegas_lines(year: int = 2026):
 
 # -------------------------------------------------------------------------
 # DK INJURY REPORT (2026-11-05) -- see docs/injury_report/README.md.
-# Report only: nothing here touches rosters, overrides or the status ledger.
+# 2026-11-12: a finished run now also pushes the report into the ledger + week
+# sheets and resims games whose lineup changed (scripts/roster_management/
+# injury_apply.py); the hook below registers it with the background job.
 # -------------------------------------------------------------------------
+def _injury_apply_hook():
+    """Runs in the injury-report thread after a good report write: ledger + sheets + compile +
+    resim of material, unkicked games. Records its own result/errors (never raises)."""
+    injury_apply.apply_and_resim()
+
+
+injury_report_job.set_post_run_hook(_injury_apply_hook)
+
+
 @app.get("/api/injury_report")
 def get_injury_report():
     """The last good injury report plus the state of any run in progress:
     {"report": {...} | null, "run": {state, phase, done, total, error, ...}}.
     `report` is null until the first run has finished."""
-    return {"report": injury_report_job.read_latest(), "run": injury_report_job.get_status()}
+    return {"report": injury_report_job.read_latest(), "run": injury_report_job.get_status(),
+            "apply": injury_apply.read_apply()}
+
+
+_ROSTER_CHECK_CACHE: Dict[str, Any] = {"key": None, "value": None}
+
+
+def _roster_check_key(week: int) -> tuple:
+    """Inputs: week. Output: mtimes of everything the roster check reads, so the cached result
+    is reused until a report, sheet, compiled roster or sim changes."""
+    paths = [injury_apply.sync.REPORT_PATH,
+             os.path.join(BASE_DIR, "data", "interim", f"dfs_week_{week}_players.parquet"),
+             os.path.join(BASE_DIR, "data", "external", "schedule_2026.csv")]
+    for folder in (os.path.join(BASE_DIR, "data", "overrides", "2026", f"week_{week:02d}"),
+                   os.path.join(BASE_DIR, "data", "current_rosters", "dfs")):
+        if os.path.isdir(folder):
+            paths += [os.path.join(folder, f) for f in sorted(os.listdir(folder))]
+    return (week,) + tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in paths)
+
+
+@app.get("/api/roster_check")
+def get_roster_check(week: Optional[int] = Query(None, ge=1, le=22)):
+    """DraftKings rosters vs our week sheets (starting QB, membership, availability) plus games
+    whose cached sim disagrees with the sheets. Read-only; DK data is from the last injury
+    report run. See src/data_pipeline/dk_roster_check.py."""
+    week = week or injury_apply.sync.current_week()
+    if week is None:
+        raise HTTPException(status_code=404, detail="No unkicked week left in the schedule.")
+    report = injury_report_job.read_latest()
+    if report is None:
+        raise HTTPException(status_code=404, detail="No injury report yet -- run it first.")
+    key = _roster_check_key(week)
+    if _ROSTER_CHECK_CACHE["key"] != key:
+        _ROSTER_CHECK_CACHE.update(key=key, value=run_roster_check(week, report, BASE_DIR))
+    return _ROSTER_CHECK_CACHE["value"]
 
 
 @app.post("/api/injury_report/refresh")
@@ -2180,11 +2519,20 @@ def post_injury_report_refresh():
 # OPTIMIZER PERSISTENCE (DFS Optimizer weekly working state -- see
 # src/api/optimizer_store.py and docs/implementation_plans/optimizer_persistence_plan.md)
 # -------------------------------------------------------------------------
+def _optimizer_variant(variant: str) -> str:
+    """Validate the optimizer-store variant query param ("" = sim, "etr")."""
+    try:
+        return optimizer_store.clean_variant(variant)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.get("/api/optimizer/state")
-def get_optimizer_state(week: int = Query(..., ge=1, le=22), season: int = 2026):
+def get_optimizer_state(week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
     """The DFS Optimizer's saved working state for a week (settings + manual
-    overlay + slate). Empty object when nothing has been saved yet."""
-    return optimizer_store.read_state(season, week)
+    overlay + slate). Empty object when nothing has been saved yet.
+    `variant="etr"` reads the ETR-mode optimizer's separate store."""
+    return optimizer_store.read_state(season, week, _optimizer_variant(variant))
 
 
 @app.put("/api/optimizer/state")
@@ -2192,21 +2540,22 @@ def put_optimizer_state(
     state: Dict[str, Any] = Body(...),
     week: int = Query(..., ge=1, le=22),
     season: int = 2026,
+    variant: str = "",
 ):
     """Persist the Optimizer's working state for a week (debounced autosave from
     the frontend). The body is stored as-is."""
-    return optimizer_store.write_state(season, week, state)
+    return optimizer_store.write_state(season, week, state, _optimizer_variant(variant))
 
 
 @app.get("/api/optimizer/builds")
-def list_optimizer_builds(week: int = Query(..., ge=1, le=22), season: int = 2026):
+def list_optimizer_builds(week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
     """Summaries of every saved Optimize run for a week, newest first."""
-    return optimizer_store.list_builds(season, week)
+    return optimizer_store.list_builds(season, week, _optimizer_variant(variant))
 
 
 @app.get("/api/optimizer/builds/{build_id}")
-def get_optimizer_build(build_id: str, week: int = Query(..., ge=1, le=22), season: int = 2026):
-    b = optimizer_store.read_build(season, week, build_id)
+def get_optimizer_build(build_id: str, week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
+    b = optimizer_store.read_build(season, week, build_id, _optimizer_variant(variant))
     if b is None:
         raise HTTPException(status_code=404, detail="build not found")
     return b
@@ -2217,9 +2566,18 @@ def create_optimizer_build(
     build: Dict[str, Any] = Body(...),
     week: int = Query(..., ge=1, le=22),
     season: int = 2026,
+    variant: str = "",
 ):
-    """Save one Optimize run (lineups + the frozen inputs that produced them)."""
-    return optimizer_store.write_build(season, week, build)
+    """Save one Optimize run (lineups + the frozen inputs that produced them).
+
+    A build made on a smaller Classic slate is tagged here (slate.secondary), so
+    main-slate grading and paper entries can tell it apart. Main-slate builds
+    are saved exactly as sent."""
+    slate = build.get("slate") or {}
+    rec = dk_classic_slates.get_secondary(season, week, slate.get("draft_group_id"))
+    if rec is not None:
+        build = {**build, "slate": {**slate, "secondary": True, "label": rec.get("label")}}
+    return optimizer_store.write_build(season, week, build, _optimizer_variant(variant))
 
 
 # ── Shortlist: lineups hand-saved from the optimizers (src/api/shortlist_store.py)
@@ -2300,6 +2658,10 @@ def _bulk_register_paper_entries(build: Dict[str, Any], account_id: str) -> int:
     week = build.get("week")
     season = build.get("season", 2026)
 
+    slate = build.get("slate") or {}
+    slate_id = (dk_classic_slates.folder_name(season, week, slate.get("draft_group_id"))
+                if slate.get("secondary") else "main_slate")
+
     n = 0
     for lineup in build.get("lineups") or []:
         entry = {
@@ -2313,6 +2675,7 @@ def _bulk_register_paper_entries(build: Dict[str, Any], account_id: str) -> int:
             "model": lineup,
             "build_id": build.get("build_id"),
             "account_id": account_id,
+            "projection_source": build.get("projection_source") or "sim",
             "prize_pool": contest.get("prize_pool"),
             "paying_positions": contest.get("paying_positions"),
             "contest_type": settings.get("contestType"),
@@ -2324,7 +2687,7 @@ def _bulk_register_paper_entries(build: Dict[str, Any], account_id: str) -> int:
             # shape, not the per-contest payout endpoint).
             "payout_tiers": contest.get("payout_tiers"),
         }
-        paper_store.add_entry(season, week, "main_slate", entry)
+        paper_store.add_entry(season, week, slate_id, entry)
         n += 1
     return n
 
@@ -2335,15 +2698,17 @@ def patch_optimizer_build(
     patch: Dict[str, Any] = Body(...),
     week: int = Query(..., ge=1, le=22),
     season: int = 2026,
+    variant: str = "",
 ):
     """Update a build's label / pinned / submitted / submission / account_id
     fields. Setting account_id to a NEW value (first tag, or a change from
     whatever it was) bulk-registers every one of the build's lineups as a
     paper entry under that account -- see _bulk_register_paper_entries."""
-    prior = optimizer_store.read_build(season, week, build_id)
+    variant = _optimizer_variant(variant)
+    prior = optimizer_store.read_build(season, week, build_id, variant)
     prior_account_id = prior.get("account_id") if prior else None
 
-    b = optimizer_store.patch_build(season, week, build_id, patch)
+    b = optimizer_store.patch_build(season, week, build_id, patch, variant)
     if b is None:
         raise HTTPException(status_code=404, detail="build not found")
 
@@ -2355,14 +2720,27 @@ def patch_optimizer_build(
 
 
 @app.delete("/api/optimizer/builds/{build_id}")
-def delete_optimizer_build(build_id: str, week: int = Query(..., ge=1, le=22), season: int = 2026):
-    return {"deleted": optimizer_store.delete_build(season, week, build_id)}
+def delete_optimizer_build(build_id: str, week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
+    return {"deleted": optimizer_store.delete_build(season, week, build_id, _optimizer_variant(variant))}
 
 
 @app.post("/api/optimizer/prune")
-def prune_optimizer_builds(week: int = Query(..., ge=1, le=22), season: int = 2026):
+def prune_optimizer_builds(week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
     """Delete a week's throwaway autosave builds (not pinned / labeled / submitted)."""
-    return {"removed": optimizer_store.prune_builds(season, week)}
+    return {"removed": optimizer_store.prune_builds(season, week, _optimizer_variant(variant))}
+
+
+@app.get("/api/etr/projections")
+def get_etr_projections(week: int = Query(..., ge=1, le=22), year: int = 2026):
+    """ETR (Establish The Run) projections joined to this week's DFS player pool
+    -- see src/api/etr_projections.py. Reads the newest CSV in data/etr/ (a
+    gitignored, hand-dropped export). `available: false` when there is no file."""
+    pool = get_week_projections(week=week, year=year)
+    pool_rows = pool.get("players", []) if isinstance(pool, dict) else (pool or [])
+    sched = pd.read_csv(SCHEDULE_CSV_PATH)
+    wk = sched[(sched["week"] == week) & (sched["game_type"] == "REG")]
+    games = list(zip(wk["away_team"], wk["home_team"]))
+    return etr_projections.build_payload(week, pool_rows, games)
 
 
 # -------------------------------------------------------------------------
@@ -2514,6 +2892,29 @@ def get_bankroll():
             acc = by_id.get(info["account_id"])
             if acc is None:
                 continue
+            # Graded for information only (e.g. 25 of the Wk5 Slant entries,
+            # trimmed to the 125-max Wildcat proxy field): drop from the
+            # account's P&L entirely -- cost and count too, not just winnings.
+            pnl_ex = row.get("pnl_excluded")
+            if pnl_ex is not None and not pd.isna(pnl_ex) and bool(pnl_ex):
+                acc["cost_total"] -= info["entry_fee"]
+                acc["n_lineups_total"] -= 1
+                wk_ex = acc["weeks"].get(info["week"])
+                if wk_ex is not None:
+                    wk_ex["n_lineups"] -= 1
+                    wk_ex["cost"] -= info["entry_fee"]
+                continue
+            # A proxy-graded row was priced as a DIFFERENT contest (e.g. Slant
+            # lineups graded as if entered in Wildcat), so it is charged that
+            # contest's fee -- swap the build-file fee already in cost_total.
+            fee = info["entry_fee"]
+            fs = row.get("field_source")
+            if isinstance(fs, str) and fs.startswith("proxy:") and not pd.isna(row.get("entry_fee")):
+                fee = float(row["entry_fee"])
+                acc["cost_total"] += fee - info["entry_fee"]
+                wk_px = acc["weeks"].get(info["week"])
+                if wk_px is not None:
+                    wk_px["cost"] += fee - info["entry_fee"]
             payout = row.get("estimated_payout")
             settled = payout is not None and not pd.isna(payout)
             if not settled:
@@ -2524,7 +2925,7 @@ def get_bankroll():
                      "n_top01": fp is not None and not pd.isna(fp) and fp <= 0.1,
                      "n_itm": payout > 0}
             acc["winnings_settled"] += payout
-            acc["cost_settled"] += info["entry_fee"]
+            acc["cost_settled"] += fee
             acc["n_lineups_settled"] += 1
             wk = acc["weeks"].get(info["week"])
             for k, hit in flags.items():
@@ -2872,6 +3273,14 @@ def get_game_lines_eval(year: int = 2026, week: Optional[int] = None):
             "weeks": payload["weeks"]}
 
 
+@app.get("/api/sim_thinking")
+def get_sim_thinking(year: int = 2026, week: Optional[int] = None):
+    """'What the sims are thinking' payload (src/evaluation/sim_thinking.py): per-game unit attribution for `week`
+    (latest available if omitted) plus the engine's input-sensitivity tornado. Read straight from small JSON files
+    each call -- no caching needed."""
+    return sim_thinking.build_payload(year, week)
+
+
 _PLAYER_EVAL_CACHE: Dict[Any, Any] = {}
 # Per-row fields sent to the UI (the full frame has q25/q75 etc. too).
 _PLAYER_ROW_SUFFIXES = ("_mean", "_q10", "_q50", "_q90", "_actual", "_pit", "_miss")
@@ -3046,6 +3455,35 @@ def get_tournament_pool_eval(week: int = 4, year: int = 2026):
     "top_lineups", "most_regenerated"}. The first call after a new build or
     standings file takes ~20-40s, then it is cached on input mtimes."""
     return tournament_pool_eval.web_payload(year, week)
+
+
+@app.get("/api/eval/contest_structures")
+def get_contest_structures(week: int = 5, year: int = 2026):
+    """Payout-structure analytics for every contest with a saved DK payout
+    table that week (src/evaluation/contest_structure.py): money per payout
+    window, cash %, rake %, overlay, and top-1 / top-10 / top-1% share of the
+    pool -- each on the PRE-LOCK field (capacity) and the POST-LOCK field (real
+    entries, when the standings CSV is downloaded).
+
+    Response: {"year", "week", "available_weeks", "slates": [{"slate_id",
+    "contests": [{name, stem, entry_fee, prize_pool, capacity, actual_field,
+    pre, post, tiers[]}]}], "history": {stem: [per-week pre-lock stats]}}.
+    The first call reads each standings CSV's Rank column once (a few seconds,
+    cached by file mtime in data/eval/<year>/contest_field_sizes.json)."""
+    return contest_structure.web_payload(year, week)
+
+
+@app.get("/api/eval/rake_payers")
+def get_rake_payers(week: int = 0, year: int = 2026):
+    """Sim-based "rake payer" shares per contest (src/evaluation/rake_payers.py):
+    the share of a contest's field that essentially never reaches the top of the
+    field in any of the week's 10,000 sims. week=0 returns every computed week
+    (rows tagged with their week) for the across-stakes view. Read-only: the
+    numbers come from data/eval/<year>/rake_payers/week_NN.json, produced by
+    scripts/evaluation/run_rake_payers.py (a few minutes of compute)."""
+    if not week:
+        return rake_payers.web_payload_all(year)
+    return rake_payers.web_payload(year, week)
 
 
 # -------------------------------------------------------------------------
@@ -3979,6 +4417,84 @@ def game_stats(game_id: str):
     }
 
 
+def _build_fourth_down_cards(game_id, pbp):
+    """
+    Inputs : game_id (str), pbp (an ESPN /summary payload for that game).
+    Outputs: list of 4th-down "cards" (dicts): situation, what the coach did, the engine's options,
+             verdict / break-even, coach grade. Same shape the Game Center tab and the Explorer use.
+    Purpose: ONE place that turns a game into graded 4th downs, shared by GET /api/games/{id}/fourth-downs
+             and the season-wide index (src/api/fourth_down_index.py), so the two can never disagree.
+    """
+    from src.live.espn_adapter import parse_plays_to_fd_rows
+    from src.live.decision_engine import evaluate_fourth_down
+
+    home_abbr, away_abbr = _extract_team_abbrs(pbp)
+    team_map = {"home": home_abbr, "away": away_abbr}
+    fd_rows = parse_plays_to_fd_rows(game_id, _flatten_pbp_plays(pbp), team_map, team_id_map=_extract_team_id_map(pbp))
+
+    # ESPN header date (ISO string) so flags can be browsed across games/weeks; best effort only.
+    try:
+        game_date = ((pbp.get("header") or {}).get("competitions") or [{}])[0].get("date")
+    except Exception:
+        game_date = None
+
+    result = []
+    for row in fd_rows:
+        # Administrative entries ESPN files under the same down ("Timeout #1 by BLT", a penalty that
+        # erased the snap) are not decisions -- listing them showed one 4th down 3-4 times. The
+        # parser still counts the timeouts they record.
+        if "timeout" in (row.get("play_type") or "").lower() or "no play" in (row.get("text") or "").lower():
+            continue
+        # The two-minute warning is also filed under the current down (27 phantom "4th downs" in 2026).
+        if "two-minute warning" in (row.get("text") or "").lower() or "two-minute warning" in (row.get("play_type") or "").lower():
+            continue
+        try:
+            sim = evaluate_fourth_down(row)
+        except Exception as e:
+            print(f"Skipping 4th down eval for play {row['play_id']}: {e}")
+            continue
+
+        home_score = row["off_score"] if row["off"] == home_abbr else row["def_score"]
+        away_score = row["off_score"] if row["off"] == away_abbr else row["def_score"]
+        options = _fourth_down_options(sim)
+
+        # What the coach actually did, graded on the same scale. Kneels/spikes are not decisions,
+        # and a choice the engine deliberately does not model (e.g. a punt from the opp 33) is
+        # left ungraded rather than guessed.
+        ptxt = (row.get("play_type") or "").lower()
+        called = row.get("called_action")
+        if "kneel" in ptxt or "spike" in ptxt:
+            called = None
+        coach = (sim.get("grades") or {}).get(called) if called else None
+
+        result.append({
+            "game_id": game_id,
+            "game_date": game_date,
+            "away_team": away_abbr,
+            "home_team": home_abbr,
+            "called_action": called.upper() if called else None,
+            "coach_grade": coach["grade"] if coach else None,
+            "coach_regret": coach["regret"] if coach else None,
+            "play_id": row["play_id"],
+            "desc": f"4th & {row['ydstogo']} at {_yardline_display(row['yardline_100'], row['off'])} | Q{row['qtr']} {row['clock']}",
+            "actual": row["text"],
+            "possession": row["off"],
+            "opponent": row["def"],
+            "qtr": row["qtr"],
+            "clock": row["clock"],
+            "ydstogo": row["ydstogo"],
+            "yardline_100": row["yardline_100"],
+            "score_diff": row["score_differential"],      # offense minus defense, before the snap
+            "home_score": home_score,
+            "away_score": away_score,
+            "posteam_timeouts_remaining": row.get("posteam_timeouts_remaining"),
+            "defteam_timeouts_remaining": row.get("defteam_timeouts_remaining"),
+            **options,
+        })
+
+    return result
+
+
 @app.get("/api/games/{game_id}/fourth-downs")
 def game_fourth_downs(game_id: str):
     """
@@ -3990,46 +4506,184 @@ def game_fourth_downs(game_id: str):
     read-only view of that same production pipeline, not a new model.
     """
     from src.live.main import get_game_pbp
-    from src.live.espn_adapter import parse_plays_to_fd_rows
-    from src.live.decision_engine import evaluate_fourth_down
 
     pbp = get_game_pbp(game_id)
     if not pbp:
         raise HTTPException(status_code=502, detail=f"Could not fetch play-by-play for game {game_id} from ESPN.")
+    return _build_fourth_down_cards(game_id, pbp)
 
-    home_abbr, away_abbr = _extract_team_abbrs(pbp)
-    team_map = {"home": home_abbr, "away": away_abbr}
-    fd_rows = parse_plays_to_fd_rows(game_id, _flatten_pbp_plays(pbp), team_map, team_id_map=_extract_team_id_map(pbp))
 
-    result = []
-    for row in fd_rows:
-        try:
-            sim = evaluate_fourth_down(row)
-        except Exception as e:
-            print(f"Skipping 4th down eval for play {row['play_id']}: {e}")
-            continue
+def _fourth_down_options(sim):
+    """
+    Inputs : sim -- the dict returned by src.live.decision_engine.evaluate_fourth_down.
+    Outputs: {"recommendation": "GO"|"PUNT"|"FG"|None, "recharts_data": [GO, PUNT, FG rows]} where
+             each row is {name, label, wp, success_rate, suppressed, note} in PERCENT.
+    Purpose: one place that shapes engine output for the UI, shared by the live-game list and the
+             manual calculator. A suppressed option (punt inside the opp 35, FG over the max kick
+             distance) has no WP at all and must reach the UI as null, never 0 -- "0% win
+             probability" reads as a computed result, not "not modeled".
+    """
+    from src.live.decision_engine import NO_PUNT_INSIDE, NO_FG_MAXDIST, TOSSUP_PTS, ACCEPTABLE_PTS
 
-        home_score = row["off_score"] if row["off"] == home_abbr else row["def_score"]
-        away_score = row["off_score"] if row["off"] == away_abbr else row["def_score"]
+    def _pct(x):
+        return None if x is None else round(float(x) * 100, 1)
 
-        result.append({
-            "play_id": row["play_id"],
-            "desc": f"4th & {row['ydstogo']} at {_yardline_display(row['yardline_100'], row['off'])} | Q{row['qtr']} {row['clock']}",
-            "actual": row["text"],
-            "possession": row["off"],
-            "home_score": home_score,
-            "away_score": away_score,
-            "recharts_data": [
-                {"name": "GO", "wp": round((sim.get("go_for_it_ev") or 0) * 100, 1),
-                 "success_rate": round((sim.get("fd_prob") or 0) * 100, 1), "label": "Go For It"},
-                {"name": "PUNT", "wp": round((sim.get("punt_wp") or 0) * 100, 1),
-                 "success_rate": 100.0, "label": "Punt"},
-                {"name": "FG", "wp": round((sim.get("field_goal_ev") or 0) * 100, 1),
-                 "success_rate": round((sim.get("fg_prob") or 0) * 100, 1), "label": "Field Goal"},
-            ],
-        })
+    punt_off = bool(sim.get("punt_suppressed")) or sim.get("punt_wp") is None
+    fg_off = bool(sim.get("fg_suppressed")) or sim.get("field_goal_ev") is None
+    rec = (sim.get("recommendation") or {}).get("action")
+    grades = sim.get("grades") or {}
+    be = sim.get("break_even")
 
-    return result
+    def _grade(key):
+        g = grades.get(key) or {}
+        return {"grade": g.get("grade"), "regret": g.get("regret")}
+
+    # Headline: the leader's grade ("best" = clear call, "toss_up" = options indistinguishable).
+    leader = grades.get((rec or "").lower()) or {}
+    # Gap between the best option and the runner-up (win-prob points): how decisive the call is.
+    regrets = sorted(g.get("regret") for g in grades.values() if g.get("regret") is not None)
+    margin = regrets[1] if len(regrets) > 1 else None
+    return {
+        "recommendation": rec.upper() if rec else None,
+        "verdict": leader.get("grade"),
+        "margin": margin,
+        "bands": {"toss_up_pts": TOSSUP_PTS, "acceptable_pts": ACCEPTABLE_PTS},
+        "toss_up_options": [k.upper() for k, g in grades.items() if g.get("grade") == "toss_up"],
+        # Pot-odds view: conversion % at which Go equals the best kick, the model's cushion over it,
+        # and the conversion range inside which Go and that kick are a toss-up.
+        "break_even": None if not be else {
+            "break_even_pct": round(be["break_even"] * 100, 1),
+            "model_pct": _pct(sim.get("fd_prob")),
+            "cushion_pts": round(be["cushion_pts"], 1),
+            "band_low_pct": round(be["band_low"] * 100, 1),
+            "band_high_pct": round(be["band_high"] * 100, 1),
+        },
+        "recharts_data": [
+            {"name": "GO", "wp": _pct(sim.get("go_for_it_ev")),
+             "success_rate": _pct(sim.get("fd_prob")), "label": "Go For It",
+             "suppressed": False, "note": None, **_grade("go")},
+            {"name": "PUNT", "wp": None if punt_off else _pct(sim.get("punt_wp")),
+             "success_rate": None if punt_off else 100.0, "label": "Punt",
+             "suppressed": punt_off,
+             "note": f"Not modeled: inside the opponent's {int(NO_PUNT_INSIDE)}" if punt_off else None,
+             **_grade("punt")},
+            {"name": "FG", "wp": None if fg_off else _pct(sim.get("field_goal_ev")),
+             "success_rate": None if fg_off else _pct(sim.get("fg_prob")), "label": "Field Goal",
+             "suppressed": fg_off,
+             "note": f"Not modeled: kick over {int(NO_FG_MAXDIST)} yards" if fg_off else None,
+             **_grade("fg")},
+        ],
+    }
+
+
+class FourthDownEvalRequest(BaseModel):
+    """Manual 4th-down calculator input (all from the offense's point of view)."""
+    distance: int = Field(..., ge=1, le=99, description="yards to go for a first down")
+    yardline: int = Field(..., ge=1, le=99, description="yards from the offense to the goal line it attacks (1 = opp 1, 99 = own 1)")
+    offenseScore: int = Field(..., ge=0)
+    defenseScore: int = Field(..., ge=0)
+    quarter: int = Field(..., ge=1, le=4)
+    timeRemaining: str = Field(..., description="clock left in the quarter, M:SS")
+    offenseTimeouts: int = Field(3, ge=0, le=3)
+    defenseTimeouts: int = Field(3, ge=0, le=3)
+    receive2hKickoff: Optional[bool] = Field(None, description="first half only: does the offense get the 2nd-half kickoff? None = unknown (WP averaged over both)")
+
+
+@app.post("/api/fourth-down-evaluate")
+def fourth_down_evaluate(req: FourthDownEvalRequest):
+    """
+    Manual 4th-down calculator: runs the SAME engine the live explorer uses on a hand-entered
+    situation. (Until 2026-11-07 this route did not exist and the sandbox silently showed
+    invented numbers from a frontend mock.)
+    """
+    from src.live.decision_engine import evaluate_fourth_down
+    from src.live.espn_adapter import get_game_seconds_remaining
+
+    if req.distance > req.yardline:
+        raise HTTPException(status_code=422, detail="Yards to go cannot exceed the distance to the goal line.")
+    try:
+        mm, ss = req.timeRemaining.strip().split(":")
+        qtr_seconds = int(mm) * 60 + int(ss)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Time remaining must look like 2:15.")
+    if not 0 <= qtr_seconds <= 900:
+        raise HTTPException(status_code=422, detail="Time remaining must be between 0:00 and 15:00.")
+
+    state = {
+        "down": 4, "yardline_100": req.yardline, "ydstogo": req.distance,
+        "game_seconds_remaining": get_game_seconds_remaining(req.quarter, req.timeRemaining.strip()),
+        "score_differential": req.offenseScore - req.defenseScore,
+        "posteam_timeouts_remaining": req.offenseTimeouts, "defteam_timeouts_remaining": req.defenseTimeouts,
+        "receive_2h_ko": None if req.receive2hKickoff is None else (1.0 if req.receive2hKickoff else 0.0),
+    }
+    sim = evaluate_fourth_down(state)
+    out = _fourth_down_options(sim)
+    out.update({
+        "base_wp": round(sim["base_wp"] * 100, 1),
+        "go_success_wp": round(sim["go_for_it_success_wp"] * 100, 1),
+        "go_failure_wp": round(sim["go_for_it_failure_wp"] * 100, 1),
+        "go_td_prob": round(sim["go_td_prob"] * 100, 1),
+    })
+    return out
+
+
+@app.get("/api/fourth-down-index")
+def fourth_down_index(season: int = 2026):
+    """
+    Every graded 4th down of every COMPLETED game this season (cached; see src/api/fourth_down_index.py),
+    for the Explorer's "Browse all" tab. `stale` = the engine changed since the cache was built.
+    """
+    from src.api import fourth_down_index as fdi
+    return {"summary": fdi.summary(season), "job": fdi.status(), "rows": fdi.flat_rows(fdi.load(season))}
+
+
+@app.get("/api/fourth-down-index/status")
+def fourth_down_index_status(season: int = 2026):
+    """Lightweight poll for the build job + index summary (no rows)."""
+    from src.api import fourth_down_index as fdi
+    return {"summary": fdi.summary(season), "job": fdi.status()}
+
+
+@app.post("/api/fourth-down-index/refresh")
+def fourth_down_index_refresh(season: int = 2026, rebuild: bool = False):
+    """
+    Starts the background build: adds games completed since the last build (rebuild=false), or
+    re-evaluates every game (rebuild=true, use after an engine change). Poll GET /api/fourth-down-index
+    (its `job` field) for progress.
+    """
+    from src.api import fourth_down_index as fdi
+    return fdi.start_job(season, rebuild)
+
+
+class FourthDownFlagRequest(BaseModel):
+    """Create / edit a 4th-down review flag. `snapshot` is the play card as shown (see fourth_down_flags.py)."""
+    game_id: str
+    play_id: str
+    snapshot: Optional[Dict[str, Any]] = None
+    note: Optional[str] = Field(None, max_length=4000)
+    reviewed: Optional[bool] = None
+
+
+@app.get("/api/fourth-down-flags")
+def fourth_down_flags_list():
+    """Every flagged 4th down, across all games and weeks, newest first."""
+    from src.api import fourth_down_flags
+    return fourth_down_flags.list_flags()
+
+
+@app.put("/api/fourth-down-flags")
+def fourth_down_flags_upsert(req: FourthDownFlagRequest):
+    """Flag a 4th down (first call) or edit its note / reviewed state (later calls)."""
+    from src.api import fourth_down_flags
+    return fourth_down_flags.upsert_flag(req.game_id, req.play_id, snapshot=req.snapshot,
+                                         note=req.note, reviewed=req.reviewed)
+
+
+@app.delete("/api/fourth-down-flags/{game_id}/{play_id}")
+def fourth_down_flags_delete(game_id: str, play_id: str):
+    """Un-flag a 4th down."""
+    from src.api import fourth_down_flags
+    return {"deleted": fourth_down_flags.delete_flag(game_id, play_id)}
 
 
 @app.get("/api/games/{game_id}/player-stats")
@@ -4477,8 +5131,9 @@ def _build_game_distribution(game_df: pd.DataFrame, away_team: str, home_team: s
         "layout": 2,
         "away_team": away_team,
         "home_team": home_team,
-        "ref_total": round(float(ref_total), 1) if ref_total is not None else None,
-        "ref_spread_home": round(float(ref_spread), 1) if ref_spread is not None else None,
+        # NaN = line not posted yet; NaN is invalid JSON (500'd the whole route)
+        "ref_total": round(float(ref_total), 1) if ref_total is not None and not pd.isna(ref_total) else None,
+        "ref_spread_home": round(float(ref_spread), 1) if ref_spread is not None and not pd.isna(ref_spread) else None,
         "mean_total": round(float(np.average(totals, weights=_w)), 1),
         "mean_margin_away": round(float(np.average(away_diff, weights=_w)), 1),
         "total": {"lo": _t_lo, "step": _t_step, "nb": _t_nb, "p": [round(float(x), 5) for x in _t_p],
@@ -5401,6 +6056,18 @@ def _apply_ownership_cap(players: list, own_key: str, proj_key: str) -> None:
         p[own_key] = _ownership_soft_cap(p[own_key], val, v_med, v_p90)
 
 
+def _game_groups(players: list) -> List[list]:
+    """Inputs: solver pool. Output: pool indices grouped by the optional 'game'
+    key. DK requires a Classic lineup to use 2+ games, i.e. at most 8 of the 9
+    from any one group. Pools without the key get no constraint (the main slate,
+    where a one-game lineup never comes close to being optimal)."""
+    groups: Dict[Any, list] = {}
+    for i, p in enumerate(players):
+        if p.get('game'):
+            groups.setdefault(p['game'], []).append(i)
+    return list(groups.values())
+
+
 def _solve_lineup_ilp(
     players: list,
     draw_scores: np.ndarray,
@@ -5413,8 +6080,15 @@ def _solve_lineup_ilp(
     locked_indices: set,
     excluded_indices: set,
     flex_position: Optional[str] = None,
+    stack_min: int = 0,
 ) -> Optional[list]:
     """Solve a single ILP lineup given a draw of scores.
+
+    stack_min (0 = off, 1 = skinny, 2 = double, 3 = onslaught) forces the
+    lineup's QB to be paired with at least that many same-team offensive
+    skill players (RB/WR/TE; DST and the QB himself don't count). Linear form,
+    one constraint per team: sum(teammates) >= stack_min * x[that team's QB].
+    Since exactly one QB is picked, only the chosen QB's team binds.
 
     flex_position ('RB'|'WR'|'TE'|None) pins WHICH position fills the FLEX
     slot, by forcing that position's count one above its mandatory minimum
@@ -5469,6 +6143,17 @@ def _solve_lineup_ilp(
     elif flex_position == 'TE':
         prob += pulp.lpSum(x[i] for i in te_idx) == 2
 
+    # DK: players from at least 2 games (see _game_groups)
+    for idxs in _game_groups(players):
+        prob += pulp.lpSum(x[i] for i in idxs) <= 8
+
+    # QB stack: chosen QB needs >= stack_min same-team RB/WR/TE
+    if stack_min > 0:
+        for team in {players[q]['team'] for q in qb_idx}:
+            team_qbs = [q for q in qb_idx if players[q]['team'] == team]
+            mates = [i for i in flex_idx if players[i]['team'] == team]
+            prob += pulp.lpSum(x[i] for i in mates) >= stack_min * pulp.lpSum(x[q] for q in team_qbs)
+
     # Lock constraints
     for i in locked_indices:
         if i < n:
@@ -5509,6 +6194,110 @@ def _solve_lineup_ilp(
         return None
 
     return selected
+
+
+def _solve_lineup_milp(
+    players: list,
+    draw_scores: np.ndarray,
+    salary_cap: int,
+    prior_lineups: list,
+    min_unique: int,
+    include_dst_unique: bool,
+    max_exposure: Union[float, Dict[str, float]],
+    n_total: int,
+    locked_indices: set,
+    excluded_indices: set,
+    flex_position: Optional[str] = None,
+    stack_min: int = 0,
+) -> Optional[list]:
+    """Drop-in for _solve_lineup_ilp (same arguments, same model) on SciPy's
+    in-process HiGHS solver instead of PuLP + a CBC subprocess: ~17ms vs
+    ~140ms per lineup on a 265-player pool, which is what makes a
+    1,000-lineup step-1 pool affordable. Constraints are identical (salary
+    cap, 1 QB / 2+ RB / 3+ WR / 1+ TE / 1 DST / 6+ flex-eligible / exactly 9,
+    flex pin, QB stack, locks, per-player exposure caps vs prior lineups,
+    min-unique vs prior lineups); exposure caps and exclusions are applied as
+    variable bounds. Returns the 9 selected pool indices, or None."""
+    from scipy.optimize import milp, LinearConstraint, Bounds
+    from scipy.sparse import csr_matrix, vstack as sp_vstack
+
+    n = len(players)
+    pos = np.array([p['pos'] for p in players])
+    sal = np.array([p['salary'] for p in players], dtype=float)
+    is_qb, is_rb, is_wr, is_te, is_dst = (pos == 'QB'), (pos == 'RB'), (pos == 'WR'), (pos == 'TE'), (pos == 'DST')
+    is_flex = is_rb | is_wr | is_te
+    if not is_qb.any() or is_rb.sum() < 2 or is_wr.sum() < 3 or not is_te.any() or not is_dst.any():
+        return None
+
+    rows, lo, hi = [sal], [0.0], [float(salary_cap)]
+
+    def add(mask, l, h):
+        rows.append(mask.astype(float)); lo.append(l); hi.append(h)
+
+    add(is_qb, 1, 1)
+    add(is_rb, 3 if flex_position == 'RB' else 2, 3 if flex_position == 'RB' else np.inf)
+    add(is_wr, 4 if flex_position == 'WR' else 3, 4 if flex_position == 'WR' else np.inf)
+    add(is_te, 2 if flex_position == 'TE' else 1, 2 if flex_position == 'TE' else np.inf)
+    add(is_dst, 1, 1)
+    add(is_flex, 6, np.inf)
+    add(np.ones(n, dtype=bool), 9, 9)
+    for idxs in _game_groups(players):
+        mask = np.zeros(n, dtype=bool)
+        mask[idxs] = True
+        add(mask, 0, 8)
+    if stack_min > 0:
+        for team in {players[q]['team'] for q in np.where(is_qb)[0]}:
+            team_arr = np.array([p['team'] == team for p in players])
+            row = (is_flex & team_arr).astype(float) - stack_min * (is_qb & team_arr).astype(float)
+            rows.append(row); lo.append(0.0); hi.append(np.inf)
+    A = csr_matrix(np.array(rows))
+
+    # Min-unique vs prior lineups (only worth rows when it actually binds;
+    # at min_unique 1 the caller rejects exact repeats instead).
+    extra, extra_hi = [], []
+    if min_unique >= 2 and prior_lineups:
+        max_shared = 9 - min_unique
+        for lu in prior_lineups:
+            idxs = lu['indices']
+            if not include_dst_unique:
+                idxs = [i for i in idxs if pos[i] != 'DST']
+            r = np.zeros(n)
+            r[idxs] = 1.0
+            extra.append(r); extra_hi.append(max_shared)
+    cons = [LinearConstraint(A, lo, hi)]
+    if extra:
+        cons.append(LinearConstraint(csr_matrix(np.array(extra)), -np.inf, extra_hi))
+
+    ub = np.ones(n)
+    lb = np.zeros(n)
+    for i in excluded_indices:
+        if i < n:
+            ub[i] = 0.0
+    for i in locked_indices:
+        if i < n:
+            lb[i] = 1.0
+            ub[i] = 1.0
+    if n_total > 1 and prior_lineups:
+        counts = np.zeros(n, dtype=np.int64)
+        for lu in prior_lineups:
+            counts[lu['indices']] += 1
+        for i in range(n):
+            if i in locked_indices:
+                continue
+            frac = max_exposure.get(players[i]['pos'], 1.0) if isinstance(max_exposure, dict) else max_exposure
+            if counts[i] >= max(1, int(np.ceil(frac * n_total))):
+                ub[i] = 0.0
+    if np.any(lb > ub):
+        return None
+    try:
+        res = milp(-np.asarray(draw_scores, dtype=float), constraints=cons, integrality=np.ones(n),
+                   bounds=Bounds(lb, ub), options={'time_limit': 5.0})
+    except Exception:
+        return None
+    if not res.success or res.x is None:
+        return None
+    selected = [int(i) for i in np.where(res.x > 0.5)[0]]
+    return selected if len(selected) == 9 else None
 
 
 def _generate_cash_consensus_lineups(
@@ -5779,6 +6568,20 @@ def optimize_lineups(req: OptimizeRequest):
                 detail=f'Not enough {pos} players (need at least {min_count}, have {pos_counts.get(pos, 0)})'
             )
 
+    slate_dg = None  # set only for a smaller Classic slate
+    slate_n_games = None
+    if req.week is not None and dk_classic_slates.get_secondary(2026, req.week, req.draft_group_id) is not None:
+        slate_dg = req.draft_group_id
+        sched_df = pd.read_csv(SCHEDULE_CSV_PATH)
+        week_games_df = sched_df[(sched_df["week"] == req.week) & (sched_df["game_type"] == "REG")]
+        game_by_team = {row[side]: row["game_id"] for _, row in week_games_df.iterrows()
+                        for side in ("away_team", "home_team")}
+        for p in active_players:
+            p['game'] = game_by_team.get(p['team'])
+        slate_n_games = len({p['game'] for p in active_players if p['game']})
+        if slate_n_games < 2:
+            raise HTTPException(status_code=400, detail='DraftKings requires players from at least 2 games')
+
     # Fill in ownership for any player missing one (predict_classic_ownership
     # -- and the heuristic it falls back to -- both skip players that already
     # have a value, whether that's the Player Pool's computed per-week number
@@ -5810,7 +6613,8 @@ def optimize_lineups(req: OptimizeRequest):
     # degrades gracefully when any contest key is missing.
     active_players = predict_classic_ownership(
         active_players, week=req.week, cash_consensus=cash_consensus, seed=ownership_seed,
-        contest={"field_size": req.total_entries, "entry_fee": req.entry_fee, "max_entries": req.max_entries})
+        contest={"field_size": req.total_entries, "entry_fee": req.entry_fee, "max_entries": req.max_entries},
+        n_games=slate_n_games)
 
     # Build correlation matrix and covariance
     n = len(active_players)
@@ -5848,13 +6652,15 @@ def optimize_lineups(req: OptimizeRequest):
 
     # Distribution width multiplier by contest type
     WIDTH = {'cash': 0.0, 'flat': 0.6, 'top_heavy': 1.0, 'extreme_top_heavy': 1.4}
-    width_mult = WIDTH.get(req.contest_type, 1.0)
-
-    # For cash games, use deterministic approach (single lineup)
-    if req.contest_type == 'cash':
-        req_n = 1
+    if req.stage == 'generate':
+        # Step 1 has no contest yet: width is the user's randomness knob and
+        # 'cash' no longer collapses the request to a single lineup.
+        width_mult = max(0.0, float(req.randomness))
+        req_n = max(1, min(req.n_lineups, CLASSIC_POOL_MAX))
     else:
-        req_n = min(req.n_lineups, 1000)
+        width_mult = WIDTH.get(req.contest_type, 1.0)
+        # For cash games, use deterministic approach (single lineup)
+        req_n = 1 if req.contest_type == 'cash' else min(req.n_lineups, 1000)
 
     # Iteration-aligned real sim scores for THIS week's slate (see
     # _build_week_trial_scores for why this no longer reads the season-long
@@ -6038,7 +6844,14 @@ def optimize_lineups(req: OptimizeRequest):
         # OptimizeRequest.max_exposure_by_pos and _solve_lineup_ilp's docstring.
         exposure_arg = req.max_exposure_by_pos if req.max_exposure_by_pos else req.max_exposure
 
-        while len(generated_lineups) < req_n and attempts < max_attempts:
+        gen_deadline = time.monotonic() + CLASSIC_GEN_SECONDS
+        fast_gen = req.stage == 'generate'
+        solve_fn = _solve_lineup_milp if fast_gen else _solve_lineup_ilp
+        seen_lineups: set = set()
+        miss_streak = 0
+        if fast_gen:
+            max_attempts = req_n * 12  # repeats of an earlier lineup are cheap redraws
+        while len(generated_lineups) < req_n and attempts < max_attempts and time.monotonic() < gen_deadline:
             attempts += 1
 
             # Draw correlated scores for ILP — uses ilp_scores (gpp-blended ceiling)
@@ -6052,23 +6865,34 @@ def optimize_lineups(req: OptimizeRequest):
             elif width_mult > 0:
                 z = rng.standard_normal(n)
                 perturbation = L @ z
-                draw_scores = np.maximum(0, ilp_scores + width_mult * perturbation)
+                # Wider while solves keep coming back as repeats (saturated pool).
+                widen = 1.0 + min(2.0, miss_streak / 40.0) if fast_gen else 1.0
+                draw_scores = np.maximum(0, ilp_scores + width_mult * widen * perturbation)
             else:
                 draw_scores = ilp_scores.copy()
 
             flex_position = rng.choice(flex_choices, p=flex_probs) if flex_choices else None
 
-            selected_indices = _solve_lineup_ilp(
+            selected_indices = solve_fn(
                 active_players, draw_scores,
                 req.salary_cap, prior_lineups,
                 req.min_unique_players, req.include_dst_in_unique,
                 exposure_arg, req_n,
                 locked_indices, excluded_indices,
                 flex_position=flex_position,
+                stack_min=req.qb_stack_min,
             )
 
             if selected_indices is None:
+                miss_streak += 1
                 continue
+            if fast_gen:
+                lineup_key = tuple(sorted(selected_indices))
+                if lineup_key in seen_lineups:
+                    miss_streak += 1
+                    continue
+                seen_lineups.add(lineup_key)
+                miss_streak = 0
 
             slots = _assign_slots(selected_indices, active_players)
 
@@ -6088,6 +6912,53 @@ def optimize_lineups(req: OptimizeRequest):
             status_code=500,
             detail='Could not generate any valid lineups. Check player pool and constraints.'
         )
+
+    if req.stage == 'generate' and not manual:
+        # Step 1 stops here: no field sim, no contest numbers.
+        n_pool = len(generated_lineups)
+        pool_rows = []
+        for lu in generated_lineups:
+            pool_rows.append({
+                'players': [{
+                    'name': p['name'], 'pos': p['pos'], 'team': p['team'], 'salary': p['salary'],
+                    'projection': p['projection'], 'slot': p['slot'],
+                    'ownership_pct': p.get('ownership_pct', 0.0),
+                    'ownership_source': p.get('ownership_source'),
+                    'dk_id': p.get('dk_id'), 'dk_name': p.get('dk_name'),
+                } for p in lu['slots']],
+                'total_salary': lu['total_salary'],
+                'projected_score': lu['projected_score'],
+                'objective_score': round(float(sum(ilp_scores[i] for i in lu['indices'])), 2),
+                'over_salary_cap': lu['total_salary'] > req.salary_cap,
+            })
+        mem = np.zeros((n_pool, n), dtype=np.float32)
+        for gi, lu in enumerate(generated_lineups):
+            mem[gi, lu['indices']] = 1.0
+        if n_pool > 1:
+            ov = (mem @ mem.T) / 9.0
+            avg_corr_g = float((ov.sum() - np.trace(ov)) / (n_pool * (n_pool - 1)))
+        else:
+            avg_corr_g = 0.0
+        flex_counts = {'RB': 0, 'WR': 0, 'TE': 0}
+        for lu in generated_lineups:
+            fs = next((s_ for s_ in lu['slots'] if s_['slot'] == 'FLEX'), None)
+            if fs and fs['pos'] in flex_counts:
+                flex_counts[fs['pos']] += 1
+        return {
+            'mode': 'generate',
+            'lineups': pool_rows,
+            'portfolio': {
+                'n_generated': n_pool, 'n_requested': req_n,
+                'effective_lineup_count': round(n_pool * (1.0 - avg_corr_g), 1),
+                'avg_correlation': round(avg_corr_g, 3),
+                'coverage_score': round(float((mem.sum(axis=0) > 0).sum()) / max(n, 1), 3),
+                'flex_mix_pct': {k: round(100.0 * v / n_pool, 1) for k, v in flex_counts.items()},
+                'draw_source': draw_source,
+            },
+            'notes': ([] if n_pool >= req_n else
+                      [f'Only {n_pool} of {req_n} lineups were generated within the limits (exposure / min-unique / salary / time). '
+                       'Loosen them, or lower # Lineups.']),
+        }
 
     # ── Precompute simulated field scores once for the entire request ─────────
     n_stat_sims = 10000
@@ -6168,7 +7039,7 @@ def optimize_lineups(req: OptimizeRequest):
     # _compute_lineup_field_stats for how this gets turned into ITM/Top1%/EV%.
     field_lineups_cached = None
     if req.week is not None:
-        cached_field = FIELD_SAMPLE_CACHE.get((req.week, None))
+        cached_field = FIELD_SAMPLE_CACHE.get((req.week, slate_dg))
         if cached_field and cached_field.get('lineups'):
             field_lineups_cached = cached_field['lineups']
         else:
@@ -6194,8 +7065,10 @@ def optimize_lineups(req: OptimizeRequest):
                 field_sample = build_field_sample(
                     active_players, prior_own, salary_cap=req.salary_cap, K=FIELD_SAMPLE_K, seed=req.week,
                 )
+                if slate_dg is not None:
+                    field_sample = _drop_single_game_lineups(field_sample)
                 if field_sample.get('lineups'):
-                    FIELD_SAMPLE_CACHE[(req.week, None)] = {
+                    FIELD_SAMPLE_CACHE[(req.week, slate_dg)] = {
                         **field_sample, 'built_at': time.time(), 'week': req.week,
                     }
                     field_lineups_cached = field_sample['lineups']
@@ -6288,10 +7161,13 @@ def optimize_lineups(req: OptimizeRequest):
             lineup_score_draws += get_player_trial_scores(p, aligned_indices)
         all_lineup_draws.append(lineup_score_draws)
 
-    all_stats = _compute_lineup_field_stats_batch(
+    is_portfolio_stage = req.stage == 'portfolio' and bool(manual)
+    stat_out = _compute_lineup_field_stats_batch(
         all_lineup_draws, field_matrix, payout_structure,
-        req.entry_fee, req.total_entries, req.paying_positions
+        req.entry_fee, req.total_entries, req.paying_positions,
+        return_ranks=is_portfolio_stage,
     )
+    all_stats, pool_ranks = stat_out if is_portfolio_stage else (stat_out, None)
 
     lineup_results = []
     for lu, stats in zip(generated_lineups, all_stats):
@@ -6315,6 +7191,50 @@ def optimize_lineups(req: OptimizeRequest):
             'label': lu.get('label'),
             'over_salary_cap': lu.get('over_salary_cap', lu['total_salary'] > req.salary_cap),
         })
+
+    # ── Step 3: pick + grade a portfolio out of the scored pool ──────────
+    portfolio_grade = None
+    pool_summary = None
+    portfolio_note = None
+    if is_portfolio_stage:
+        if req.portfolio_objective not in portfolio_select.OBJECTIVES:
+            raise HTTPException(status_code=400,
+                                detail=f'portfolio_objective must be one of {portfolio_select.OBJECTIVES}.')
+        pool_pay = portfolio_select.payouts_from_ranks(pool_ranks, payout_structure)
+        # Per-player exposure fractions from the per-position caps (or the scalar).
+        caps_by_pos = req.max_exposure_by_pos or {}
+        exp_caps = np.array([caps_by_pos.get(p['pos'], 1.0) if caps_by_pos else req.max_exposure
+                             for p in active_players], dtype=float)
+        locked_mask = np.array([bool(p.get('locked')) for p in active_players])
+        exp_caps[locked_mask] = 1.0  # a lock is a deliberate override
+        pick = portfolio_select.select_portfolio(
+            pool_ranks, pool_pay, None,
+            np.array([g['indices'] for g in generated_lineups]),
+            n, max(1, req.portfolio_size), req.portfolio_objective,
+            req.total_entries, req.paying_positions,
+            min_unique=req.min_unique_players, exposure_caps=exp_caps, lineup_size=9)
+        if not pick:
+            raise HTTPException(status_code=400, detail='No lineups satisfy the portfolio exposure / min-unique limits.')
+        portfolio_grade = portfolio_select.grade_portfolio(
+            pool_ranks, pool_pay, pick, req.entry_fee, req.total_entries, req.paying_positions)
+        base_pick = list(range(min(len(pick), len(generated_lineups))))
+        portfolio_grade['baseline'] = portfolio_select.grade_portfolio(
+            pool_ranks, pool_pay, base_pick, req.entry_fee, req.total_entries, req.paying_positions)
+        pool_summary = {
+            'pool_size': len(generated_lineups),
+            'pool_avg_ev_pct': round(float(np.mean([r_['ev_pct'] for r_ in lineup_results])), 2),
+            'pool_best_ev_pct': round(float(np.max([r_['ev_pct'] for r_ in lineup_results])), 2),
+            'objective': req.portfolio_objective,
+        }
+        for rank_no, gi in enumerate(pick):
+            lineup_results[gi]['pool_index'] = gi
+            lineup_results[gi]['pick_order'] = rank_no + 1
+        lineup_results = [lineup_results[gi] for gi in pick]
+        generated_lineups = [generated_lineups[gi] for gi in pick]
+        req_n = req.portfolio_size
+        if len(pick) < req.portfolio_size:
+            portfolio_note = (f'Only {len(pick)} of {req.portfolio_size} lineups fit the exposure / min-unique limits '
+                              '(or the pool ran out). Loosen them, or generate a bigger pool.')
 
     # Compute portfolio metrics
     n_gen = len(generated_lineups)
@@ -6390,7 +7310,10 @@ def optimize_lineups(req: OptimizeRequest):
             'trial_source': trial_source,
             'n_sim_iterations': n_sim_iter,
             'draw_source': draw_source,
-        }
+            'grade': portfolio_grade,
+            'pool': pool_summary,
+        },
+        'notes': [portfolio_note] if portfolio_note else [],
     }
 
 
@@ -6508,6 +7431,11 @@ class ShowdownOptimizeRequest(BaseModel):
     min_salary: int = 0
     contest_type: str = 'top_heavy'             # cash, flat, top_heavy, extreme_top_heavy
     min_unique_players: int = 2                 # min differing players between any two of our lineups (of 6)
+    # Ownership/dupe limits applied BEFORE portfolio selection (portfolio stage only): pool lineups
+    # that break any of them are never eligible. None = limit off.
+    max_dupe: Optional[float] = None            # max dupe_est (field size x product ownership)
+    max_sum_own: Optional[float] = None         # max summed ownership % (CPT + 5 FLEX)
+    min_one_in: Optional[float] = None          # product ownership must be rarer than 1 in X
     max_exposure: float = 0.5                   # cap on any player's total appearance rate
     cpt_max_exposure: float = 0.4              # tighter cap on any player's *captain* rate
     leverage_lambda: float = 0.0               # ownership penalty weight in the ILP objective
@@ -6543,12 +7471,32 @@ class ShowdownOptimizeRequest(BaseModel):
     max_dst_k: Optional[int] = None
     max_dst: Optional[int] = None
     max_k: Optional[int] = None
+    # Three-step flow (2026-10-22): 'full' = legacy one-shot generate+grade
+    # (also what the Lineup Lab uses); 'generate' = step 1, lineups only (no
+    # contest, no field sim -- fast); 'portfolio' = step 3, `manual_lineups` is
+    # the step-1 pool, scored against the picked contest, then
+    # `portfolio_size` of them are chosen by `portfolio_objective`
+    # (see portfolio_select.py) and the chosen set is graded as a portfolio.
+    stage: str = 'full'
+    # Step 1 draw width: multiplier on the correlated-noise draws that perturb
+    # the objective before every solve. 0 = deterministic, 1 = the old
+    # top-heavy width, higher = more varied cores.
+    randomness: float = 1.0
+    portfolio_size: int = 20
+    portfolio_objective: str = 'top1'          # top1 | top01 | itm | ev
 
 
 # DK's real Showdown salary cap. ShowdownOptimizeRequest.salary_cap is the
 # user's (possibly lower) max for OUR lineups; the synthetic field is built at
 # this real cap, since the field isn't bound by our self-imposed limit.
 SHOWDOWN_DK_SALARY_CAP = 50000
+# Most lineups a step-1 'generate' call may ask for.
+SHOWDOWN_POOL_MAX = 3000
+# Classic step-1 pool: max lineups per request, and the wall-clock budget for generating them.
+CLASSIC_POOL_MAX = 3000
+CLASSIC_GEN_SECONDS = 60.0
+# Wall-clock cap on lineup generation (the rest of the request is cheap by comparison).
+SHOWDOWN_GEN_SECONDS = 25.0
 
 
 # Consecutive failed solves (for one forced build) before optimize_showdown
@@ -6643,6 +7591,49 @@ def _dst_k_within_caps(n_dst: int, n_k: int, max_dst_k: Optional[int],
             and (max_k is None or n_k <= max_k))
 
 
+_POPCNT16 = np.array([bin(i).count('1') for i in range(1 << 16)], dtype=np.uint8)
+
+
+class _PriorTracker(list):
+    """List of prior showdown lineups ({'cpt', 'flex'}) that also keeps running
+    exposure counts and per-lineup player bitmasks, so _solve_showdown_fast
+    doesn't rescan every prior lineup per player / per candidate on each of
+    the (up to thousands of) solves in a pool build. Append as a normal list;
+    sync() folds in whatever was appended since the last call."""
+
+    def __init__(self, n_players: int):
+        super().__init__()
+        self.n_players = n_players
+        self._seen = 0
+        self.cnt_any = np.zeros(n_players, dtype=np.int64)
+        self.cnt_cpt = np.zeros(n_players, dtype=np.int64)
+        self._masks = np.zeros(64, dtype=np.uint64)
+
+    def sync(self):
+        for lu in self[self._seen:]:
+            self.cnt_any[lu['cpt']] += 1
+            self.cnt_cpt[lu['cpt']] += 1
+            m = 1 << int(lu['cpt'])
+            for i in lu['flex']:
+                self.cnt_any[i] += 1
+                m |= 1 << int(i)
+            if self._seen >= len(self._masks):
+                self._masks = np.concatenate([self._masks, np.zeros(len(self._masks), dtype=np.uint64)])
+            self._masks[self._seen] = np.uint64(m)
+            self._seen += 1
+
+    def max_overlap(self, members) -> int:
+        """Most players `members` (a set of pool indices) shares with any prior lineup."""
+        if not self._seen:
+            return 0
+        m = np.uint64(sum(1 << int(i) for i in members))
+        x = self._masks[:self._seen] & m
+        pc = (_POPCNT16[x & np.uint64(0xFFFF)] + _POPCNT16[(x >> np.uint64(16)) & np.uint64(0xFFFF)]
+              + _POPCNT16[(x >> np.uint64(32)) & np.uint64(0xFFFF)]
+              + _POPCNT16[(x >> np.uint64(48)) & np.uint64(0xFFFF)])
+        return int(pc.max())
+
+
 def _solve_showdown_fast(
     players: list,
     draw_scores: np.ndarray,
@@ -6717,6 +7708,9 @@ def _solve_showdown_fast(
     flex_val = draw_scores - leverage_lambda * own_flex + 0.0005 * sal
     cpt_val = 1.5 * draw_scores - leverage_lambda * own_cpt + 0.00075 * sal
 
+    tracker = prior_lineups if isinstance(prior_lineups, _PriorTracker) else None
+    if tracker is not None:
+        tracker.sync()
     over_total, over_cpt = set(), set()
     if n_total > 1:
         max_apps = max(1, int(np.ceil(max_exposure * n_total)))
@@ -6724,8 +7718,11 @@ def _solve_showdown_fast(
         for i in range(n):
             if i in locked_indices or i in locked_cpt_indices:
                 continue
-            t = sum(1 for lu in prior_lineups if i == lu['cpt'] or i in lu['flex'])
-            c = sum(1 for lu in prior_lineups if i == lu['cpt'])
+            if tracker is not None:
+                t, c = int(tracker.cnt_any[i]), int(tracker.cnt_cpt[i])
+            else:
+                t = sum(1 for lu in prior_lineups if i == lu['cpt'] or i in lu['flex'])
+                c = sum(1 for lu in prior_lineups if i == lu['cpt'])
             if t >= max_apps:
                 over_total.add(i)
             if c >= max_cpt_apps:
@@ -6733,8 +7730,13 @@ def _solve_showdown_fast(
 
     is_away = [t == away_team for t in team] if required_away is not None else None
 
-    prior_members = [{lu['cpt'], *lu['flex']} for lu in prior_lineups]
+    prior_members = [] if tracker is not None else [{lu['cpt'], *lu['flex']} for lu in prior_lineups]
     max_shared = 6 - min_unique
+
+    def _max_overlap(members):
+        if tracker is not None:
+            return tracker.max_overlap(members)
+        return max((len(members & pm) for pm in prior_members), default=0)
     forced_flex = locked_indices - locked_cpt_indices
 
     if locked_cpt_indices:
@@ -6747,7 +7749,6 @@ def _solve_showdown_fast(
 
     def _search():
         best = {'cpt': None, 'flex': None, 'val': -1e18}
-        best_any = {'cpt': None, 'flex': None, 'val': -1e18}
         for cpt in cpt_choices:
             rem_budget = salary_cap - sal[cpt] * 1.5
             forced = [i for i in forced_flex if i != cpt]
@@ -6845,15 +7846,17 @@ def _solve_showdown_fast(
             if local['set'] is None:
                 continue
             val = cpt_val[cpt] + local['val']
+            if val <= best['val']:
+                continue
+            # Min-unique: checked once on this captain's best set. A captain
+            # whose best set overlaps a prior lineup is skipped -- and if EVERY
+            # captain is skipped we return None rather than a near-duplicate
+            # (the caller redraws; it used to return the best overlapping
+            # lineup, which on a big pool meant exact repeats).
             members = {cpt, *forced, *local['set']}
-            distinct = not any(len(members & pm) > max_shared for pm in prior_members)
-            cand = {'cpt': cpt, 'flex': sorted([*forced, *local['set']]), 'val': val}
-            if distinct:
-                if val > best['val']:
-                    best = cand
-            elif best['cpt'] is None and val > best_any['val']:
-                best_any = cand
-        return best if best['cpt'] is not None else best_any
+            if _max_overlap(members) <= max_shared:
+                best = {'cpt': cpt, 'flex': sorted([*forced, *local['set']]), 'val': val}
+        return best
 
     best = _search()
     if best is None or best['cpt'] is None:
@@ -7490,8 +8493,14 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
         L = np.diag(std_devs)
 
     WIDTH = {'cash': 0.0, 'flat': 0.6, 'top_heavy': 1.0, 'extreme_top_heavy': 1.4}
-    width_mult = WIDTH.get(req.contest_type, 1.0)
-    req_n = 1 if req.contest_type == 'cash' else min(req.n_lineups, 1000)
+    if req.stage == 'generate':
+        # Step 1 has no contest yet: width comes from the user's randomness
+        # knob, and 'cash' no longer collapses the request to one lineup.
+        width_mult = max(0.0, float(req.randomness))
+        req_n = max(1, min(req.n_lineups, SHOWDOWN_POOL_MAX))
+    else:
+        width_mult = WIDTH.get(req.contest_type, 1.0)
+        req_n = 1 if req.contest_type == 'cash' else min(req.n_lineups, 1000)
 
     locked_indices = {i for i, p in enumerate(active) if p.get('locked') or p.get('locked_cpt')}
     locked_cpt_indices = {i for i, p in enumerate(active) if p.get('locked_cpt')}
@@ -7581,13 +8590,18 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
             g['label'] = ml.label or f'Lineup {li + 1}'
             generated.append(g)
     else:
-        prior = []
+        prior = _PriorTracker(n)
         attempts = 0
-        while len(generated) < req_n and attempts < req_n * 4:
+        gen_deadline = time.monotonic() + SHOWDOWN_GEN_SECONDS
+        miss_streak = 0
+        while len(generated) < req_n and attempts < req_n * 12 and time.monotonic() < gen_deadline:
             attempts += 1
             if width_mult > 0:
                 z = rng.standard_normal(n)
-                draw = np.maximum(0.0, ilp_scores + width_mult * (L @ z))
+                # Redraw wider while solves keep coming back as repeats of
+                # earlier lineups (a saturated pool) -- more shake, new cores.
+                widen = 1.0 + min(2.0, miss_streak / 40.0) if req.stage == 'generate' else 1.0
+                draw = np.maximum(0.0, ilp_scores + width_mult * widen * (L @ z))
             else:
                 draw = ilp_scores.copy()
             force = _pick_forced_build(build_quotas, build_have, len(generated), req_n, build_given_up)
@@ -7602,6 +8616,7 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
                 max_dst_k=req.max_dst_k, max_dst=req.max_dst, max_k=req.max_k,
             )
             if sol is None:
+                miss_streak += 1
                 # A forced build that keeps failing is infeasible under the
                 # current locks/caps -- stop forcing it (shortfall is reported).
                 if force is not None:
@@ -7609,6 +8624,7 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
                     if build_fails[force] >= BUILD_FORCE_MAX_FAILS:
                         build_given_up.add(force)
                 continue
+            miss_streak = 0
             if force is not None:
                 build_fails[force] = 0
             if req.away_team:
@@ -7619,6 +8635,58 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
 
     if not generated:
         raise HTTPException(status_code=500, detail='Could not generate any valid showdown lineups. Check the pool and constraints.')
+
+    if req.stage == 'generate' and not manual:
+        # Step 1 stops here: no field sim, no contest numbers.
+        pool_rows = []
+        for lu in generated:
+            sol = lu['sol']
+            pool_rows.append({
+                'players': [{
+                    'name': s_['name'], 'pos': s_['pos'], 'team': s_['team'],
+                    'slot': s_['slot'], 'salary': s_['slot_salary'], 'base_salary': s_['salary'],
+                    'projection': s_['slot_projection'],
+                    'ownership_pct': (s_.get('cpt_ownership_pct') if s_['slot'] == 'CPT' else s_.get('ownership_pct')),
+                    'dk_id': (s_.get('dk_cpt_id') if s_['slot'] == 'CPT' else s_.get('dk_id')),
+                } for s_ in lu['slots']],
+                'total_salary': lu['total_salary'],
+                'projected_score': lu['projected_score'],
+                'objective_score': round(float(1.5 * ilp_scores[sol['cpt']] + sum(ilp_scores[i] for i in sol['flex'])), 2),
+                'total_ownership': lu['total_ownership'],
+                'cpt_name': active[sol['cpt']]['name'],
+                # Chance a random field entry is this exact lineup (CPT own x 5 FLEX owns).
+                'product_ownership': float(
+                    ((active[sol['cpt']].get('cpt_ownership_pct') or 0.0) / 100.0)
+                    * np.prod([(active[i].get('ownership_pct') or 0.0) / 100.0 for i in sol['flex']])),
+            })
+        cpt_used_g = {g['sol']['cpt'] for g in generated}
+        # Overlap stats via one membership matrix (a pairwise Python loop is
+        # far too slow at thousands of lineups).
+        mem = np.zeros((len(generated), n), dtype=np.float32)
+        for gi, g in enumerate(generated):
+            mem[gi, g['sol']['cpt']] = 1.0
+            mem[gi, g['sol']['flex']] = 1.0
+        ng_ = len(generated)
+        if ng_ > 1:
+            ov = (mem @ mem.T) / 6.0
+            avg_corr_g = float((ov.sum() - np.trace(ov)) / (ng_ * (ng_ - 1)))
+        else:
+            avg_corr_g = 0.0
+        return {
+            'mode': 'generate',
+            'lineups': pool_rows,
+            'portfolio': {
+                'n_generated': len(generated), 'n_requested': req_n,
+                'unique_captains': len(cpt_used_g),
+                'avg_correlation': round(avg_corr_g, 3),
+                'effective_lineup_count': round(ng_ * (1.0 - avg_corr_g), 1),
+                'coverage_score': round(float((mem.sum(axis=0) > 0).sum()) / max(n, 1), 3),
+                'avg_total_ownership': round(float(np.mean([g['total_ownership'] for g in generated])), 1),
+            },
+            'notes': ([] if len(generated) >= req_n else
+                      [f'Only {len(generated)} of {req_n} lineups fit the exposure / min-unique / salary limits. '
+                       'Loosen max exposure or min unique for more.']),
+        }
 
     # ── Iteration-aligned trial scores from this game's parquet slice ─────
     # Prefer the DFS-week parquet (data/interim/dfs_week_{N}_players.parquet) --
@@ -7759,10 +8827,13 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
         1.5 * draw_cache[lu['sol']['cpt']] + sum(draw_cache[i] for i in lu['sol']['flex'])
         for lu in generated
     ]
-    all_stats = _compute_lineup_field_stats_batch(
+    is_portfolio_stage = req.stage == 'portfolio' and bool(manual)
+    stat_out = _compute_lineup_field_stats_batch(
         all_lineup_draws, field_matrix, payout_structure,
-        req.entry_fee, req.total_entries, req.paying_positions
+        req.entry_fee, req.total_entries, req.paying_positions,
+        return_ranks=is_portfolio_stage,
     )
+    all_stats, pool_ranks = stat_out if is_portfolio_stage else (stat_out, None)
 
     results = []
     for lu, lineup_draws, stats in zip(generated, all_lineup_draws, all_stats):
@@ -7817,6 +8888,63 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
             'over_salary_cap': lu['total_salary'] > SHOWDOWN_DK_SALARY_CAP,
         })
 
+    # ── Step 3: pick + grade a portfolio out of the scored pool ──────────
+    portfolio_grade = None
+    pool_summary = None
+    portfolio_note = None
+    if is_portfolio_stage:
+        if req.portfolio_objective not in portfolio_select.OBJECTIVES:
+            raise HTTPException(status_code=400,
+                                detail=f'portfolio_objective must be one of {portfolio_select.OBJECTIVES}.')
+        pool_pay = portfolio_select.payouts_from_ranks(pool_ranks, payout_structure)
+        # Eligibility from the dupe / ownership limits: same tests as the page's
+        # display filter, but applied before the greedy pick so the portfolio is
+        # built only from legal lineups.
+        eligible = np.ones(len(results), dtype=bool)
+        for k, r_ in enumerate(results):
+            if req.max_dupe is not None and (r_.get('dupe_est') or 0) > req.max_dupe:
+                eligible[k] = False
+            if req.max_sum_own is not None and (r_.get('total_ownership') or 0) > req.max_sum_own:
+                eligible[k] = False
+            if (req.min_one_in is not None and r_.get('product_ownership') is not None
+                    and r_['product_ownership'] > 1.0 / req.min_one_in):
+                eligible[k] = False
+        n_ineligible = int((~eligible).sum())
+        if not eligible.any():
+            raise HTTPException(status_code=400, detail='No pool lineups pass the dupe / ownership limits. Loosen them or generate a bigger pool.')
+        pick = portfolio_select.select_portfolio(
+            pool_ranks, pool_pay,
+            np.array([g['sol']['cpt'] for g in generated]),
+            np.array([g['sol']['flex'] for g in generated]),
+            n, max(1, req.portfolio_size), req.portfolio_objective,
+            req.total_entries, req.paying_positions,
+            max_exposure=req.max_exposure, cpt_max_exposure=req.cpt_max_exposure,
+            min_unique=req.min_unique_players, eligible=eligible)
+        if not pick:
+            raise HTTPException(status_code=400, detail='No lineups satisfy the portfolio exposure / min-unique limits.')
+        portfolio_grade = portfolio_select.grade_portfolio(
+            pool_ranks, pool_pay, pick, req.entry_fee, req.total_entries, req.paying_positions)
+        # Baseline: the first N pool lineups (generation order) -- what you'd
+        # enter with no portfolio logic. Shows what the selection adds.
+        base_pick = [i for i in range(len(generated)) if eligible[i]][:len(pick)]
+        portfolio_grade['baseline'] = portfolio_select.grade_portfolio(
+            pool_ranks, pool_pay, base_pick, req.entry_fee, req.total_entries, req.paying_positions)
+        pool_summary = {
+            'pool_size': len(generated),
+            'pool_avg_ev_pct': round(float(np.mean([r_['ev_pct'] for r_ in results])), 2),
+            'pool_best_ev_pct': round(float(np.max([r_['ev_pct'] for r_ in results])), 2),
+            'objective': req.portfolio_objective,
+        }
+        for rank_no, gi in enumerate(pick):
+            results[gi]['pool_index'] = gi
+            results[gi]['pick_order'] = rank_no + 1
+        results = [results[gi] for gi in pick]
+        generated = [generated[gi] for gi in pick]
+        req_n = req.portfolio_size
+        if len(pick) < req.portfolio_size:
+            portfolio_note = (f'Only {len(pick)} of {req.portfolio_size} lineups fit the exposure / min-unique / dupe limits '
+                              f'({n_ineligible} pool lineups were over the dupe/ownership limits). Loosen them, or generate a bigger pool.')
+
     # ── Portfolio metrics ───────────────────────────────────────────────
     ng = len(generated)
 
@@ -7864,6 +8992,8 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
         notes.append('Build minimums not fully met (locks, exposure caps or min-unique left no legal lineup): '
                      + ', '.join(f"{r['away_count']}-{6 - r['away_count']} got {r['achieved']} of {r['required']}"
                                  for r in short) + '.')
+    if portfolio_note:
+        notes.append(portfolio_note)
     if field_source == 'season_parquet':
         notes.append('EV / Top% / 1st% ran against the season-long sim (no DFS-week sim for '
                      f'week {req.week} yet) — starters may not match this week\'s availability.')
@@ -7894,6 +9024,8 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
             'iteration_filter_frac': iteration_filter_frac,
             'iteration_filter_n': len(valid_filter) if valid_filter else None,
             'build_minimums': build_min_report,
+            'grade': portfolio_grade,
+            'pool': pool_summary,
         },
         'notes': notes,
     }

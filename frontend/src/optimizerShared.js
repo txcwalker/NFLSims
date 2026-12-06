@@ -84,6 +84,47 @@ export function buildGameMap(games) {
   return map;
 }
 
+/** ETR mode (2026-12-06): overlay ETR projections on a sim-built pool.
+ *
+ * Inputs: pool (buildPlayerPool output), etr (GET /api/etr/projections payload;
+ * `matches` keyed `${name}_${team}` -> { mean, ceiling }).
+ * Output: a new pool array; matched players carry ETR's numbers, the rest are
+ * returned unchanged (`etr: false`) and keep their sim projection.
+ *
+ * ETR gives a MEAN and a ceiling only. A matched player's whole sim distribution
+ * (percentile curve, p25..p95) is multiplied by k = etrMean / simMean, so its mean
+ * becomes ETR's while shape/skew stay the sim's -- the median `projection` follows
+ * from that shape, which is why a mean is NOT dropped straight into the median
+ * field. This is the same multiplicative rescale /api/optimize applies to a
+ * player's per-iteration sim scores when `projection` is edited, so the field-sim
+ * EV/ITM metrics stay consistent with what the pool shows. ETR's own ceiling
+ * replaces p95 (the 'ceiling' objective's input). A player with no sim
+ * distribution just takes ETR's mean as his projection. */
+export function applyEtrProjections(pool, etr) {
+  const matches = etr?.matches || {};
+  const r1 = v => (v == null ? v : parseFloat(v.toFixed(1)));
+  return pool.map(p => {
+    const m = matches[`${p.name}_${p.team}`];
+    if (!m || m.mean == null) return { ...p, etr: false };
+    const simMean = p.mean;
+    const out = { ...p, etr: true, etrMean: m.mean, etrCeiling: m.ceiling ?? null, simMean };
+    if (p.hasPcts && simMean > 1 && p.p50 != null) {
+      const k = m.mean / simMean;
+      out.projection = r1(p.p50 * k);
+      out.p25 = r1(p.p25 * k); out.p40 = r1(p.p40 * k); out.p50 = r1(p.p50 * k);
+      out.p75 = r1(p.p75 * k);
+      const scaledP95 = p.p95 * k;
+      out.p95 = r1(m.ceiling != null ? Math.max(m.ceiling, out.p75) : scaledP95);
+      out.mean = r1(m.mean);
+      out.dk_pcts_all = p.dk_pcts_all ? p.dk_pcts_all.map(v => v * k) : p.dk_pcts_all;
+    } else {
+      out.projection = r1(m.mean);
+      out.mean = r1(m.mean);
+    }
+    return out;
+  });
+}
+
 /** Build player pool from allSimResults (primary) → weekProjections (secondary) → ALL_ROSTERS fallback.
  * `slateTeams`, when non-empty, restricts the pool to those teams -- see the
  * note below on why this replaced the old "keep everyone" behavior. */
@@ -91,7 +132,13 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
   const gameMap = buildGameMap(games);
   const seen = new Set();
   const pool = [];
-  const restrictToSlate = slateTeams && slateTeams.size > 0;
+  // A smaller Classic slate (Thanksgiving, Afternoon...): its week_projections
+  // rows carry slate_priced and are the only source of that slate's prices,
+  // ownership and team list. allSimResults holds MAIN-slate salary/ownership.
+  const wpRows = Array.isArray(weekProjections) ? weekProjections : (weekProjections?.players || []);
+  const slatePriced = wpRows.some(p => p.slate_priced);
+  if (slatePriced) slateTeams = new Set(wpRows.filter(p => p.is_main).map(p => p.team));
+  const restrictToSlate = slatePriced || (slateTeams && slateTeams.size > 0);
 
   // Previously every team was kept regardless of dk_main, on the theory that
   // a Thursday/Monday game just sits on its own separate slate rather than
@@ -149,6 +196,7 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
   const dkNameByKey = new Map();
   const salaryByKey = new Map();
   const optimalPctByKey = new Map();
+  const ownByKey = new Map();
   (Array.isArray(weekProjections) ? weekProjections : (weekProjections?.players || [])).forEach(p => {
     if (p.name && p.team) {
       const key = `${p.name}_${p.team}`;
@@ -156,6 +204,7 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
       dkNameByKey.set(key, p.dk_name ?? null);
       salaryByKey.set(key, p.salary ?? null);
       optimalPctByKey.set(key, p.optimal_pct ?? null);
+      ownByKey.set(key, p.ownership_proj ?? null);
     }
   });
 
@@ -175,7 +224,7 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
         name: p.name,
         pos: p.pos,
         team: p.team,
-        salary: p.salary ?? salaryByKey.get(key) ?? null,
+        salary: slatePriced ? (salaryByKey.get(key) ?? null) : (p.salary ?? salaryByKey.get(key) ?? null),
         projection: parseFloat((median || 0).toFixed(1)),
         simProjection: parseFloat((median || 0).toFixed(1)),
         p25:  pcts ? parseFloat((pcts[25] ?? 0).toFixed(1)) : null,
@@ -187,7 +236,7 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
         hasPcts: !!pcts,
         locked: false,
         excluded: false,
-        ownershipPct: p.ownership_proj ?? null,
+        ownershipPct: slatePriced ? (ownByKey.get(key) ?? null) : (p.ownership_proj ?? null),
         optimal_pct: optimalPctByKey.get(key) ?? null,
         game: gameLabel,
         dk_pcts_all: pcts,
@@ -247,7 +296,8 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
   });
 
   // ── Tier 3: ALL_ROSTERS fallback (always available, flat projections)
-  if (pool.length < 20) {
+  // Never for a smaller slate: placeholder $5,000 salaries would look real.
+  if (!slatePriced && pool.length < 20) {
     Object.entries(ALL_ROSTERS).forEach(([team, data]) => {
       if (!data || !Array.isArray(data.roster)) return;
       data.roster.forEach(p => {

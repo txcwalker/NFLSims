@@ -40,6 +40,14 @@ export const PAGES = [
     description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on simulated projections.'
   },
   {
+    id: 'optimizer_etr',
+    label: 'ETR Optimizer',
+    showInNavbar: true,
+    category: 'tool',
+    icon: '⚡',
+    description: 'The Classic DFS Optimizer fed by ETR (Establish The Run) projections instead of our sims -- DraftKings only, with its own saved builds. Needs the weekly ETR CSV in data/etr/.'
+  },
+  {
     id: 'shortlist',
     label: 'Shortlist',
     showInNavbar: true,
@@ -67,6 +75,14 @@ export const PAGES = [
     description: 'Sim spreads, totals and win probabilities graded against opening/closing Vegas lines and the actual results -- accuracy, ATS/total/moneyline records, calibration and CLV.'
   },
   {
+    id: 'eval_thinking',
+    label: 'What the Sims Think',
+    showInNavbar: true,
+    category: 'eval',
+    icon: '🧠',
+    description: "Why the sim likes each team: points of margin each unit (QB, catchers, blocking, pass rush...) is worth in a game, plus how much the engine reacts to each input in general."
+  },
+  {
     id: 'eval_players',
     label: 'Player Projections',
     showInNavbar: true,
@@ -89,6 +105,14 @@ export const PAGES = [
     category: 'eval',
     icon: '🎰',
     description: 'Every lineup the Optimizer generated pre-lock, played or not, graded against the real $1 First Down field -- calibration of predicted ITM/top-1%/EV, stale-lineup decay, exposure gaps and build-by-build results.'
+  },
+  {
+    id: 'eval_structures',
+    label: 'Contests',
+    showInNavbar: true,
+    category: 'eval',
+    icon: '💰',
+    description: 'Payout structure of every contest you download -- where the money sits by rank window, cash %, rake %, overlay and the share of the pool in the top 1, top 10 and top 1% of entries, pre-lock and post-lock.'
   },
   // Pickems dropdown (2026-10-03): Underdog Pick'em lines pasted by hand (their
   // ToS only allows manual access, so no scraper) and graded against our sims.

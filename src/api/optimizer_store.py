@@ -36,14 +36,32 @@ from typing import Any, Dict, List, Optional
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _BASE = os.path.join(_REPO_ROOT, "data", "optimizer")
 
+# `variant` selects a separate store root so a second optimizer flavour never
+# mixes with the sim Optimizer's state/builds (tournament_pool_eval and the
+# Bankroll page read data/optimizer/ and must keep seeing sim builds only).
+#   ""    -> data/optimizer/      (sim projections, the original)
+#   "etr" -> data/optimizer_etr/  (ETR-projection Classic optimizer, 2026-12-06)
+VARIANT_BASES = {"": _BASE, "etr": os.path.join(_REPO_ROOT, "data", "optimizer_etr")}
 
-def _week_dir(season: int, week: int) -> str:
+
+def clean_variant(variant: Optional[str]) -> str:
+    """Whitelist a client-supplied variant ("" or a VARIANT_BASES key); anything
+    else raises ValueError so a bad value can never become a path."""
+    v = (variant or "").strip().lower()
+    if v not in VARIANT_BASES:
+        raise ValueError(f"unknown optimizer variant {variant!r}")
+    return v
+
+
+def _week_dir(season: int, week: int, variant: str = "") -> str:
     """Absolute path to a given season/week folder (not created here)."""
-    return os.path.join(_BASE, str(int(season)), f"week_{int(week):02d}")
+    v = clean_variant(variant)
+    base = _BASE if v == "" else VARIANT_BASES[v]  # _BASE read live: tests monkeypatch it
+    return os.path.join(base, str(int(season)), f"week_{int(week):02d}")
 
 
-def _state_path(season: int, week: int) -> str:
-    return os.path.join(_week_dir(season, week), "state.json")
+def _state_path(season: int, week: int, variant: str = "") -> str:
+    return os.path.join(_week_dir(season, week, variant), "state.json")
 
 
 def _atomic_write_json(path: str, data: Any) -> None:
@@ -67,9 +85,9 @@ def _atomic_write_json(path: str, data: Any) -> None:
         raise
 
 
-def read_state(season: int, week: int) -> Dict[str, Any]:
+def read_state(season: int, week: int, variant: str = "") -> Dict[str, Any]:
     """Return the saved working state for a week, or ``{}`` if there is none."""
-    path = _state_path(season, week)
+    path = _state_path(season, week, variant)
     if not os.path.exists(path):
         return {}
     try:
@@ -80,9 +98,9 @@ def read_state(season: int, week: int) -> Dict[str, Any]:
         return {}
 
 
-def write_state(season: int, week: int, state: Dict[str, Any]) -> Dict[str, Any]:
+def write_state(season: int, week: int, state: Dict[str, Any], variant: str = "") -> Dict[str, Any]:
     """Persist ``state`` for a week. Returns it unchanged for the endpoint echo."""
-    _atomic_write_json(_state_path(season, week), state)
+    _atomic_write_json(_state_path(season, week, variant), state)
     return state
 
 
@@ -92,8 +110,8 @@ def write_state(season: int, week: int, state: Dict[str, Any]) -> Dict[str, Any]
 _ID_RE = re.compile(r"[^A-Za-z0-9T_-]")
 
 
-def _builds_dir(season: int, week: int) -> str:
-    return os.path.join(_week_dir(season, week), "builds")
+def _builds_dir(season: int, week: int, variant: str = "") -> str:
+    return os.path.join(_week_dir(season, week, variant), "builds")
 
 
 def _safe_id(build_id: str) -> str:
@@ -120,6 +138,8 @@ def _build_summary(b: Dict[str, Any]) -> Dict[str, Any]:
         "created_at": b.get("created_at"),
         "source": b.get("source"),
         "label": b.get("label"),
+        # Set only for a smaller Classic slate (see app.py's create route).
+        "slate_label": (b.get("slate") or {}).get("label"),
         "pinned": bool(b.get("pinned")),
         "submitted": bool(b.get("submitted")),
         "account_id": b.get("account_id"),
@@ -134,8 +154,8 @@ def _build_summary(b: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _build_path(season: int, week: int, build_id: str) -> str:
-    return os.path.join(_builds_dir(season, week), f"{_safe_id(build_id)}.json")
+def _build_path(season: int, week: int, build_id: str, variant: str = "") -> str:
+    return os.path.join(_builds_dir(season, week, variant), f"{_safe_id(build_id)}.json")
 
 
 def _load_build_file(path: str) -> Optional[Dict[str, Any]]:
@@ -146,9 +166,9 @@ def _load_build_file(path: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def list_builds(season: int, week: int) -> List[Dict[str, Any]]:
+def list_builds(season: int, week: int, variant: str = "") -> List[Dict[str, Any]]:
     """Build summaries for a week, newest first."""
-    d = _builds_dir(season, week)
+    d = _builds_dir(season, week, variant)
     if not os.path.isdir(d):
         return []
     out = []
@@ -162,12 +182,12 @@ def list_builds(season: int, week: int) -> List[Dict[str, Any]]:
     return out
 
 
-def read_build(season: int, week: int, build_id: str) -> Optional[Dict[str, Any]]:
-    path = _build_path(season, week, build_id)
+def read_build(season: int, week: int, build_id: str, variant: str = "") -> Optional[Dict[str, Any]]:
+    path = _build_path(season, week, build_id, variant)
     return _load_build_file(path) if os.path.exists(path) else None
 
 
-def write_build(season: int, week: int, build: Dict[str, Any]) -> Dict[str, Any]:
+def write_build(season: int, week: int, build: Dict[str, Any], variant: str = "") -> Dict[str, Any]:
     """Persist a build. Server owns build_id / created_at / season / week."""
     bid = _safe_id(build.get("build_id") or "") or _new_build_id()
     record = {
@@ -177,28 +197,28 @@ def write_build(season: int, week: int, build: Dict[str, Any]) -> Dict[str, Any]
         "season": int(season),
         "week": int(week),
     }
-    _atomic_write_json(_build_path(season, week, bid), record)
+    _atomic_write_json(_build_path(season, week, bid, variant), record)
     return record
 
 
-def patch_build(season: int, week: int, build_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def patch_build(season: int, week: int, build_id: str, patch: Dict[str, Any], variant: str = "") -> Optional[Dict[str, Any]]:
     """Update the mutable metadata of a build (label / pinned / submitted /
     submission / account_id -- see account_store.py). Setting account_id also
     bulk-registers the build's lineups as paper entries -- see app.py's
     patch_optimizer_build, which is where that side effect lives (this
     module stays a plain file store)."""
-    b = read_build(season, week, build_id)
+    b = read_build(season, week, build_id, variant)
     if b is None:
         return None
     for k in ("label", "pinned", "submitted", "submission", "account_id"):
         if k in patch:
             b[k] = patch[k]
-    _atomic_write_json(_build_path(season, week, build_id), b)
+    _atomic_write_json(_build_path(season, week, build_id, variant), b)
     return b
 
 
-def delete_build(season: int, week: int, build_id: str) -> bool:
-    path = _build_path(season, week, build_id)
+def delete_build(season: int, week: int, build_id: str, variant: str = "") -> bool:
+    path = _build_path(season, week, build_id, variant)
     if os.path.exists(path):
         os.unlink(path)
         return True
@@ -212,7 +232,7 @@ def delete_build(season: int, week: int, build_id: str) -> bool:
 PRUNE_ENABLED = False
 
 
-def prune_builds(season: int, week: int) -> List[Dict[str, Any]]:
+def prune_builds(season: int, week: int, variant: str = "") -> List[Dict[str, Any]]:
     """Delete autosave builds that are not pinned, labeled, submitted or tagged
     to a bankroll account. Returns summaries of what was removed. (account_id
     protection added 2026-09-30: unlabeled-but-tagged week 3 paper builds got
@@ -221,7 +241,7 @@ def prune_builds(season: int, week: int) -> List[Dict[str, Any]]:
     No-op while PRUNE_ENABLED is False (see above): returns [] and deletes
     nothing, so the Optimizer's end-of-week auto-prune and Prune button just
     report "nothing to prune"."""
-    d = _builds_dir(season, week)
+    d = _builds_dir(season, week, variant)
     removed: List[Dict[str, Any]] = []
     if not PRUNE_ENABLED or not os.path.isdir(d):
         return removed
