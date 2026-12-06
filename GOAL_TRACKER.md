@@ -69,6 +69,8 @@ This is a living document tracking all project goals, statuses, and target dates
 | Next-play predictor (Coach/Player tendency-based) | ❌ Pending | Aug 2026 |
 | Showdown field study (Phases 1, 2, 3a, 3b) | ✅ Completed | Oct 2026 |
 | Sim accuracy scorecard (3 layers + baselines) | ❌ Pending | Nov 2026 |
+| One set of sims: Rest of Season current week + past weeks from DFS sims (Stage 1) | ✅ Completed | Nov 2026 |
+| Rolling availability season sim (weekly QB-switch rolls, all-or-nothing injuries, whole-roster tracking) (Stage 2+) | ❌ Pending (parked, offseason — see docs/implementation_plans/season_rolling_availability_plan.md) | Offseason 2026–2027 |
 | Showdown study leftovers (Phase 3c, salary-floor rerun, optimizer scoring) | ❌ Pending | Nov 2026 |
 | 4th Down Bot — decision logic finalized | ✅ Completed | — |
 | 4th Down Bot — live game feed integration | ✅ Completed | May 2026 |

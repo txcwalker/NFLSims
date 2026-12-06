@@ -54,8 +54,7 @@ const CONTEST_TYPES = [
 //   mean    — sim mean (average of the 101-point percentile curve)
 //   median  — sim P50 (null → backend uses `projection`)
 //   ceiling — pure 95th percentile
-// Changing contest type resets it to naturalObjective() (Cash → median,
-// GPP → blend), same rule as Optimizer.jsx.
+// Defaults to 'ceiling' (3-step flow, 2026-10-22); contest type no longer changes it.
 const GPP_WEIGHTS_BY_TYPE = {
   cash:              { p25: 0,    p50: 1.00, p75: 0,    p95: 0    },
   flat:              { p25: 0.10, p50: 0.30, p75: 0.40, p95: 0.20 },
@@ -68,9 +67,6 @@ const OBJECTIVE_MODES = [
   ['median',  'Median (P50)'],
   ['ceiling', '95% ceiling'],
 ];
-
-/** Default objective for a contest type (Input: contestType str; Output: mode str). */
-const naturalObjective = (contestType) => (contestType === 'cash' ? 'median' : 'blend');
 
 /** The solver-objective points for one pool player under the chosen mode.
  *  Manual proj bumps (p.projection vs p.simProjection) shift the whole
@@ -229,7 +225,7 @@ const BUILD_AWAY_COUNTS = [5, 4, 3, 2, 1];
 
 const DEFAULT_SETTINGS = {
   contestType: 'top_heavy',
-  objective: 'blend',       // 'blend' | 'mean' | 'median' | 'ceiling' — see objectiveProjection
+  objective: 'ceiling',     // 'blend' | 'mean' | 'median' | 'ceiling' — see objectiveProjection. Ceiling is the default as of the 3-step flow (2026-10-22)
   maxSalary: DK_SALARY_CAP, // max salary OUR lineups may use (<= DK_SALARY_CAP)
   minSalary: 0,             // min salary OUR lineups must use (0 = no floor; <= maxSalary)
   // Per-lineup caps on defenses / kickers (captain slot included). '' = no limit.
@@ -240,10 +236,16 @@ const DEFAULT_SETTINGS = {
   // no minimum. Floors only -- the solver forces a build only when it falls
   // behind pace; see optimize_showdown's _pick_forced_build.
   buildMinimums: {},
-  nLineups: 20,
-  minUnique: 2,
-  maxExposure: 60,
-  cptMaxExposure: 35,
+  nLineups: 300,            // step 1 pool size (the portfolio is picked out of this)
+  randomness: 1.0,          // step 1 draw width, see ShowdownOptimizeRequest.randomness
+  portfolioSize: 20,        // step 3: lineups to pick from the pool
+  portfolioObjective: 'top1', // step 3: top1 | top01 | itm | ev
+  minUnique: 1,             // pool-level: loose on purpose (a tight pool is slow and repetitive); the portfolio step enforces the real limits
+  maxExposure: 80,
+  cptMaxExposure: 50,
+  portfolioMinUnique: 2,    // step 3 limits, applied to the lineups you'd actually enter
+  portfolioMaxExposure: 60,
+  portfolioCptMaxExposure: 35,
   leverageLambda: 0.25,
   entryFee: 5,
   fieldSize: 50000,
@@ -313,6 +315,9 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
 
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [view, setView] = useState('pool');
+  const [flowStep, setFlowStep] = useState(1);        // 1 generate pool · 2 pick contest · 3 build + grade portfolio
+  const [poolPortfolio, setPoolPortfolio] = useState(null);   // step-1 pool summary (captains, own, coverage)
+  const [poolLineups, setPoolLineups] = useState([]);   // step-1 output: lineups with no contest metrics
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [error, setError] = useState('');
   const [lineups, setLineups] = useState([]);
@@ -357,6 +362,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     setLabRows([{ label: '', cpt: '', flex: ['', '', '', '', ''] }]); setLabOpen(false);
     setGameDist(null); setScenario(null); setCondN(null); setGameReadOpen(false);
     setSavedPaperIds({}); setPaperStatus('');
+    setPoolLineups([]); setPoolPortfolio(null); setFlowStep(1); setNotes([]);
     setSettings(s => ({ ...s, payoutStructure: null, contest: null }));
   };
 
@@ -555,7 +561,9 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
 
   // Pull DK's live Showdown salary pool for this game and merge base/captain
   // salaries + draftableIds onto matched pool players (normalised name + team).
-  const loadDkSalaries = async () => {
+  // keepExisting: a slot restore re-runs this, and must not overwrite a salary the slot already has.
+  const loadDkSalariesRef = useRef(null);
+  const loadDkSalaries = async (keepExisting = false) => {
     if (!activeGame) return;
     setDkStatus('loading');
     setDkExtras([]);
@@ -582,7 +590,10 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
       }
       setEdits(e => {
         const next = { ...e };
-        for (const [id, patch] of Object.entries(patches)) next[id] = { ...(next[id] || {}), ...patch };
+        for (const [id, patch] of Object.entries(patches)) {
+          if (keepExisting && next[id]?.salary != null) continue;
+          next[id] = { ...(next[id] || {}), ...patch };
+        }
         return next;
       });
 
@@ -624,6 +635,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
       setDkStatus('DK salary fetch failed.');
     }
   };
+
+  useEffect(() => { loadDkSalariesRef.current = loadDkSalaries; });
 
   // Auto-load DK salaries + contests + ownership the moment a game is in view
   // (matches the classic optimizer, which comes pre-populated). Runs once per
@@ -681,7 +694,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   const slateKey = gameId ? `showdown_${gameId}` : null;
   const workspaceSnapshot = useMemo(() => ({
     edits, frozenOwn, settings, labRows, lineups, portfolio, notes, resultsMode, view, scenario, lineupFilter,
-  }), [edits, frozenOwn, settings, labRows, lineups, portfolio, notes, resultsMode, view, scenario, lineupFilter]);
+    poolLineups, poolPortfolio, flowStep,
+  }), [edits, frozenOwn, settings, labRows, lineups, portfolio, notes, resultsMode, view, scenario, lineupFilter, poolLineups, poolPortfolio, flowStep]);
   const onHydrateWorkspace = (data) => {
     // Reset to defaults (not a same-key merge) when the slot has nothing
     // saved for a field -- an empty slot must actually look empty, not
@@ -697,7 +711,12 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     setView((data.lineups || []).length ? (data.view || 'pool') : 'pool');
     setScenario(data.scenario || null);
     setLineupFilter({ ...DEFAULT_LINEUP_FILTER, ...(data.lineupFilter || {}) });
+    setPoolLineups(data.poolLineups || []);
+    setPoolPortfolio(data.poolPortfolio || null);
+    setFlowStep(data.poolLineups?.length ? (data.flowStep || 1) : 1);
     setExpanded(null);
+    // A slot's `edits` replace the DK salary patches (an empty slot has none): re-pull them.
+    setTimeout(() => loadDkSalariesRef.current?.(true), 0);
   };
   const workspace = useWorkspaceSlots(slateKey, selectedWeek, 2026, workspaceSnapshot, onHydrateWorkspace);
 
@@ -737,7 +756,14 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     .map(q => ({ ...q, count: Math.ceil((q.pct / 100) * settings.nLineups - 1e-9) }));
   const buildMinTotal = buildMinQuotas.reduce((s, q) => s + q.count, 0);
 
-  const handleOptimize = async () => {
+  // ── Three-step flow ──────────────────────────────────────────────────────────
+  // Step 1 (handleGenerate): lineups only, no contest and no field sim.
+  // Step 3 (handlePortfolio): the step-1 pool goes back as `manual_lineups`
+  // with the picked contest; the backend scores every pool lineup against the
+  // field, picks `portfolioSize` of them for `portfolioObjective`, and grades
+  // the chosen set (portfolio.grade).
+  const salaryCapOf = () => Math.min(DK_SALARY_CAP, Math.max(1, settings.maxSalary || DK_SALARY_CAP));
+  const handleGenerate = async () => {
     setError('');
     if (activeCount < 6) { setError('Need at least 6 non-excluded players.'); return; }
     if (buildMinTotal > settings.nLineups) {
@@ -745,20 +771,25 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     }
     if (cptLockCount > 1) { setError('Only one player can be locked as captain.'); return; }
     if (cptEligibleCount < 1) { setError('At least one player must be eligible for the captain pool.'); return; }
+    const estimated = pool.filter(p => !p.excluded && p.salaryEstimated);
+    if (estimated.length) {
+      setError(`${estimated.length} player(s) still have estimated salaries (${estimated.slice(0, 3).map(p => p.name).join(', ')}${estimated.length > 3 ? '…' : ''}). Click Load DK Salaries, or exclude them, before generating.`);
+      return;
+    }
     setIsOptimizing(true);
     try {
-      const payload = {
+      const res = await ApiService.optimizeShowdown({
+        stage: 'generate',
         game_id: gameId,
         week: selectedWeek,
         players: buildPlayersPayload(false),
         n_lineups: settings.nLineups,
-        salary_cap: Math.min(DK_SALARY_CAP, Math.max(1, settings.maxSalary || DK_SALARY_CAP)),
-        min_salary: Math.min(Math.max(0, settings.minSalary || 0), Math.min(DK_SALARY_CAP, Math.max(1, settings.maxSalary || DK_SALARY_CAP))),
-        // Blank = no limit (omitted); otherwise clamp to 0-6 lineup slots.
+        randomness: settings.randomness,
+        salary_cap: salaryCapOf(),
+        min_salary: Math.min(Math.max(0, settings.minSalary || 0), salaryCapOf()),
         ...Object.fromEntries([['max_dst_k', settings.maxDstK], ['max_dst', settings.maxDst], ['max_k', settings.maxK]]
           .filter(([, v]) => v !== '' && v != null && !Number.isNaN(+v))
           .map(([k, v]) => [k, Math.min(6, Math.max(0, Math.round(+v)))])),
-        contest_type: settings.contestType,
         min_unique_players: settings.minUnique,
         max_exposure: settings.maxExposure / 100,
         cpt_max_exposure: settings.cptMaxExposure / 100,
@@ -766,22 +797,73 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
         entry_fee: settings.entryFee,
         total_entries: settings.fieldSize,
         paying_positions: Math.min(settings.payingPositions, settings.fieldSize - 1),
-        // Real rank-by-rank tiers from a picked DK contest, when we have them —
-        // otherwise omitted so the backend uses its contest-type-shaped estimate.
-        payout_structure: settings.payoutStructure || undefined,
-        // Game Read scenario: score against ONLY the box-selected iterations
-        // (see GameDistribution's onSelect) instead of all 1000 -- "given this
-        // game plays out in this range, which lineups actually do well".
-        iteration_filter: scenario?.idx || undefined,
-        // % -> fraction, blanks/zeros dropped; away_team tells the backend
-        // which side the "4" in a 4-2 build counts.
         ...(buildMinQuotas.length ? {
           build_minimums: Object.fromEntries(buildMinQuotas.map(q => [q.away, q.pct / 100])),
           away_team: activeGame?.away_team,
         } : {}),
-      };
-      const res = await ApiService.optimizeShowdown(payload);
-      if (!res || !res.lineups) { setError('Optimizer returned nothing — is the backend running?'); return; }
+      });
+      if (!res || !res.lineups) { setError('Generator returned nothing — is the backend running?'); return; }
+      setPoolLineups(res.lineups);
+      setPoolPortfolio(res.portfolio || null);
+      setLineups(res.lineups);
+      setPortfolio(res.portfolio || null);
+      setNotes(res.notes || []);
+      setResultsMode('pool');
+      setExpanded(null);
+      setView('results');
+    } catch (e) {
+      console.error(e);
+      setError(String(e.message || e));
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+  // Re-open the step-1 pool page (the results view reads `lineups`/`portfolio`).
+  const viewPool = () => {
+    setLineups(poolLineups);
+    setPortfolio(poolPortfolio);
+    setNotes([]);
+    setResultsMode('pool');
+    setExpanded(null);
+    setView('results');
+  };
+
+  const handlePortfolio = async () => {
+    setError('');
+    if (!poolLineups.length) { setError('Generate a pool first (step 1).'); return; }
+    setIsOptimizing(true);
+    try {
+      const res = await ApiService.optimizeShowdown({
+        stage: 'portfolio',
+        game_id: gameId,
+        week: selectedWeek,
+        players: buildPlayersPayload(true),
+        salary_cap: DK_SALARY_CAP,
+        contest_type: settings.contestType,
+        min_unique_players: settings.portfolioMinUnique,
+        max_exposure: settings.portfolioMaxExposure / 100,
+        cpt_max_exposure: settings.portfolioCptMaxExposure / 100,
+        entry_fee: settings.entryFee,
+        total_entries: settings.fieldSize,
+        paying_positions: Math.min(settings.payingPositions, settings.fieldSize - 1),
+        payout_structure: settings.payoutStructure || undefined,
+        iteration_filter: scenario?.idx || undefined,
+        portfolio_size: settings.portfolioSize,
+        portfolio_objective: settings.portfolioObjective,
+        max_dupe: lineupFilter.maxDupe ?? undefined,
+        max_sum_own: lineupFilter.maxSumOwn ?? undefined,
+        min_one_in: lineupFilter.minOneIn ?? undefined,
+        manual_lineups: poolLineups.map((lu, i) => {
+          const cpt = lu.players.find(p => p.slot === 'CPT');
+          return {
+            cpt: `${cpt.name}|${cpt.team}`,
+            flex: lu.players.filter(p => p.slot !== 'CPT').map(p => `${p.name}|${p.team}`),
+            label: `Pool ${i + 1}`,
+          };
+        }),
+      });
+      if (!res || !res.lineups) { setError('Backend returned nothing — is it running?'); return; }
       setLineups(res.lineups);
       setPortfolio(res.portfolio || null);
       setNotes(res.notes || []);
@@ -1090,7 +1172,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
       return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
     };
     const out = { n: ls.length };
-    ['ev_pct', 'portfolio_score', 'itm_pct', 'top1_pct', 'top01_pct', 'first_pct', 'total_ownership', 'projected_score', 'total_salary']
+    ['ev_pct', 'portfolio_score', 'itm_pct', 'top1_pct', 'top01_pct', 'first_pct', 'total_ownership', 'projected_score', 'objective_score', 'total_salary']
       .forEach(f => { out[f] = avg(f); });
     const p95s = ls.map(l => l.lineup_p95 ?? l.projected_score).filter(v => v != null && isFinite(v));
     out.p95 = p95s.length ? p95s.reduce((s, v) => s + v, 0) / p95s.length : null;
@@ -1164,6 +1246,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   };
 
   // ─────────────────────────────────────────────────────────────────────────
+  const isPool = resultsMode === 'pool'; // step-1 results: no contest yet, so no money columns
   const evColor = (v) => (v > 0 ? '#22c55e' : v < 0 ? '#ef4444' : 'var(--text-muted)');
   const ownColor = (v) => (v <= 90 ? '#22c55e' : v <= 130 ? '#f59e0b' : '#ef4444');
 
@@ -1202,10 +1285,18 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
           )}
         </div>
         {view === 'results' && (
-          <button onClick={() => setView('pool')} style={{
-            padding: '8px 14px', background: 'rgba(255,255,255,0.06)', color: 'var(--text-white)',
-            border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', cursor: 'pointer', fontWeight: 600,
-          }}>← Back to Pool</button>
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button onClick={() => setView('pool')} style={{
+              padding: '8px 14px', background: 'rgba(255,255,255,0.06)', color: 'var(--text-white)',
+              border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', cursor: 'pointer', fontWeight: 600,
+            }}>← Back to Pool</button>
+            {isPool && (
+              <button onClick={() => { setFlowStep(2); setView('pool'); }} style={{
+                padding: '8px 14px', background: 'rgba(0,242,254,0.14)', color: 'var(--accent-primary)',
+                border: '1px solid rgba(0,242,254,0.3)', borderRadius: '8px', cursor: 'pointer', fontWeight: 700,
+              }}>Next: Contest →</button>
+            )}
+          </div>
         )}
       </div>
 
@@ -1220,6 +1311,24 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
         <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: '16px', alignItems: 'start' }}>
           {/* ── Settings sidebar ── */}
           <div style={{ ...cardStyle, position: 'sticky', top: '12px' }}>
+            <div style={{ display: 'flex', gap: '4px', marginBottom: '14px' }}>
+              {[[1, 'Generate'], [2, 'Contest'], [3, 'Portfolio']].map(([n, label]) => {
+                const locked = n > 1 && poolLineups.length === 0;
+                return (
+                  <button key={n} disabled={locked} onClick={() => setFlowStep(n)}
+                    title={locked ? 'Generate a pool first' : undefined}
+                    style={{
+                      flex: 1, padding: '7px 2px', borderRadius: '7px', fontSize: '0.72rem', fontWeight: 700,
+                      cursor: locked ? 'not-allowed' : 'pointer', opacity: locked ? 0.4 : 1,
+                      border: `1px solid ${flowStep === n ? 'rgba(0,242,254,0.5)' : 'rgba(255,255,255,0.1)'}`,
+                      background: flowStep === n ? 'rgba(0,242,254,0.16)' : 'rgba(255,255,255,0.04)',
+                      color: flowStep === n ? 'var(--accent-primary)' : 'var(--text-muted)',
+                    }}>{n} · {label}</button>
+                );
+              })}
+            </div>
+
+            {flowStep === 2 && (<>
             <div style={sectionTitleStyle}>Contest</div>
 
             {dkContests.length > 0 ? (() => {
@@ -1260,24 +1369,9 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
 
             <label style={labelStyle}>Type</label>
             <select style={inputStyle} value={settings.contestType}
-              onChange={e => setSettings(s => ({ ...s, contestType: e.target.value, objective: naturalObjective(e.target.value) }))}>
+              onChange={e => setSettings(s => ({ ...s, contestType: e.target.value }))}>
               {CONTEST_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-
-            <label style={{ ...labelStyle, marginTop: '10px' }}
-              title="What the solver maximises per player. GPP blend = contest-type ceiling blend; Mean = sim mean; Median = sim P50; 95% ceiling = pure p95. Resets to the contest type's default when you change contest type.">
-              Objective
-            </label>
-            <select style={inputStyle} value={settings.objective}
-              onChange={e => setSettings(s => ({ ...s, objective: e.target.value }))}>
-              {OBJECTIVE_MODES.map(([v, l]) => <option key={v} value={v}>{l}{v === naturalObjective(settings.contestType) ? ' (default)' : ''}</option>)}
-            </select>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-              {settings.objective === 'blend' && 'Ceiling blend weighted by contest type.'}
-              {settings.objective === 'ceiling' && 'Pure 95th-percentile — maximum boom.'}
-              {settings.objective === 'mean' && 'Sim mean — sits above the median for right-skewed players.'}
-              {settings.objective === 'median' && 'Sim P50 — cash-style, no ceiling tilt.'}
-            </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '10px' }}>
               <div><label style={labelStyle}>Entry $</label>
@@ -1291,10 +1385,36 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                   onChange={e => setSettings(s => ({ ...s, payingPositions: +e.target.value }))} /></div>
             </div>
 
+            <button onClick={() => setFlowStep(3)}
+              style={{ marginTop: '16px', width: '100%', padding: '11px', borderRadius: '9px', cursor: 'pointer',
+                border: '1px solid rgba(0,242,254,0.3)', background: 'rgba(0,242,254,0.14)',
+                color: 'var(--accent-primary)', fontWeight: 700, fontSize: '0.95rem' }}>
+              Next: Portfolio →
+            </button>
+            </>)}
+
+            {flowStep === 1 && (<>
+            <div style={sectionTitleStyle}>Generate lineups</div>
+            <label style={{ ...labelStyle, marginTop: '10px' }}
+              title="What the solver maximises per player. GPP blend = contest-type ceiling blend; Mean = sim mean; Median = sim P50; 95% ceiling = pure p95. Resets to the contest type's default when you change contest type.">
+              Objective
+            </label>
+            <select style={inputStyle} value={settings.objective}
+              onChange={e => setSettings(s => ({ ...s, objective: e.target.value }))}>
+              {OBJECTIVE_MODES.map(([v, l]) => <option key={v} value={v}>{l}{v === 'ceiling' ? ' (default)' : ''}</option>)}
+            </select>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '3px' }}>
+              {settings.objective === 'blend' && 'Ceiling blend weighted by contest type.'}
+              {settings.objective === 'ceiling' && 'Pure 95th-percentile — maximum boom.'}
+              {settings.objective === 'mean' && 'Sim mean — sits above the median for right-skewed players.'}
+              {settings.objective === 'median' && 'Sim P50 — cash-style, no ceiling tilt.'}
+            </div>
+
+
             <div style={{ ...sectionTitleStyle, marginTop: '18px' }}>Lineups</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <div><label style={labelStyle}># Lineups</label>
-                <input type="number" min={1} max={1000} style={inputStyle} value={settings.nLineups}
+                <input type="number" min={1} max={3000} style={inputStyle} value={settings.nLineups}
                   onChange={e => setSettings(s => ({ ...s, nLineups: +e.target.value }))} /></div>
               <div><label style={labelStyle}>Min unique</label>
                 <input type="number" min={1} max={5} style={inputStyle} value={settings.minUnique}
@@ -1382,21 +1502,86 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
               <strong> 0.15–0.4</strong> = lean unique · <strong>1+</strong> = hard fade of chalk.
             </div>
 
-            <button onClick={handleOptimize} disabled={isOptimizing}
+            <label style={{ ...labelStyle, marginTop: '14px' }}
+              title="How much each lineup's solve is shaken by correlated random draws before optimizing. 0 = same deterministic lineups; higher = more varied cores.">
+              Randomness — {settings.randomness.toFixed(2)}</label>
+            <input type="range" min={0} max={2} step={0.05} value={settings.randomness}
+              style={{ width: '100%' }}
+              onChange={e => setSettings(s => ({ ...s, randomness: +e.target.value }))} />
+
+            <button onClick={handleGenerate} disabled={isOptimizing}
               style={{
                 marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
                 border: '1px solid rgba(0,242,254,0.3)', cursor: isOptimizing ? 'wait' : 'pointer',
                 background: 'rgba(0,242,254,0.14)', color: 'var(--accent-primary)', fontWeight: 700, fontSize: '0.95rem',
               }}>
-              {isOptimizing ? 'Optimizing…' : '⚡ Optimize'}
+              {isOptimizing ? 'Generating…' : poolLineups.length ? '⚡ Regenerate pool' : '⚡ Generate pool'}
             </button>
+            {poolLineups.length > 0 && (
+              <button onClick={viewPool}
+                style={{ marginTop: '8px', width: '100%', padding: '9px', borderRadius: '9px', cursor: 'pointer',
+                  border: '1px solid rgba(0,242,254,0.25)', background: 'rgba(0,242,254,0.08)',
+                  color: 'var(--accent-primary)', fontWeight: 600, fontSize: '0.85rem' }}>
+                📋 View generated pool ({poolLineups.length})
+              </button>
+            )}
+            {poolLineups.length > 0 && (
+              <button onClick={() => setFlowStep(2)}
+                style={{ marginTop: '8px', width: '100%', padding: '9px', borderRadius: '9px', cursor: 'pointer',
+                  border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.05)',
+                  color: 'var(--text-white)', fontWeight: 600, fontSize: '0.85rem' }}>
+                Next: Contest →
+              </button>
+            )}
+            </>)}
+
+            {flowStep === 3 && (<>
+            <div style={sectionTitleStyle}>Build &amp; grade portfolio</div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '8px' }}>
+              {poolLineups.length} pool lineups · {settings.contest?.name || `$${settings.entryFee} entry, ${Number(settings.fieldSize).toLocaleString()} field`}
+            </div>
+            <label style={labelStyle}>Lineups to enter</label>
+            <input type="number" min={1} max={Math.max(1, poolLineups.length)} style={inputStyle} value={settings.portfolioSize}
+              onChange={e => setSettings(s => ({ ...s, portfolioSize: Math.max(1, +e.target.value || 1) }))} />
+            <label style={{ ...labelStyle, marginTop: '10px' }}
+              title="What the portfolio is built to maximise. Top 1% / Top 0.1% / ITM pick each lineup for the NEW iterations it adds (so lineups that win together aren't both picked); EV is plain highest expected value.">
+              Maximise
+            </label>
+            <select style={inputStyle} value={settings.portfolioObjective}
+              onChange={e => setSettings(s => ({ ...s, portfolioObjective: e.target.value }))}>
+              <option value="top1">Chance of a Top 1% finish</option>
+              <option value="top01">Chance of a Top 0.1% finish</option>
+              <option value="itm">Chance of cashing (ITM)</option>
+              <option value="ev">Expected value (ROI)</option>
+            </select>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginTop: '10px' }}>
+              <div><label style={labelStyle} title="Any two lineups you enter must differ by at least this many players (of 6).">Min unique</label>
+                <input type="number" min={1} max={5} style={inputStyle} value={settings.portfolioMinUnique}
+                  onChange={e => setSettings(s => ({ ...s, portfolioMinUnique: Math.max(1, Math.min(5, +e.target.value || 1)) }))} /></div>
+              <div><label style={labelStyle} title="Most any one player may appear across the lineups you enter.">Max exp %</label>
+                <input type="number" min={5} max={100} style={inputStyle} value={settings.portfolioMaxExposure}
+                  onChange={e => setSettings(s => ({ ...s, portfolioMaxExposure: +e.target.value }))} /></div>
+              <div><label style={labelStyle} title="Most any one player may captain across the lineups you enter.">CPT exp %</label>
+                <input type="number" min={5} max={100} style={inputStyle} value={settings.portfolioCptMaxExposure}
+                  onChange={e => setSettings(s => ({ ...s, portfolioCptMaxExposure: +e.target.value }))} /></div>
+            </div>
+            <button onClick={handlePortfolio} disabled={isOptimizing}
+              style={{
+                marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
+                border: '1px solid rgba(0,242,254,0.3)', cursor: isOptimizing ? 'wait' : 'pointer',
+                background: 'rgba(0,242,254,0.14)', color: 'var(--accent-primary)', fontWeight: 700, fontSize: '0.95rem',
+              }}>
+              {isOptimizing ? 'Scoring pool…' : '📊 Build & grade portfolio'}
+            </button>
+            </>)}
             {error && <div style={{ color: '#ef4444', fontSize: '0.78rem', marginTop: '8px' }}>{error}</div>}
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '8px' }}>
               {activeCount} active players · CPT = 1.5× salary &amp; points
             </div>
           </div>
 
-          {/* ── Player pool ── */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          {flowStep === 1 && (
           <div style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '10px', flexWrap: 'wrap' }}>
               <h2 style={{ margin: 0, fontSize: '1rem' }}>
@@ -1729,6 +1914,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
               </table>
             </div>
           </div>
+          )}
+          </div>
         </div>
       )}
 
@@ -1742,7 +1929,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1rem' }}>
-                    {resultsMode === 'lab' ? '✍️ Lineup Lab' : 'Portfolio Summary'}
+                    {resultsMode === 'lab' ? '✍️ Lineup Lab' : isPool ? 'Generated Pool' : 'Portfolio Summary'}
                     {viewPortfolio.iteration_filter_frac != null && (
                       <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#eab308', background: 'rgba(234,179,8,0.14)', border: '1px solid rgba(234,179,8,0.3)', borderRadius: '20px', padding: '2px 9px', marginLeft: '8px', verticalAlign: 'middle' }}
                         title={`Scored only against the ${viewPortfolio.iteration_filter_n} sims from the Game Read box-select, not the full field`}>
@@ -1775,6 +1962,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))', gap: '10px' }}>
                 {[
+                  ...(isPool ? [{ label: 'Lineups', value: viewPortfolio.n_generated, color: 'var(--text-white)' }] : []),
                   { label: 'Portfolio EV%', value: `${viewPortfolio.total_ev_pct > 0 ? '+' : ''}${viewPortfolio.total_ev_pct}%`, color: evColor(viewPortfolio.total_ev_pct) },
                   { label: 'Avg Total Own%', value: `${viewPortfolio.avg_total_ownership}%`, color: ownColor(viewPortfolio.avg_total_ownership) },
                   { label: 'Unique Captains', value: viewPortfolio.unique_captains, color: 'var(--accent-primary)' },
@@ -1783,7 +1971,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                   { label: 'Top 1% avg', value: `${viewPortfolio.avg_top1_pct ?? '—'}%`, color: 'var(--text-white)', title: `best lineup ${viewPortfolio.best_top1_pct}%` },
                   { label: 'Top 0.1% avg', value: `${viewPortfolio.avg_top01_pct ?? '—'}%`, color: 'var(--text-white)', title: `best lineup ${viewPortfolio.best_top01_pct}%` },
                   { label: '1st place best', value: `${viewPortfolio.best_first_pct ?? '—'}%`, color: 'var(--accent-primary)', title: `portfolio avg ${viewPortfolio.avg_first_pct}% · share of sims a lineup beats the whole synthetic field` },
-                ].map(({ label, value, color, title }) => (
+                ].filter(t => !isPool || !['Portfolio EV%', 'Top 1% avg', 'Top 0.1% avg', '1st place best'].includes(t.label))
+                  .map(({ label, value, color, title }) => (
                   <div key={label} title={title} style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '8px', padding: '10px', textAlign: 'center' }}>
                     <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
                     <div style={{ fontSize: '1.25rem', fontWeight: 700, color }}>{value}</div>
@@ -1791,6 +1980,48 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                 ))}
               </div>
 
+              {viewPortfolio.grade && (() => {
+                const g = viewPortfolio.grade, b = g.baseline;
+                const pct = (v) => (v == null ? '—' : `${v}%`);
+                const rows = [
+                  ['Expected ROI', pct(g.expected_roi_pct), b && pct(b.expected_roi_pct), g.expected_roi_pct > 0 ? '#22c55e' : '#ef4444'],
+                  ['Chance portfolio profits', pct(g.p_profit_pct), b && pct(b.p_profit_pct)],
+                  ['Chance ≥1 lineup Top 1%', pct(g.p_any_top1_pct), b && pct(b.p_any_top1_pct)],
+                  ['Chance ≥1 lineup Top 0.1%', pct(g.p_any_top01_pct), b && pct(b.p_any_top01_pct)],
+                  ['Chance ≥1 lineup wins 1st', pct(g.p_any_first_pct), b && pct(b.p_any_first_pct)],
+                  ['Chance ≥1 lineup cashes', pct(g.p_any_itm_pct), b && pct(b.p_any_itm_pct)],
+                  ['Avg lineups cashing', g.avg_lineups_itm, b && b.avg_lineups_itm],
+                  ['ROI p10 / p50 / p90', `${g.roi_p10_pct}% / ${g.roi_p50_pct}% / ${g.roi_p90_pct}%`, b && `${b.roi_p10_pct}% / ${b.roi_p50_pct}% / ${b.roi_p90_pct}%`],
+                ];
+                return (
+                  <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                    <div style={sectionTitleStyle}>
+                      Portfolio grade · {g.n_lineups} lineups · ${g.spend.toLocaleString()} spend
+                      {viewPortfolio.pool && ` · picked from ${viewPortfolio.pool.pool_size} for ${({ top1: 'Top 1%', top01: 'Top 0.1%', itm: 'cashing', ev: 'EV' })[viewPortfolio.pool.objective]}`}
+                    </div>
+                    <table style={{ borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                      <thead>
+                        <tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
+                          <th style={{ textAlign: 'left', padding: '3px 14px 3px 0' }}></th>
+                          <th style={{ padding: '3px 14px' }}>This portfolio</th>
+                          <th style={{ padding: '3px 14px' }} title="The first N pool lineups in generation order -- what you'd enter with no portfolio selection">No selection (first {g.n_lineups})</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map(([label, v, base, color]) => (
+                          <tr key={label} style={{ textAlign: 'right' }}>
+                            <td style={{ textAlign: 'left', padding: '3px 14px 3px 0', color: 'var(--text-muted)' }}>{label}</td>
+                            <td style={{ padding: '3px 14px', fontWeight: 700, color: color || 'var(--text-white)' }}>{v}</td>
+                            <td style={{ padding: '3px 14px', color: 'var(--text-muted)' }}>{base ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+
+              {!isPool && (
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                 <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>📝 Paper trade into</span>
                 <input placeholder="contest name" value={paperDefaults.contestName}
@@ -1806,6 +2037,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                 <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>then 📝 on any lineup below</span>
                 {paperStatus && <span style={{ fontSize: '0.7rem', color: paperStatus.startsWith('⚠') || paperStatus.startsWith('Save failed') ? '#f59e0b' : 'var(--accent-primary)' }}>{paperStatus}</span>}
               </div>
+              )}
             </div>
           )}
 
@@ -1919,7 +2151,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                   { label: 'Avg 1st%', v: selectionAvg.first_pct, base: portfolioAvg.first_pct, fmt: v => `${v.toFixed(2)}%` },
                   { label: 'Avg Own%', v: selectionAvg.total_ownership, base: portfolioAvg.total_ownership, fmt: v => `${v.toFixed(1)}%`, color: ownColor },
                   { label: 'Avg Proj', v: selectionAvg.projected_score, base: portfolioAvg.projected_score, fmt: v => v.toFixed(1) },
-                  { label: 'Avg P95', v: selectionAvg.p95, base: portfolioAvg.p95, fmt: v => v.toFixed(1) },
+                  { label: 'Avg Obj pts', v: selectionAvg.objective_score, base: portfolioAvg.objective_score, fmt: v => v.toFixed(1) },
+                  { label: 'Avg P95', v: isPool ? null : selectionAvg.p95, base: portfolioAvg.p95, fmt: v => v.toFixed(1) },
                   { label: 'Avg Salary', v: selectionAvg.total_salary, base: portfolioAvg.total_salary, fmt: v => `$${Math.round(v).toLocaleString()}` },
                 ].filter(s => s.v != null);
                 return (
@@ -2032,10 +2265,13 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                       <th style={{ padding: '6px 5px' }}>FLEX ×5</th>
                       {[
                         ['build_away', 'Build'], ['total_ownership', 'Own%'], ['product_ownership', 'Prod Own'],
-                        ['projected_score', 'Proj'], ['ev_pct', 'EV%'],
+                        ['projected_score', 'Proj'], ['objective_score', 'Obj pts'], ['ev_pct', 'EV%'],
                         ['itm_pct', 'ITM%'], ['top1_pct', 'Top1%'], ['top01_pct', 'Top.1%'],
                         ['first_pct', '1st%'], ['dupe_est', 'Dupe~'], ['total_salary', 'Salary'],
-                      ].map(([f, l]) => (
+                      ].filter(([f]) => (isPool
+                        ? !['ev_pct', 'itm_pct', 'top1_pct', 'top01_pct', 'first_pct', 'dupe_est'].includes(f)
+                        : f !== 'objective_score'))
+                        .map(([f, l]) => (
                         <th key={f} onClick={() => toggleResSort(f)} style={{ padding: '6px 5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
                           title={f === 'first_pct'
                             ? 'Share of sims this lineup outscored every build in the 1,200-lineup synthetic field — "best possible build" rate, not contest win %'
@@ -2047,7 +2283,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                           {l} {resSort.field === f ? (resSort.asc ? '↑' : '↓') : ''}
                         </th>
                       ))}
-                      <th style={{ padding: '6px 5px' }} title="Flag as a paper-trade entry">📝</th>
+                      {!isPool && <th style={{ padding: '6px 5px' }} title="Flag as a paper-trade entry">📝</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -2089,6 +2325,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                               {fmtOneIn(lu.product_ownership)}
                             </td>
                             <td style={{ padding: '6px 5px', color: 'var(--accent-green)', fontWeight: 600 }}>{lu.projected_score}</td>
+                            {isPool && <td style={{ padding: '6px 5px', color: 'var(--accent-gold)', fontWeight: 600 }} title="Sum of the solver's objective points (CPT counts 1.5x) -- 95% ceiling by default">{lu.objective_score}</td>}
+                            {!isPool && <>
                             <td style={{ padding: '6px 5px', color: evColor(lu.ev_pct), fontWeight: 600 }}>{lu.ev_pct > 0 ? '+' : ''}{lu.ev_pct}%</td>
                             <td style={{ padding: '6px 5px' }}>{lu.itm_pct}%</td>
                             <td style={{ padding: '6px 5px' }}>{lu.top1_pct}%</td>
@@ -2098,11 +2336,12 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                               {lu.first_pct != null ? `${lu.first_pct}%` : '—'}
                             </td>
                             <td style={{ padding: '6px 5px', color: lu.dupe_est > 5 ? '#ef4444' : 'var(--text-muted)' }}>{lu.dupe_est}</td>
+                            </>}
                             <td style={{ padding: '6px 5px', color: lu.total_salary > DK_SALARY_CAP ? '#ef4444' : 'var(--text-main)' }}
                               title={lu.over_salary_cap ? `$${(lu.total_salary - DK_SALARY_CAP).toLocaleString()} over the $50k cap — DK would reject this lineup` : undefined}>
                               ${lu.total_salary?.toLocaleString()}{lu.over_salary_cap ? ' ⚠' : ''}
                             </td>
-                            <td style={{ padding: '6px 5px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+                            {!isPool && <td style={{ padding: '6px 5px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
                               {savedPaperIds[lineupSig(lu)] ? (
                                 <span title="Saved as a paper entry" style={{ color: 'var(--accent-primary)' }}>✓</span>
                               ) : (
@@ -2112,7 +2351,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                                   📝
                                 </button>
                               )}
-                            </td>
+                            </td>}
                           </tr>
                           {isOpen && (
                             <tr>
@@ -2135,7 +2374,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                                     </div>
                                   ))}
                                 </div>
-                                <div style={{ display: 'flex', gap: '18px', marginTop: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                {!isPool && <div style={{ display: 'flex', gap: '18px', marginTop: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                                   <span>P50 <strong style={{ color: 'var(--text-white)' }}>{lu.lineup_p50}</strong></span>
                                   <span>P95 <strong style={{ color: 'var(--accent-gold)' }}>{lu.lineup_p95}</strong></span>
                                   <span>Top1% <strong style={{ color: 'var(--text-white)' }}>{lu.top1_pct}%</strong></span>
@@ -2151,7 +2390,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                                       📊 Range of Outcomes
                                     </button>
                                   )}
-                                </div>
+                                </div>}
                               </td>
                             </tr>
                           )}

@@ -124,3 +124,92 @@
     height: auto;
   }
 }
+
+/* ---- Standings: divisions as a 4-across row per conference -------------------
+   Uses CONTAINER queries (the .standings-conf width, not the window) so the layout
+   follows the space the page actually gives it. 4 across needs ~260px per division
+   for the 3-column real standings and ~320px for the 6-column projection table
+   (.with-proj: adds Div % / Playoffs / SB). Narrower -> 2 across, then 1. */
+.standings-conf { container-type: inline-size; }
+
+.standings-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@container (min-width: 520px) {
+  .standings-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@container (min-width: 1060px) {
+  .standings-grid { grid-template-columns: repeat(4, 1fr); }
+}
+@container (min-width: 520px) {
+  .standings-grid.with-proj { grid-template-columns: 1fr; }
+}
+@container (min-width: 760px) {
+  .standings-grid.with-proj { grid-template-columns: repeat(2, 1fr); }
+}
+@container (min-width: 1320px) {
+  .standings-grid.with-proj { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* Compact cells so 4 divisions fit across */
+.standings-table th,
+.standings-table td {
+  padding: 6px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.standings-table th { font-size: 10px; }
+/* 6-column projection table: a little tighter so it fits a ~320px division card */
+.with-proj .standings-table th,
+.with-proj .standings-table td { padding: 6px 5px; }
+
+/* ...and they need ~290px per division, so 4 across only from a 1200px container */
+@container (min-width: 1060px) {
+  .standings-grid.with-form { grid-template-columns: repeat(2, 1fr); }
+}
+@container (min-width: 1200px) {
+  .standings-grid.with-form { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* Current Season standings carry 7 columns (adds Div / L4 / Strk / Conf): tighter again */
+.standings-grid.with-form .standings-table th,
+.standings-grid.with-form .standings-table td { padding: 6px 4px; }
+
+/* ---- Current Season > Playoff Picture ------------------------------------ */
+/* Two conference tables side by side when there is room, stacked on narrow screens */
+.picture-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+@media (min-width: 1100px) { .picture-grid { grid-template-columns: 1fr 1fr; } }
+
+/* Bracket: AFC | Super Bowl | NFC; each conference is 3 rounds left to right */
+.bracket-layout { display: grid; grid-template-columns: 1fr; gap: 18px; align-items: start; }
+@media (min-width: 1100px) { .bracket-layout { grid-template-columns: 1fr 150px 1fr; } }
+.bracket-conf-title { font-weight: 800; letter-spacing: .08em; color: var(--accent-cyan); margin-bottom: 8px; }
+.bracket-rounds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: center; }
+.bracket-col-title { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin-bottom: 6px; text-align: center; }
+.bracket-col-games { display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+.bracket-game { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; }
+.bracket-slot { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 12px; background: transparent; color: var(--text-primary); border: 0; text-align: left; cursor: pointer; min-height: 30px; }
+.bracket-slot + .bracket-slot { border-top: 1px solid var(--border-color); }
+.bracket-slot:hover:not(.empty) { background: var(--accent-cyan-bg); }
+.bracket-slot.empty { color: var(--text-secondary); cursor: default; font-style: italic; }
+.bracket-slot.won { background: var(--accent-green-bg); font-weight: 700; }
+.bracket-slot.lost { opacity: .45; text-decoration: line-through; }
+.bracket-seed { width: 14px; color: var(--text-secondary); font-size: 10px; }
+.bracket-team { flex: 1; }
+.bracket-host { font-size: 9px; color: var(--text-secondary); border: 1px solid var(--border-color); border-radius: 3px; padding: 0 3px; }
+.bracket-bye { margin-top: 10px; font-size: 12px; color: var(--text-secondary); }
+.bracket-center { display: flex; flex-direction: column; gap: 8px; align-items: stretch; align-self: center; }
+.bracket-champ { text-align: center; font-weight: 800; color: var(--accent-orange); }
+
+/* 4th Down Explorer > Browse all: table + selected-play card side by side when there is room */
+.fd-browse-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .fd-browse-grid { grid-template-columns: 1fr; }
+}

@@ -35,6 +35,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
+from src.data_pipeline.ir_return_watch import build_watch
+from src.data_pipeline.player_match import alias_key
 from src.scrapers import dk_scraper
 from src.scrapers.dk_injury_classifier import (
     IN, LABELS, OUT, Q_IN, Q_OUT, REVIEW, classify_player, parse_blurb_date,
@@ -100,10 +102,36 @@ def _slate_label(slate: Dict[str, Any], competitions: List[str]) -> str:
     return slate.get("label") or f"Draft group {slate['draft_group_id']}"
 
 
-def collect_tagged_players(slates: List[Dict[str, Any]], errors: List[str]) -> Dict[int, Dict[str, Any]]:
+ROSTER_POSITIONS = ("QB", "RB", "WR", "TE", "FB")
+
+
+def _add_to_rosters(rosters: Dict[str, Dict[str, Dict[str, Any]]], d: Dict[str, Any],
+                    classic: bool) -> None:
+    """Inputs: rosters (mutated), d (one draftable), classic (True for a Classic
+    slate). Output: none. Keeps one row per (team, game, player). Only Classic
+    salaries are kept: Showdown prices (and its CPT multiplier) are on a
+    different scale, and the QB-starter check compares salaries."""
+    pos = d.get("position")
+    name = d.get("displayName")
+    comp = d.get("competition") or {}
+    if pos not in ROSTER_POSITIONS or not name:
+        return
+    team = dk_scraper._normalize_team(d.get("teamAbbreviation"))
+    key = f"{name}|{comp.get('name')}"
+    row = rosters.setdefault(team, {}).setdefault(key, {
+        "name": name, "pos": pos, "status": d.get("status") or "None", "salary": None,
+        "game": comp.get("name"), "game_start": comp.get("startTime")})
+    if classic and row["salary"] is None:
+        row["salary"] = d.get("salary")
+
+
+def collect_tagged_players(slates: List[Dict[str, Any]], errors: List[str],
+                           rosters: Optional[Dict[str, Any]] = None) -> Dict[int, Dict[str, Any]]:
     """Output: {playerDkId: record} for every player DK tags Q / D / OUT / IR (or any
     other non-empty status) on any of `slates`. Showdown feeds list each player
-    twice (CPT + FLEX); the dict dedupes them. Records accumulate slate labels."""
+    twice (CPT + FLEX); the dict dedupes them. Records accumulate slate labels.
+    `rosters` (optional dict, mutated) also collects EVERY skill player DK lists,
+    tagged or not -- the roster check and IR tracker read it."""
     players: Dict[int, Dict[str, Any]] = {}
     for slate in slates:
         dg = slate["draft_group_id"]
@@ -121,6 +149,8 @@ def collect_tagged_players(slates: List[Dict[str, Any]], errors: List[str]) -> D
         comps = [d.get("competition", {}).get("name") for d in draftables if d.get("competition")]
         label = _slate_label(slate, [c for c in comps if c])
         for d in draftables:
+            if rosters is not None:
+                _add_to_rosters(rosters, d, slate.get("game_type") == "Classic")
             status = d.get("status")
             if status in (None, "None", ""):
                 continue
@@ -150,13 +180,34 @@ def collect_tagged_players(slates: List[Dict[str, Any]], errors: List[str]) -> D
 
 
 def _needs_news(rec: Dict[str, Any]) -> bool:
-    """IR -> no fetch (always Out). OUT with no recent news -> no fetch either."""
-    if rec["dk_status"] == "IR":
-        return False
-    if rec["dk_status"] == "OUT" and rec.get("news_status") in (None, "None"):
+    """IR / OUT with no recent news -> no fetch. An IR player is Out whatever his
+    blurbs say; with recent news they are fetched only for the IR return watch."""
+    if rec["dk_status"] in ("IR", "OUT") and rec.get("news_status") in (None, "None"):
         return False
     ctx = rec["_fetch_ctx"]
     return all(v is not None for v in ctx)
+
+
+def load_ir_context(year: int = 2026):
+    """Output: ({(team, alias_key(name)): [(week, status, code)]}, {team: [game weeks]},
+    current week), all from nflverse weekly rosters + schedules.
+    Purpose: what the IR return watch needs beyond the news blurbs. Raises on a
+    network or schema failure; the caller carries on without the watch."""
+    import nfl_data_py as nfl
+    from src.data_pipeline.current_week_v_0_1_0 import get_current_week
+
+    rosters = nfl.import_weekly_rosters([year])
+    codes: Dict[Tuple[str, str], list] = {}
+    for r in rosters[["team", "player_name", "week", "status", "status_description_abbr"]].itertuples():
+        codes.setdefault((r.team, alias_key(str(r.player_name))), []).append(
+            (int(r.week), str(r.status), str(r.status_description_abbr)))
+    from src.data_pipeline.nflverse_schedule import import_schedules
+    sched = import_schedules([year])
+    team_weeks: Dict[str, list] = {}
+    for g in sched[sched["game_type"] == "REG"][["week", "home_team", "away_team"]].itertuples():
+        for team in (g.home_team, g.away_team):
+            team_weeks.setdefault(team, []).append(int(g.week))
+    return codes, team_weeks, int(get_current_week(year))
 
 
 def build_report(
@@ -188,7 +239,8 @@ def build_report(
     log(f"Scanning {len(slates)} slate(s)...")
     if progress:
         progress("slates", 0, len(slates))
-    players = collect_tagged_players(slates, errors)
+    rosters: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    players = collect_tagged_players(slates, errors, rosters)
     log(f"{len(players)} tagged players across those slates.")
     news_total = sum(1 for r in players.values() if _needs_news(r)) if fetch_news else 0
     if max_news_fetches is not None:
@@ -198,6 +250,12 @@ def build_report(
 
     session = requests.Session()   # default python-requests headers, same as dk_scraper's requests.get
     fetched = 0
+    ir_context = None
+    if any(r["dk_status"] == "IR" for r in players.values()):
+        try:
+            ir_context = load_ir_context()
+        except Exception as e:  # nflverse down: the report still ships, without the watch
+            errors.append(f"IR return watch unavailable: {type(e).__name__}: {e}")
     rows: List[Dict[str, Any]] = []
     for rec in sorted(players.values(), key=lambda r: (r["team"] or "", r["name"] or "")):
         blurbs: List[Dict[str, Any]] = []
@@ -217,7 +275,15 @@ def build_report(
         if news_error:
             result["low_confidence"] = True
             result["flags"].append("blurb fetch failed")
+        if rec["dk_status"] == "IR":
+            # The tag alone decides IR. A low-confidence flag would make the ledger
+            # sync skip the row, so IR never carries one (return news -> IR watch).
+            result["low_confidence"], result["flags"] = False, []
         row = {k: v for k, v in rec.items() if k != "_fetch_ctx"}
+        if rec["dk_status"] == "IR" and ir_context is not None:
+            codes, team_weeks, week = ir_context
+            row["ir_watch"] = build_watch(blurbs, codes.get((rec["team"], alias_key(rec["name"] or "")), []),
+                                          team_weeks.get(rec["team"], []), week)
         row.update({
             "designation": result["designation"],
             "label": result["label"],
@@ -244,6 +310,7 @@ def build_report(
         "counts": counts,
         "news_fetched": fetched,
         "players": rows,
+        "dk_rosters": {t: list(r.values()) for t, r in sorted(rosters.items()) if t},
         "errors": errors,
     }
 

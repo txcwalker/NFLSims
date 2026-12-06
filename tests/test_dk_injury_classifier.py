@@ -302,7 +302,8 @@ def test_collect_records_failed_slate(monkeypatch):
 def test_needs_news_rules():
     ctx = (1, 2, 512)
     assert rep._needs_news({"dk_status": "Q", "news_status": "None", "_fetch_ctx": ctx}) is True
-    assert rep._needs_news({"dk_status": "IR", "news_status": "Recent", "_fetch_ctx": ctx}) is False
+    assert rep._needs_news({"dk_status": "IR", "news_status": "Recent", "_fetch_ctx": ctx}) is True   # return watch
+    assert rep._needs_news({"dk_status": "IR", "news_status": "None", "_fetch_ctx": ctx}) is False
     assert rep._needs_news({"dk_status": "OUT", "news_status": "None", "_fetch_ctx": ctx}) is False
     assert rep._needs_news({"dk_status": "OUT", "news_status": "Recent", "_fetch_ctx": ctx}) is True
     assert rep._needs_news({"dk_status": "Q", "news_status": "Recent", "_fetch_ctx": (None, 2, 512)}) is False
@@ -337,10 +338,13 @@ def test_build_report_end_to_end_with_fakes(monkeypatch, tmp_path, robinson):
         return (robinson, None) if pid == 640926 else (None, "boom")
 
     monkeypatch.setattr(rep, "fetch_player_news", fake_fetch)
+    monkeypatch.setattr(rep, "load_ir_context", lambda: ({}, {"ATL": list(range(1, 19))}, 9))   # no network
     report = rep.build_report(pause_seconds=0, now=_utc(2026, 11, 5, 20), log=lambda *_: None)
     by_name = {r["name"]: r for r in report["players"]}
-    assert sorted(calls) == [12, 640926]                    # the IR player was NOT fetched
-    assert by_name["Injured Guy"]["designation"] == OUT
+    assert sorted(calls) == [11, 12, 640926]
+    assert by_name["Injured Guy"]["designation"] == OUT     # IR is Out whatever the fetch returns ...
+    assert by_name["Injured Guy"]["low_confidence"] is False   # ... and never skipped by the ledger sync
+    assert by_name["Injured Guy"]["ir_watch"]["state"] == "waiting"
     assert by_name["Brian Robinson Jr."]["designation"] == Q_IN
     assert by_name["Doubt Guy"]["low_confidence"] is True   # fetch failed
     assert any("boom" in e for e in report["errors"])

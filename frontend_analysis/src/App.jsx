@@ -7,6 +7,7 @@ import Season2026 from './pages/Season2026';
 import GameSummary from './pages/GameSummary';
 import HistoricalLab from './pages/HistoricalLab';
 import BotFeed from './pages/BotFeed';
+import ArticleFourthDownEvolution from './pages/ArticleFourthDownEvolution';
 import { SITE_NAME } from './siteConfig';
 import './App.css';
 
@@ -84,6 +85,8 @@ function App() {
         return <HistoricalLab />;
       case 'bot-feed':
         return <BotFeed />;
+      case 'article-4th-down-evolution':
+        return <ArticleFourthDownEvolution />;
       default:
         return <Home navigateTo={navigateTo} />;
     }

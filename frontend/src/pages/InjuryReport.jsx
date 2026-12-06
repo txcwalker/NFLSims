@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiService } from '../api';
+import RosterCheckPanel from '../components/RosterCheckPanel';
 
 /**
  * Injury Report -- every player DraftKings tags Q / D / OUT / IR, boiled down to
@@ -13,6 +14,10 @@ import { ApiService } from '../api';
  * Research aid only. The official team injury reports stay the source of truth
  * (teams are sometimes deliberately vague) -- every row carries its evidence so
  * a call can be checked in seconds. Rows flagged "check" are the ones to read.
+ *
+ * IR players are Out whatever their news says, so they sit behind their own two
+ * chips: "IR" (all of them) and "IR return watch" (could play soon). The return
+ * state comes from report rows' ir_watch (src/data_pipeline/ir_return_watch.py).
  *
  * Inputs (props): none.
  */
@@ -33,6 +38,22 @@ const CALLS = {
   IN:     { label: 'In',                           color: '#4ade80', rank: 4 },
 };
 const CALL_ORDER = ['OUT', 'Q_OUT', 'Q_IN', 'REVIEW', 'IN'];
+
+const WATCH_COLORS = { activated: '#4ade80', window: '#fbbf24', eligible: '#a5b4fc', waiting: '#94a3b8', season: '#f87171' };
+const isIR = (p) => p.dk_status === 'IR';
+/** Could return soon: activated, practising in an open window, or eligible with recent news. */
+const onWatch = (p) => isIR(p) && !!p.ir_watch
+  && (['activated', 'window'].includes(p.ir_watch.state) || (p.ir_watch.state === 'eligible' && !!p.ir_watch.headline));
+const fmtDay = (s) => (s ? new Date(`${s}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '');
+
+/** One line of IR timing: games missed, first eligible week, activation deadline. */
+function watchTiming(w) {
+  const parts = [];
+  if (w.window_deadline) parts.push(`activate by ${fmtDay(w.window_deadline)} or done for season`);
+  if (w.games_missed != null) parts.push(`${w.games_missed} game${w.games_missed === 1 ? '' : 's'} missed`);
+  if (w.state === 'waiting' && w.eligible_week) parts.push(`first eligible week ${w.eligible_week}`);
+  return parts.join(' · ');
+}
 
 /** DK's timestamps carry 7 fractional digits, which not every JS engine parses. */
 const parseTs = (s) => (s ? new Date(String(s).replace(/(\.\d{3})\d+/, '$1')) : null);
@@ -69,7 +90,6 @@ export default function InjuryReport() {
   const [slate, setSlate] = useState('all');
   const [game, setGame] = useState('all');
   const [callFilter, setCallFilter] = useState('all');
-  const [showIR, setShowIR] = useState(false);
   const [checkOnly, setCheckOnly] = useState(false);
   const [groupBy, setGroupBy] = useState('game');   // none | game | team
   const [sort, setSort] = useState({ key: 'call', dir: 1 });
@@ -126,13 +146,15 @@ export default function InjuryReport() {
     return [...m.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])) || a[0].localeCompare(b[0])).map(([g]) => g);
   }, [players]);
 
-  const irCount = players.filter((p) => p.dk_status === 'IR').length;
+  const irCount = players.filter(isIR).length;
+  const watchCount = players.filter(onWatch).length;
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     const rows = players.filter((p) => {
-      if (!showIR && p.dk_status === 'IR') return false;
-      if (callFilter !== 'all' && p.designation !== callFilter) return false;
+      if (callFilter === 'ir') { if (!isIR(p)) return false; }
+      else if (callFilter === 'irwatch') { if (!onWatch(p)) return false; }
+      else if (isIR(p) || (callFilter !== 'all' && p.designation !== callFilter)) return false;
       if (slate !== 'all' && !(p.slates || []).includes(slate)) return false;
       if (game !== 'all' && p.game !== game) return false;
       if (checkOnly && !(p.low_confidence || p.designation === 'REVIEW')) return false;
@@ -140,7 +162,8 @@ export default function InjuryReport() {
       return true;
     });
     const keyFns = {
-      call: (p) => CALLS[p.designation]?.rank ?? 9,
+      // IR rows are all "Out", so within them the call sort is by how close they are to returning
+      call: (p) => (CALLS[p.designation]?.rank ?? 9) * 10 + (p.ir_watch?.rank ?? 9),
       team: (p) => p.team || '',
       game: (p) => p.game_start || '',
       pos: (p) => p.pos || '',
@@ -158,7 +181,7 @@ export default function InjuryReport() {
         || (a.name || '').localeCompare(b.name || '');
     };
     return rows.sort(cmp);
-  }, [players, showIR, callFilter, slate, game, checkOnly, search, sort]);
+  }, [players, callFilter, slate, game, checkOnly, search, sort]);
 
   const groups = useMemo(() => {
     if (groupBy === 'none') return [{ key: 'all', title: null, rows: visible }];
@@ -176,9 +199,9 @@ export default function InjuryReport() {
 
   const counts = useMemo(() => {
     const c = {};
-    players.filter((p) => showIR || p.dk_status !== 'IR').forEach((p) => { c[p.designation] = (c[p.designation] || 0) + 1; });
+    players.filter((p) => !isIR(p)).forEach((p) => { c[p.designation] = (c[p.designation] || 0) + 1; });
     return c;
-  }, [players, showIR]);
+  }, [players]);
 
   const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }));
   const arrow = (key) => (sort.key === key ? (sort.dir === 1 ? ' ▲' : ' ▼') : '');
@@ -215,13 +238,55 @@ export default function InjuryReport() {
       {running && (
         <div style={cardStyle} role="status" aria-live="polite">
           <div style={{ fontSize: '0.85rem', marginBottom: '8px' }}>
-            {run.phase === 'news' ? `Reading blurbs: ${run.done} of ${run.total} players` : 'Finding tagged players on every live slate...'}
+            {run.phase === 'news' ? `Reading blurbs: ${run.done} of ${run.total} players`
+              : run.phase === 'applying' ? 'Updating rosters from the report and resimming games whose lineups changed...'
+              : 'Finding tagged players on every live slate...'}
           </div>
           <div style={{ height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '4px', overflow: 'hidden' }}>
-            <div style={{ width: `${run.phase === 'news' ? progressPct : 5}%`, height: '100%', background: '#0fa3b1', transition: 'width 0.4s' }} />
+            <div style={{ width: `${run.phase === 'news' ? progressPct : run.phase === 'applying' ? 100 : 5}%`, height: '100%', background: '#0fa3b1', transition: 'width 0.4s' }} />
           </div>
         </div>
       )}
+      {data?.apply && !running && (
+        <div style={{ ...cardStyle, fontSize: '0.85rem', lineHeight: 1.6 }} data-testid="apply-panel">
+          <b>Applied to the sims</b>
+          <span style={{ color: 'var(--text-muted)' }}> · week {data.apply.week ?? '?'} · {ago(new Date(data.apply.at * 1000).toISOString())}</span>
+          {data.apply.error && <div style={{ color: '#fca5a5' }}>Failed: {data.apply.error}</div>}
+          {!data.apply.error && (data.apply.games || []).length === 0 && (
+            <div style={{ color: 'var(--text-muted)' }}>No game's lineup changed, so nothing was resimmed.</div>
+          )}
+          {(data.apply.games || []).map((g) => (
+            <div key={g.game}>
+              <b>{g.game.replace('@', ' @ ')}</b>
+              {g.added.length > 0 && <> -- now out: {g.added.join(', ')}</>}
+              {g.removed.length > 0 && <> -- back in: {g.removed.join(', ')}</>}
+              {' '}
+              <span style={{ color: g.error ? '#fca5a5' : g.resimmed ? '#4ade80' : 'var(--text-muted)' }}>
+                {g.error ? `resim failed (${g.error})` : g.resimmed ? '→ resimmed' : g.material ? '→ not resimmed' : '→ minor change, not resimmed'}
+              </span>
+            </div>
+          ))}
+          {(data.apply.conflicts || []).map((c, i) => (
+            <div key={`c${i}`} style={{ color: '#fbbf24' }}>Conflict: {c[0]} {c[1]} -- {c[2]}</div>
+          ))}
+          {(data.apply.unmatched || []).length > 0 && (
+            <div style={{ color: '#fbbf24' }}>Not in the roster sheets (handle by hand): {data.apply.unmatched.map((u) => `${u[1]} (${u[0]})`).join(', ')}</div>
+          )}
+        </div>
+      )}
+      {data?.apply?.ir && !running && (data.apply.ir.newly_held.length > 0 || data.apply.ir.possible_returns.length > 0) && (
+        <div style={{ ...cardStyle, fontSize: '0.84rem', lineHeight: 1.6 }}>
+          <b>IR tracker</b>
+          {data.apply.ir.newly_held.length > 0 && <div>Newly held out (DK IR): {data.apply.ir.newly_held.join(', ')}</div>}
+          {data.apply.ir.possible_returns.length > 0 && (
+            <div style={{ color: '#fbbf24' }}>
+              DK no longer tags these IR. Still held until you release them (scripts/roster_management/ir_tracker.py release):{' '}
+              {data.apply.ir.possible_returns.map((p) => `${p.name} (${p.team})`).join(', ')}
+            </div>
+          )}
+        </div>
+      )}
+      {report && !running && <RosterCheckPanel refreshKey={`${report.generated_at}|${data?.apply?.at}`} />}
       {(startError || loadError) && (
         <div style={{ ...cardStyle, borderColor: '#f87171', color: '#fca5a5', fontSize: '0.85rem' }}>
           {startError || `Could not load the report: ${loadError}`}
@@ -259,6 +324,14 @@ export default function InjuryReport() {
                 {CALLS[k].label} ({counts[k] || 0})
               </button>
             ))}
+            {[['ir', 'IR', irCount, '#f87171', 'Every player DraftKings lists on IR'],
+              ['irwatch', 'IR return watch', watchCount, '#fbbf24', 'IR players who are activated, practising, or eligible with recent news']]
+              .map(([key, label, n, color, title]) => (
+                <button key={key} onClick={() => setCallFilter(callFilter === key ? 'all' : key)} aria-pressed={callFilter === key} title={title}
+                  style={{ ...selStyle, cursor: 'pointer', color, borderColor: callFilter === key ? color : 'rgba(255,255,255,0.14)' }}>
+                  {label} ({n})
+                </button>
+              ))}
           </div>
 
           <div style={{ ...cardStyle, display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', padding: '10px 14px' }}>
@@ -287,10 +360,6 @@ export default function InjuryReport() {
               <input type="checkbox" checked={checkOnly} onChange={(e) => setCheckOnly(e.target.checked)} />
               Only rows to check
             </label>
-            <label style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer' }}>
-              <input type="checkbox" checked={showIR} onChange={(e) => setShowIR(e.target.checked)} />
-              Show IR ({irCount})
-            </label>
             <span style={{ marginLeft: 'auto', fontSize: '0.78rem', color: 'var(--text-muted)' }}>{visible.length} shown</span>
           </div>
 
@@ -311,7 +380,7 @@ export default function InjuryReport() {
               <tbody>
                 {visible.length === 0 && (
                   <tr><td colSpan={8} style={{ ...td, textAlign: 'center', color: 'var(--text-muted)', padding: '28px' }}>
-                    No players match these filters.{!showIR && irCount > 0 ? ` (${irCount} IR players are hidden -- tick Show IR.)` : ''}
+                    No players match these filters.{!callFilter.startsWith('ir') && irCount > 0 ? ` (IR players are under the IR chip.)` : ''}
                   </td></tr>
                 )}
                 {groups.map((g) => (
@@ -363,8 +432,18 @@ function PlayerRow({ p, call, isOpen, nFlags, onToggle }) {
           {p.name}
         </td>
         <td style={td}><Badge color={p.dk_status === 'IR' || p.dk_status === 'OUT' ? '#f87171' : '#fbbf24'}>{p.dk_status}</Badge></td>
-        <td style={td}><Badge color={call.color}>{call.label}</Badge></td>
-        <td style={{ ...td, color: 'var(--text-muted)', minWidth: '260px' }}>{p.summary || '—'}</td>
+        <td style={td}>
+          <Badge color={call.color}>{call.label}</Badge>
+          {p.ir_watch && <div style={{ marginTop: 4 }}><Badge color={WATCH_COLORS[p.ir_watch.state]}>{p.ir_watch.label}</Badge></div>}
+        </td>
+        <td style={{ ...td, color: 'var(--text-muted)', minWidth: '260px' }}>
+          {p.ir_watch ? (
+            <>
+              <div style={{ color: 'var(--text-white)' }}>{watchTiming(p.ir_watch) || p.summary}</div>
+              {p.ir_watch.headline && <div style={{ fontSize: '0.78rem' }}>{fmtDay(p.ir_watch.headline_date)}: {p.ir_watch.headline}</div>}
+            </>
+          ) : (p.summary || '—')}
+        </td>
         <td style={{ ...td, whiteSpace: 'nowrap' }}>{p.game || '—'}<div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{fmtKick(p.game_start)}</div></td>
         <td style={td}>
           {nFlags > 0
@@ -385,7 +464,7 @@ function PlayerRow({ p, call, isOpen, nFlags, onToggle }) {
             </div>
             {(p.blurbs || []).length === 0 && (
               <div style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                {p.dk_status === 'IR' ? 'On IR per DraftKings -- blurbs are not fetched for IR players.' : 'No blurbs were fetched for this player.'}
+                {p.dk_status === 'IR' ? 'On IR per DraftKings with no recent news, so no blurbs were fetched.' : 'No blurbs were fetched for this player.'}
               </div>
             )}
             {(p.blurbs || []).map((b, i) => (

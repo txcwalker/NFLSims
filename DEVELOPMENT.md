@@ -154,6 +154,17 @@ flowchart LR
 
 Full phase-by-phase build history: [WORKLOG.md](WORKLOG.md)'s 2026-07-22 entry (Phases 0-7) and 2026-08-05 entry (preseason overrides complete for all 32 teams; `coach_dna.json`'s 2026-HC gap closed).
 
+### 5a. Two sim pipelines, one set of numbers (2026-11-06)
+
+| Pipeline | Rosters | Iterations | Output | Feeds |
+|---|---|---|---|---|
+| DFS week sim (`run_week_sim_2026.py`, `resim_games_2026.py`) | `data/current_rosters/dfs/` (week sheets: injuries, hand edits, QB overrides) | 10,000 | `data/interim/dfs_week_N_{games,players}.parquet` | DFS site, Current Season Matchups |
+| Season sim (`run_full_season_sim_2026.py`) | `data/current_rosters/` season-long tree (no injuries) | 1,000 | `data/interim/sim_results_2026_{games,players}.parquet` | Rest of Season (standings, odds, leaders, matchups) |
+
+Rule: the two must agree. [scripts/simulation_runners/dfs_week_overlay.py](scripts/simulation_runners/dfs_week_overlay.py) copies the CURRENT week's DFS rows into the season parquets (first 1,000 iterations) and is called by the season sim and the matchup generator; past weeks' Matchups read `data/frozen/2026/week_NN/sim_results.json`. Weeks after the current one still use the season-long tree. After a DFS resim: `python scripts/simulation_runners/dfs_week_overlay.py` then `python scripts/simulation_runners/generate_matchup_win_probabilities_2026.py` (seconds); standings/odds need `scripts/simulation_runners/refresh_rest_of_season_2026.py` (~57 min). Offseason design for future weeks (rolling QB switches, all-or-nothing injuries): [docs/implementation_plans/season_rolling_availability_plan.md](docs/implementation_plans/season_rolling_availability_plan.md). Tests: `tests/test_dfs_week_overlay.py`.
+
+Roster stores feeding these (all must be at `max_week` >= week-1 before a week is built): `data/current_rosters/` (season-long), `data/current_rosters/dfs_base/` (DFS blend; written only by `refresh_weekly_dna ... --blend-mode two-store`) and `data/current_rosters/dfs/` (compiled week, `max_week` = the week prepared). `setup_week_v_0_1_0.py <week>` runs the two-store refresh and `check_store_freshness()` for you; a stale `dfs_base` (the 2026-11-03 failure) aborts it. Order after a refresh: `build_week_overrides` -> `apply_team_week_overrides` -> `run_week_sim_2026.py` -> `refresh_rest_of_season_2026.py` (the season store changed, so unplayed games re-simulate).
+
 ## 5b. "What the Sims Think" pipeline (built 2026-10-28)
 
 ```mermaid

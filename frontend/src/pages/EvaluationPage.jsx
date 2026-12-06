@@ -2,6 +2,8 @@ import GameLinesEval from '../components/GameLinesEval';
 import PlayerProjectionsEval from '../components/PlayerProjectionsEval';
 import RankingsEval from '../components/RankingsEval';
 import TournamentPoolEval from '../components/TournamentPoolEval';
+import ContestStructuresEval from '../components/ContestStructuresEval';
+import SimThinking from '../components/SimThinking';
 
 const inputStyle = { background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '6px', color: 'var(--text-white)', padding: '5px 8px', fontSize: '0.82rem' };
 
@@ -9,9 +11,11 @@ const inputStyle = { background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255
 // entry in the navbar's Evaluation dropdown (pagesConfig.js, category 'eval').
 const VIEWS = {
   games: { title: '🎲 Game Lines', Component: GameLinesEval },
+  thinking: { title: '🧠 What the Sims Think', Component: SimThinking },
   players: { title: '🏃 Player Projections', Component: PlayerProjectionsEval },
   rankings: { title: '🏆 Rankings', Component: RankingsEval },
   pool: { title: '🎰 Lineup Pool', Component: TournamentPoolEval },
+  structures: { title: '💰 Contest Structures', Component: ContestStructuresEval },
 };
 
 /**

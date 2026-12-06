@@ -163,7 +163,7 @@ def _dispersion_and_rank(players: list) -> tuple[dict, dict]:
 
 def predict_classic_ownership(players: list, week: Optional[int] = None,
                                cash_consensus: Optional[dict] = None, seed: Optional[int] = None,
-                               contest: Optional[dict] = None) -> list:
+                               contest: Optional[dict] = None, n_games: Optional[int] = None) -> list:
     """Drop-in for _compute_ownership(players, seed=...): mutates each
     priced player, adding ownership_pct + ownership_source ("model" or
     "heuristic"). `cash_consensus` is an optional {(name, team): frac}
@@ -180,6 +180,10 @@ def predict_classic_ownership(players: list, week: Optional[int] = None,
     single "one set of numbers per week" call every existing caller makes,
     unchanged -- see _contest_fields().
 
+    `n_games` is the number of games on the slate being predicted. Omit it for
+    the default (every game in the week); a smaller Classic slate passes its
+    own count. The model was trained on large main slates only.
+
     Falls back to the heuristic for the WHOLE pool if no classic model is on
     disk yet; a player missing dk_pcts_all (so no real median/ceiling) still
     gets a model prediction, just with projection standing in for both.
@@ -193,7 +197,7 @@ def predict_classic_ownership(players: list, week: Optional[int] = None,
 
     model, meta = loaded
     implied_by_team, spread_by_team, total_by_team = _vegas_lookup(week)
-    n_games = _n_games_on_slate(week)
+    n_games = n_games or _n_games_on_slate(week)
     cash_consensus = cash_consensus or {}
     contest_fields = _contest_fields(contest)
     disp, rank = _dispersion_and_rank(players)

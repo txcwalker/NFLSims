@@ -24,7 +24,8 @@ ROSTERS_DIR = "data/current_rosters"
 # default career-total_attempts heuristic picks the wrong player.
 STARTER_OVERRIDES = {
     # 2026-10-03, Cam: Dart out for the year; Jameis Winston is the starter.
-    "NYG": "Jameis Winston",
+    # 2026-11-08, Cam: JJ McCarthy over Winston, starter until further notice.
+    "NYG": "JJ McCarthy",
     "NO": "Tyler Shough",
     "TEN": "Cam Ward",
     "SF": "Brock Purdy",
@@ -42,6 +43,13 @@ STARTER_OVERRIDES = {
     # Lock since 2026-09-16). Darnold also wins the default heuristic, but
     # the entry must stay to replace Lock's flag on the season-long file.
     "SEA": "Sam Darnold",
+    # 2026-11-14, Cam: Cousins (from LV) starts for MIN the rest of the season;
+    # Mendoza takes over LV; Beck is ARI's starter over Minshew; Brissett
+    # (traded ARI -> BAL) starts for BAL until Lamar returns.
+    "MIN": "Kirk Cousins",
+    "LV": "Fernando Mendoza",
+    "ARI": "Carson Beck",
+    "BAL": "Jacoby Brissett",
 }
 
 

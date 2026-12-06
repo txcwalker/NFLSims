@@ -10,6 +10,11 @@ Purpose: one command for the Tuesday "put week W on the site" chain, so the Ops 
          /api/weeks derives its list from data/interim/dfs_week_N_*.parquet, so a finished
          sim IS what publishes the week -- there is no code edit or restart step.
 Usage  : venv\\Scripts\\python.exe scripts/roster_management/setup_week_v_0_1_0.py 6
+Guard  : before building sheets it checks every team's max_week in data/current_rosters/ (season-long)
+         and data/current_rosters/dfs_base/ (DFS blend) is >= W-1 and aborts otherwise. On 2026-11-03
+         the refresh ran in the default `legacy` mode, which never writes dfs_base, so Week 9 sheets
+         were built from a Week 7 blend while the season store was at 8 (see WORKLOG 2026-11-06).
+         The A1 step now runs `--blend-mode two-store`, the only mode that writes both stores.
 Not covered (slow / judgment calls, see RUNBOOK): A2/A3 season reports, ownership retrain
 (B), injury toggles (D1).
 """
@@ -52,6 +57,34 @@ def verify(week: int, api: str) -> bool:
         return files_ok
 
 
+def check_store_freshness(week: int) -> bool:
+    """Inputs: week (int), the week being PREPARED; stores need max_week >= week-1.
+    Outputs: bool, True when every team file in the season-long store and in dfs_base is current.
+    Purpose: stop a week being built from a stale DFS blend (the 2026-11-03 failure). dfs_base is
+             only checked when the directory exists, matching build_week_overrides' live_base_dir()."""
+    need = week - 1
+    stores = [("season-long", ROOT / "data" / "current_rosters"),
+              ("dfs_base", ROOT / "data" / "current_rosters" / "dfs_base")]
+    ok = True
+    for name, d in stores:
+        if not d.is_dir():
+            continue
+        stale = {}
+        for f in sorted(d.glob("*_traits_2026.json")):
+            try:
+                mw = json.loads(f.read_text(encoding="utf-8")).get("max_week")
+            except Exception:
+                mw = None
+            if mw is None or mw < need:
+                stale[f.name.split("_")[0]] = mw
+        if stale:
+            ok = False
+            print(f"STALE {name} store: max_week < {need} for {stale}")
+        else:
+            print(f"{name} store OK (every team max_week >= {need}).")
+    return ok
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("week", type=int, help="week being prepared")
@@ -62,7 +95,11 @@ def main() -> None:
     w, w1 = a.week, a.week - 1
     rm = "scripts/roster_management"
     if not a.skip_refresh:
-        run_step(f"A1 refresh DNA through week {w1}", [f"{rm}/refresh_weekly_dna_v_0_1_0.py", "2026", str(w1)])
+        run_step(f"A1 refresh DNA through week {w1}", [f"{rm}/refresh_weekly_dna_v_0_1_0.py", "2026", str(w1),
+                                                         "--blend-mode", "two-store"])
+    if not check_store_freshness(w):
+        print(f"FAIL: roster stores are behind week {w1}; rerun without --skip-refresh. Stopping.")
+        sys.exit(2)
     run_step(f"C1 build week {w} override sheets", [f"{rm}/build_week_overrides_v_0_1_0.py", str(w)])
     run_step(f"C2 compile week {w} DFS rosters", [f"{rm}/apply_team_week_overrides_v_0_1_0.py", str(w)])
     if not a.skip_sim:

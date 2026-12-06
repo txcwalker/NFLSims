@@ -1,0 +1,32 @@
+matched 4th-down snaps: 342 from 36 games
+score differential exact: 1.0
+pos timeouts exact: 0.9795 | mean abs err 0.020
+def timeouts exact: 0.9678 | mean abs err 0.032
+
+by quarter, timeouts exact (pos):
+        n  pos_exact  def_exact
+qtr                            
+1    77.0      0.961      0.948
+2    94.0      0.989      0.989
+3    78.0      1.000      1.000
+4    93.0      0.968      0.935
+
+mismatch sample:
+          game  qtr      action  sd_parsed  sd_true  to_pos_parsed  to_pos_true  to_def_parsed  to_def_true
+141  DET @ WSH    4        pass        -25    -25.0              2          2.0              3          2.0
+142  DET @ WSH    4        punt        -22    -22.0              2          2.0              3          2.0
+156  CLE @ CHI    1        punt          0      0.0              3          3.0              3          2.0
+199  WSH @ NYG    1  field_goal         -3     -3.0              3          2.0              3          3.0
+200  WSH @ NYG    1        punt          3      3.0              3          3.0              3          2.0
+201  WSH @ NYG    1        punt         -3     -3.0              3          2.0              3          3.0
+202  WSH @ NYG    2        punt        -10    -10.0              3          2.0              3          3.0
+203  WSH @ NYG    2        punt          6      6.0              2          2.0              2          1.0
+221  NYJ @ JAX    4        punt        -28    -28.0              3          3.0              3          2.0
+222  NYJ @ JAX    4        punt         28     28.0              3          2.0              3          3.0
+223  NYJ @ JAX    4        pass        -28    -28.0              3          3.0              3          2.0
+234   GB @ DEN    4        pass          1      1.0              2          2.0              2          1.0
+235   GB @ DEN    4        pass          8      8.0              0          0.0              2          1.0
+236   GB @ DEN    4        pass         -8     -8.0              2          1.0              0          0.0
+237   GB @ DEN    4        pass         -8     -8.0              1          0.0              0          0.0
+
+FG snaps score differential exact (this is where the old code counted the kick's own +3): 1.0 n = 16

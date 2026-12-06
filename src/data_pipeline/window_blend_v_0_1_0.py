@@ -42,7 +42,16 @@ SCHEMES = {
     "flat": {"season": 0.20, "games": [0.20, 0.20, 0.20, 0.20]},
     "ramp_a": {"season": 0.20, "games": [0.16, 0.18, 0.22, 0.24]},
     "ramp_b": {"season": 0.20, "games": [0.14, 0.17, 0.23, 0.26]},
+    # Season-long store from Week 6 on (Cam, 2026-10-28): plain season-to-date, no last-4 slots.
+    "season_only": {"season": 1.0, "games": [0.0, 0.0, 0.0, 0.0]},
 }
+
+# Volume weighting of the four game slots (Cam, 2026-10-28): a ratio game counts in full once it
+# has FULL_VOLUME_MULT x the stat's MIN_VOLUME plays behind it, and proportionally less below that;
+# the weight a thin game does not earn goes to the fallback (the player's own pooled 2026 value
+# once he has 4 games, else preseason) instead of letting 11 attempts move a QB like 30 do.
+# Share stats are unaffected (an active game is a full game).
+FULL_VOLUME_MULT = 2.0
 
 # Share stats qualify on being active (a 0-target game is a true 0).
 SHARE_FIELDS = {"target_share", "carry_share"}
@@ -55,6 +64,8 @@ MIN_VOLUME = {
     "ypc": 3,
     "cpoe": 10, "avg_air_yards_per_att": 10, "sack_rate": 10, "scramble_rate": 10,
     "def_pressure_rate": 15, "def_sack_rate": 15, "sack_rate_allowed": 15,
+    # NGS-sourced weekly averages (volume = attempts / targets that week)
+    "avg_time_to_throw_sec": 10, "avg_separation_yds": 3,
 }
 
 
@@ -74,13 +85,11 @@ def _qualifying_value(week, game_values, volume, active_weeks, is_share, min_vol
     return v
 
 
-def select_window(game_values, volume, team_weeks, active_weeks, through_week,
-                  is_share=False, min_volume=0, fill="mean"):
-    """Inputs: per-week values/volume for one field; team_weeks = weeks the
-    player's team played (any order); active_weeks; through_week; fill 'mean'|'median'.
-    Output: list of exactly WINDOW values, oldest -> newest, None where nothing
-    qualifies (caller substitutes preseason).
-    Purpose: applies the missed-game rules in the module docstring."""
+def select_window_weeks(game_values, volume, team_weeks, active_weeks, through_week,
+                        is_share=False, min_volume=0, fill="mean"):
+    """Same rules as select_window, but returns WINDOW (week, value) pairs, oldest ->
+    newest. week is None for a mean/median-filled slot and for an empty slot (value
+    None). Purpose: lets window_blend look up the volume behind each slot."""
     weeks = sorted(w for w in set(team_weeks) if w <= through_week)
     window = weeks[-WINDOW:]
     vals = {w: _qualifying_value(w, game_values, volume, active_weeks, is_share, min_volume)
@@ -89,18 +98,29 @@ def select_window(game_values, volume, team_weeks, active_weeks, through_week,
     good = [w for w in window if vals[w] is not None]
 
     if len(bad) == 0:
-        slots = [vals[w] for w in window]
+        slots = [(w, vals[w]) for w in window]
     elif len(bad) == 1 and len(good) >= 1:
         agg = (median if fill == "median" else mean)([vals[w] for w in good])
-        slots = [agg if w == bad[0] else vals[w] for w in window]
+        slots = [(None, agg) if w == bad[0] else (w, vals[w]) for w in window]
     else:
         # 2+ missed (or the single miss has nothing to average): use the most
         # recent games he actually qualified in, reaching back past the window.
         picked = [w for w in reversed(weeks) if vals[w] is not None][:WINDOW]
-        slots = [vals[w] for w in sorted(picked)]
+        slots = [(w, vals[w]) for w in sorted(picked)]
 
     slots = slots[-WINDOW:]
-    return [None] * (WINDOW - len(slots)) + slots
+    return [(None, None)] * (WINDOW - len(slots)) + slots
+
+
+def select_window(game_values, volume, team_weeks, active_weeks, through_week,
+                  is_share=False, min_volume=0, fill="mean"):
+    """Inputs: per-week values/volume for one field; team_weeks = weeks the
+    player's team played (any order); active_weeks; through_week; fill 'mean'|'median'.
+    Output: list of exactly WINDOW values, oldest -> newest, None where nothing
+    qualifies (caller substitutes preseason).
+    Purpose: applies the missed-game rules in the module docstring."""
+    return [v for _, v in select_window_weeks(game_values, volume, team_weeks, active_weeks,
+                                              through_week, is_share, min_volume, fill)]
 
 
 def season_value(game_values, volume, team_weeks, active_weeks, through_week,
@@ -123,22 +143,34 @@ def season_value(game_values, volume, team_weeks, active_weeks, through_week,
 
 
 def window_blend(game_values, volume, team_weeks, active_weeks, through_week, preseason,
-                 scheme="flat", is_share=False, min_volume=0, fill="mean", fill_value=None):
+                 scheme="flat", is_share=False, min_volume=0, fill="mean", fill_value=None,
+                 volume_weighted=True):
     """Inputs: one field's per-week log (+volume), team/active weeks, the
     preseason value (may be None), scheme name or dict, fill rule.
     Output: blended float, or None if there is nothing at all to blend.
     fill_value (optional): what an EMPTY slot / empty season uses instead of `preseason`
     -- window_blend_apply passes the player's own pooled 2026 value here once he has
     played 4 games, so preseason only fills for players who have not (Cam 2026-10-07).
+    volume_weighted (default on, Cam 2026-10-28): a ratio game slot with fewer than
+    FULL_VOLUME_MULT x min_volume plays counts proportionally less; the weight it does not
+    earn goes to the fallback value (see FULL_VOLUME_MULT).
     Purpose: the 5-input weighted sum from the module docstring."""
     sch = SCHEMES[scheme] if isinstance(scheme, str) else scheme
-    slots = select_window(game_values, volume, team_weeks, active_weeks, through_week,
-                          is_share, min_volume, fill)
+    pairs = select_window_weeks(game_values, volume, team_weeks, active_weeks, through_week,
+                                is_share, min_volume, fill)
     season = season_value(game_values, volume, team_weeks, active_weeks, through_week,
                           is_share, min_volume)
-    inputs = [(sch["season"], season)] + list(zip(sch["games"], slots))
-    num = den = 0.0
     fallback = fill_value if fill_value is not None else preseason
+    inputs = [(sch["season"], season)]
+    full = FULL_VOLUME_MULT * min_volume
+    for w, (wk, v) in zip(sch["games"], pairs):
+        scale = 1.0
+        if volume_weighted and not is_share and v is not None and wk is not None and full > 0:
+            scale = min(1.0, (volume.get(wk) or 0) / full)
+        inputs.append((w * scale, v))
+        if scale < 1.0:
+            inputs.append((w * (1.0 - scale), None))   # unearned weight -> fallback
+    num = den = 0.0
     for w, v in inputs:
         if v is None:
             v = fallback

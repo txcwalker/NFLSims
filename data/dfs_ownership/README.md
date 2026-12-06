@@ -43,9 +43,15 @@ reload the page.
 venv\Scripts\python.exe scripts/dfs_ownership/snapshot_slate_salaries.py --week 1
 ```
 
-Writes `salaries_prelock.csv` + `manifest.json` for every week-1 game that has a live
-DK "Showdown Captain Mode" slate. `--game SF_LA` limits to one; `--main` also grabs the
-classic Main Slate.
+One run writes `salaries_prelock.csv` + `manifest.json` for every week-1 game that has a live
+DK "Showdown Captain Mode" slate (`showdown_<away>_<home>/`), the classic Main Slate
+(`main_slate/`) and every smaller Classic slate of the week, such as Thanksgiving, Early Only
+or Primetime (`classic_<name>/`), found automatically. `--main` is no longer needed.
+`--game SF_LA` limits the run to that showdown; `--no-classic` / `--no-showdown` skip a side.
+
+A Classic slate that has locked keeps its saved snapshot. The optimizer uses a slate's saved
+snapshot instead of DK's live feed, so rerun before each lock to pick up late additions.
+Smaller-slate contest results are left out of main-slate ownership training.
 
 Missed a game? DK's *draftables* endpoint keeps serving a locked slate's pool for a
 while after the *lobby* listing is gone:
@@ -56,6 +62,10 @@ venv\Scripts\python.exe scripts/dfs_ownership/snapshot_slate_salaries.py --week 
 
 `--backfill` refetches by the `dk_draft_group_id` already in each `manifest.json`, and
 flags the result `late_snapshot: true` (DK freezes salaries at final ≈ their lock value).
+
+Careful: for showdown slates, plain `--backfill` also **overwrites** pre-lock files you
+already saved with this late fetch. For a missed Classic slate add `--no-showdown`; for a
+missed showdown game add `--game <AWAY>_<HOME>`.
 
 **2 — after each contest settles, drop its standings CSV in the slate folder.**
 On draftkings.com open the contest → **Export** → **Full Standings** (not top-N). Save it
@@ -153,6 +163,10 @@ data/dfs_ownership/
         minimax_.5_150max.csv
         bubble_screen_15_1max.csv
       showdown_SF_LA/
+      main_slate/                     <- classic Main Slate
+      classic_thursday/               <- a smaller Classic slate, named from DK's slate name; the
+      classic_early_only/                start day is added when the name has none and it isn't Sunday
+                                         (classic_thursday_afternoon). The DK id is in manifest.json.
   _processed/
     salary_history.parquet            <- every snapshot ever taken, 1 row / player / run  (auto)
     ownership_actuals.parquet         <- the target (y), rebuilt from all slate folders   (auto)

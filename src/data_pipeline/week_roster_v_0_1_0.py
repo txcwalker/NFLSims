@@ -38,6 +38,10 @@ SHARE_FIELDS = ("target_share", "carry_share",
                 "rz_target_share", "rz_carry_share",
                 "gl_target_share", "gl_carry_share")
 PLAYER_POSITIONS = {"QB", "RB", "WR", "TE"}
+# normalize_team_shares: the most the unlocked rows may be scaled UP to fill the gap left by
+# hand-edited rows before everyone is scaled together instead. (Scaling DOWN is unchanged: a
+# LOCK is Cam's number, so the blended rows shrink to make room for it.)
+MAX_FREE_SCALE = 2.0
 ACTIVE_SLOTS = {"active"}
 RESERVE_SLOTS = {"ir", "pup", "nfi", "suspended", "exempt"}
 GONE_SLOTS = {"cut", "left_team", "retired"}     # off the roster, never coming back
@@ -182,6 +186,12 @@ def resolve_week_rows(rows, week):
                 pool.setdefault(o["pos"], 0.0)
                 pool[o["pos"]] += o[field]
         for pos, pool_total in pool.items():
+            # 2026-11-14 (Cam): a QB's rushing share is HIS (designed runs / sneaks), not a position
+            # pool. Handing an out QB's carry share to the next QB turned Brady Cook into Malik Willis
+            # (MIA wk10) and Brissett into Lamar Jackson (BAL wk10: gl carry 0.34). Drop it instead;
+            # normalize_team_shares then spreads the column over the players who do share it.
+            if pos == "QB":
+                continue
             recips = recipients_by_pos.get(pos, [])
             if not recips:
                 report.append({"field": field, "pos": pos, "pool": round(pool_total, 4),
@@ -223,6 +233,10 @@ def normalize_team_shares(rows, target=1.0):
     active players sum to `target`. hand_edit=TRUE rows are held fixed and only
     the blended rows scale to fill the remainder; if the hand edits alone reach
     or exceed `target` (or nothing else holds share), everyone scales together.
+    2026-11-15: so does a column where the blended rows would need to be inflated by
+    more than MAX_FREE_SCALE (x2) to fill the gap -- everyone then scales by one
+    common factor so a small live sample is never inflated to plug a hole. (Deflating
+    the blended rows to make room for hand edits is unchanged.)
     Zero-share players stay 0. Totals rows are recomputed."""
     out_rows = [dict(r) for r in rows]
     players = [r for r in out_rows if is_player_row(r)]
@@ -235,8 +249,19 @@ def normalize_team_shares(rows, target=1.0):
             continue
         fixed_sum = sum(_num(r.get(f)) for r in fixed)
         free_sum = sum(_num(r.get(f)) for r in free)
-        if 0 < fixed_sum < target and free_sum > 0:
-            scale_free, scale_fixed, method = (target - fixed_sum) / free_sum, 1.0, "blended rows only"
+        want_free = (target - fixed_sum) / free_sum if free_sum > 0 else None
+        if (0 < fixed_sum < target and free_sum > 0
+                and want_free <= MAX_FREE_SCALE):
+            scale_free, scale_fixed, method = want_free, 1.0, "blended rows only"
+        elif 0 < fixed_sum < target and free_sum > 0 and want_free > MAX_FREE_SCALE:
+            # 2026-11-15 (Cam): the free rows would have to be inflated by more than
+            # MAX_FREE_SCALE to fill the gap -- SF wk10: Luke Farrell's real 0.03 target share
+            # became 0.31 (above Kittle) because he was the ONLY unlocked player, and KC's QBs
+            # absorbed ~75% of the carries when the locked RBs left a hole. A tiny live sample
+            # must not be blown up to plug a hole. Every row (hand edits included) scales by the
+            # same factor, so everyone keeps the ratio the earlier data/hand edits gave them.
+            scale_free = scale_fixed = target / total
+            method = f"all rows proportional (free rows would need x{want_free:.2f})"
         else:
             scale_free = scale_fixed = target / total
             method = "all rows (hand edits >= target or no blended share)"

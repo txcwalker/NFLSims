@@ -111,6 +111,24 @@ class TestResolveMidSeason(unittest.TestCase):
         self.assertGreater(by["Backup RB"]["carry_share"], 0.7)
 
 
+class TestQbShareNotInherited(unittest.TestCase):
+    """2026-11-14: an out QB's rushing share is NOT handed to the next QB (it made Cook = Willis, Brissett = Lamar)."""
+    def test_backup_qb_keeps_own_carry_share(self):
+        rows = [
+            {"player_name": "Runner QB", "pos": "QB", "roster_slot": "ir", "return_week": "99",
+             "target_share": "0", "carry_share": "0.17", "rz_carry_share": "0.20", "gl_carry_share": "0.30", "note": ""},
+            {"player_name": "Pocket QB", "pos": "QB", "roster_slot": "active", "return_week": "",
+             "target_share": "0", "carry_share": "0.02", "rz_carry_share": "0.02", "gl_carry_share": "0.02", "note": ""},
+            {"player_name": "RB", "pos": "RB", "roster_slot": "active", "return_week": "",
+             "target_share": "0.1", "carry_share": "0.6", "rz_carry_share": "0.6", "gl_carry_share": "0.6", "note": ""},
+        ]
+        new, _ = resolve_week_rows(rows, week=1)
+        by = {r["player_name"]: r for r in new}
+        self.assertEqual(by["Runner QB"]["carry_share"], 0.0)
+        for f in ("carry_share", "rz_carry_share", "gl_carry_share"):
+            self.assertAlmostEqual(by["Pocket QB"][f], 0.02, places=6)
+
+
 class TestZoneShares(unittest.TestCase):
     """rz_* / gl_* shares redistribute the same way as the overall shares."""
     def test_redzone_and_goalline_carry_redistributed(self):
@@ -179,6 +197,34 @@ class TestNormalizeTeamShares(unittest.TestCase):
         by = {r["player_name"]: r for r in new}
         self.assertAlmostEqual(float(by["RB1"]["target_share"]), 0.30, places=5)
         self.assertAlmostEqual(sum(float(by[n]["target_share"]) for n in ("RB1", "RB2", "WR1")), 1.0, places=5)
+
+    def test_lone_free_player_not_inflated_to_plug_hole(self):
+        """SF wk10 regression: locked rows sum 0.69, one free TE holds 0.03 -> he must not
+        become 0.31 (above the locked TE1); everyone scales by one common factor instead."""
+        from src.data_pipeline.week_roster_v_0_1_0 import normalize_team_shares
+        rows = [
+            {"player_name": "TE1", "pos": "TE", "hand_edit": "LOCK", "target_share": "0.19", "carry_share": "0"},
+            {"player_name": "WR1", "pos": "WR", "hand_edit": "LOCK", "target_share": "0.50", "carry_share": "0"},
+            {"player_name": "TE2", "pos": "TE", "hand_edit": "", "target_share": "0.03", "carry_share": "0"},
+        ]
+        new, rep = normalize_team_shares(rows)
+        by = {r["player_name"]: float(r["target_share"]) for r in new}
+        self.assertAlmostEqual(sum(by.values()), 1.0, places=5)
+        self.assertLess(by["TE2"], by["TE1"])
+        self.assertAlmostEqual(by["TE1"] / by["WR1"], 0.19 / 0.50, places=4)   # ratios kept
+        self.assertAlmostEqual(by["TE2"] / by["TE1"], 0.03 / 0.19, places=4)
+        self.assertIn("proportional", rep[0]["method"])
+
+    def test_moderate_gap_still_fills_from_free_rows(self):
+        from src.data_pipeline.week_roster_v_0_1_0 import normalize_team_shares
+        rows = [
+            {"player_name": "A", "pos": "WR", "hand_edit": "LOCK", "target_share": "0.40", "carry_share": "0"},
+            {"player_name": "B", "pos": "WR", "hand_edit": "", "target_share": "0.40", "carry_share": "0"},
+        ]
+        new, rep = normalize_team_shares(rows)
+        by = {r["player_name"]: float(r["target_share"]) for r in new}
+        self.assertAlmostEqual(by["A"], 0.40, places=5)      # x1.5 on B is inside the band
+        self.assertAlmostEqual(by["B"], 0.60, places=5)
 
     def test_already_normal_untouched(self):
         from src.data_pipeline.week_roster_v_0_1_0 import normalize_team_shares

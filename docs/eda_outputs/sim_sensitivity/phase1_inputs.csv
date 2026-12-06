@@ -1,0 +1,65 @@
+family,unit,field,mean,sigma,robust_sigma,n,outlier,note,engine_reads,read_in,status
+player,QB,cpoe,0.5375,4.4292,4.4335,32,,,12,"game_engine.py, inference.py, model_registry.py",candidate
+player,QB,avg_air_yards_per_att,7.4964,1.0022,1.191,32,,,2,game_engine.py,candidate
+player,QB,deep_ball_rate,0.1061,0.0183,0.0188,32,,,0,,NOT READ (source scan)
+player,QB,scramble_rate,0.0471,0.035,0.0333,32,,,1,game_engine.py,candidate
+player,QB,sack_rate,0.0577,0.0242,0.0332,32,,,1,game_engine.py,candidate
+player,QB,pressure_rate,0.2868,0.0331,0.0369,32,,,0,,NOT READ (source scan)
+player,QB,under_pressure_cpoe,2.2869,9.8484,6.3787,32,MIA:Malik Willis=39.8 (6 robust-sd out),,0,,NOT READ (source scan)
+player,QB,avg_time_to_throw_sec,2.8369,0.172,0.1715,32,,,2,game_engine.py,candidate
+player,QB,ngs_aggressiveness_index,14.4003,1.9594,2.046,32,,,0,,NOT READ (source scan)
+player,QB,play_action_rate,0.0,0.0,0.0,32,,,0,,NOT READ (source scan)
+player,PASS_CATCHERS,catch_rate,0.6354,0.1652,0.1929,224,,usage-weighted by target_share,9,game_engine.py,candidate
+player,PASS_CATCHERS,adot,9.5872,4.5919,5.2985,223,idx83=31.2 (4 robust-sd out),usage-weighted by target_share,1,game_engine.py,candidate
+player,PASS_CATCHERS,yac_per_rec,4.4927,2.3125,1.9556,224,idx145=18.2 (7 robust-sd out),usage-weighted by target_share,0,,NOT READ (source scan)
+player,PASS_CATCHERS,elusiveness,-0.3008,2.5358,1.9536,219,idx138=19.4 (10 robust-sd out),usage-weighted by target_share,5,game_engine.py,candidate
+player,PASS_CATCHERS,broken_tackle_rate,0.1623,0.1376,0.1853,224,idx174=1 (5 robust-sd out),usage-weighted by target_share,5,game_engine.py,candidate
+player,PASS_CATCHERS,avg_separation_yds,2.9674,0.7338,0.6007,224,idx56=5.51 (4 robust-sd out),usage-weighted by target_share,5,game_engine.py,candidate
+player,PASS_CATCHERS,contested_catch_rate,0.4916,0.0508,0.0394,224,idx12=0.66 (5 robust-sd out),usage-weighted by target_share,5,game_engine.py,candidate
+player,PASS_CATCHERS,deep_target_rate,0.1379,0.1227,0.1253,224,idx88=0.75 (5 robust-sd out),usage-weighted by target_share,5,game_engine.py,candidate
+player,PASS_CATCHERS,ypc,3.9171,3.9715,1.4826,224,idx143=26 (15 robust-sd out),usage-weighted by target_share,0,,NOT READ (source scan)
+player,PASS_CATCHERS,target_share,0.1094,0.0658,0.062,224,,"usage share (volume, not efficiency)",13,"batch.py, game_engine.py, inference.py, model_registry.py",candidate
+player,RB,ypc,4.0629,1.1449,1.0454,87,,usage-weighted by carry_share,0,,NOT READ (source scan)
+player,RB,elusiveness,-0.1275,2.7454,2.2576,86,,usage-weighted by carry_share,5,game_engine.py,candidate
+player,RB,broken_tackle_rate,0.1994,0.1783,0.1853,87,idx31=1 (4 robust-sd out),usage-weighted by carry_share,5,game_engine.py,candidate
+player,RB,catch_rate,0.7394,0.1806,0.1306,87,idx35=0 (6 robust-sd out),usage-weighted by carry_share,9,game_engine.py,candidate
+player,RB,yac_per_rec,7.424,3.0357,3.6033,87,,usage-weighted by carry_share,0,,NOT READ (source scan)
+player,RB,adot,-0.3608,2.0819,2.0386,87,,usage-weighted by carry_share,1,game_engine.py,candidate
+player,RB,avg_separation_yds,3.2,0.0,0.0,87,,usage-weighted by carry_share,5,game_engine.py,candidate
+player,RB,carry_share,0.3112,0.1967,0.1864,87,,"usage share (volume, not efficiency)",14,"batch.py, game_engine.py, inference.py, model_registry.py",candidate
+team,OL_PASS,pass_block_off_z,0.0,0.8096,0.9228,32,,,2,game_engine.py,candidate
+team,OL_PASS,sack_rate_allowed,0.057,0.0239,0.033,32,,,5,game_engine.py,candidate
+team,OL_PASS,sack_rate_allowed_l4,0.057,0.0239,0.033,32,,,4,game_engine.py,candidate
+team,OL_PASS,pressured_pct_allowed,0.2198,0.0541,0.0648,32,,,0,,NOT READ (source scan)
+team,OL_PASS,hurry_rate_allowed,0.0659,0.037,0.0417,32,,,0,,NOT READ (source scan)
+team,OL_PASS,hit_rate_allowed,0.0918,0.0294,0.0371,32,,,0,,NOT READ (source scan)
+team,OL_RUN,run_block_off_z,0.0,0.6925,0.5884,32,,,2,game_engine.py,candidate
+team,OL_RUN,ybc_per_att,2.4732,0.7102,0.4592,32,idx15=4.43 (5 robust-sd out),,0,,NOT READ (source scan)
+team,OL_RUN,stuff_rate,0.1913,0.0435,0.0456,32,,,0,,NOT READ (source scan)
+team,OL_RUN,avg_time_to_los,2.7578,0.1939,0.1608,32,,,0,,NOT READ (source scan)
+team,OL_RUN,rush_pct_over_expected,0.3904,0.0771,0.0744,32,,,0,,NOT READ (source scan)
+team,DL_PASS,pass_def_z,-0.0,0.7767,0.6979,32,,,4,game_engine.py,candidate
+team,DL_PASS,def_pressure_rate,0.1543,0.0368,0.0328,32,,,4,game_engine.py,candidate
+team,DL_PASS,def_sack_rate,0.0578,0.019,0.0173,32,,,5,game_engine.py,candidate
+team,DL_PASS,def_sack_rate_l4,0.0578,0.019,0.0173,32,,,4,game_engine.py,candidate
+team,DL_PASS,pressure_rate_forced,0.2203,0.0444,0.0452,32,,,0,,NOT READ (source scan)
+team,DL_PASS,hurry_rate_forced,0.0647,0.0324,0.038,32,,,0,,NOT READ (source scan)
+team,DL_PASS,hit_rate_forced,0.0928,0.0249,0.0194,32,,,0,,NOT READ (source scan)
+team,DL_RUN,run_def_z,-0.0,0.7128,0.6399,32,,,2,game_engine.py,candidate
+team,DL_RUN,stuff_rate_forced,0.1916,0.0447,0.0411,32,,,0,,NOT READ (source scan)
+team,DL_RUN,aly_allowed,2.7773,0.3652,0.3921,32,,,0,,NOT READ (source scan)
+team,DL_RUN,ybc_allowed_per_att,2.4155,0.6606,0.5847,32,,,0,,NOT READ (source scan)
+team,DL_RUN,rush_pct_over_expected_allowed,0.3874,0.0931,0.0618,32,,,0,,NOT READ (source scan)
+team,OL_PASS_tier,pass_block_tier,3.0938,1.1,1.4826,32,,,0,,NOT READ (source scan)
+team,OL_RUN_tier,run_block_tier,3.0625,1.2231,1.4826,32,,,0,,NOT READ (source scan)
+team,DL_PASS_tier,pass_rush_tier,2.75,1.1726,1.4826,32,,,0,,NOT READ (source scan)
+team,DL_RUN_tier,run_stuff_tier,2.8438,1.1211,1.4826,32,,,0,,NOT READ (source scan)
+team,QB_tier,qb_cpoe_z,0.4094,0.9651,1.2602,32,,,4,game_engine.py,candidate
+team,COACH,proe,-1.9504,3.0024,2.9891,32,,,4,proe_overlay_v_0_1_0.py,candidate
+team,COACH,deep_shot_rate,0.1194,0.0169,0.0135,32,,,1,game_engine.py,candidate
+team,COACH,air_yards_tendency,0.1495,0.569,0.6781,32,,KNOWN DEAD (audit S3-9),0,,dead (documented)
+team,COACH,screen_rate,0.2025,0.0235,0.0211,32,,KNOWN DEAD (audit S3-9),0,,dead (documented)
+team,COACH,play_action_rate,0.0,0.0,0.0,32,,KNOWN DEAD (audit S3-9),0,,dead (documented)
+team,COACH,no_huddle_rate,0.1092,0.0503,0.0462,32,,KNOWN DEAD (audit S3-9),0,,dead (documented)
+team,COACH,rpo_rate,0.0,0.0,0.0,32,,KNOWN DEAD (audit S3-9),0,,dead (documented)
+team,COACH,conservative_score_bias,-0.0181,0.0312,0.0267,32,,KNOWN DEAD (audit S3-9),0,,dead (documented)

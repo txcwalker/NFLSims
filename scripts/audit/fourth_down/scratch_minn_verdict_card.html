@@ -1,0 +1,96 @@
+<title>4th Down Analyzer Output</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{
+  --bg:#f3f1e8; --panel:#ffffff; --panel-2:#efe9d8; --line:rgba(20,30,20,0.12);
+  --ink:#161c16; --ink-dim:#49543c; --ink-faint:#8a9280;
+  --accent:#b5650b; --tossup:#8a6d1f; --tossup-bg:#f6ecc9;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;
+  padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));
+  padding-block:24px;}
+.wrap{max-width:700px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1{font-family:'Space Grotesk',system-ui,sans-serif;font-size:20px;font-weight:700;margin:0}
+.sub{color:var(--ink-dim);font-size:13px;margin:2px 0 0}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.toprow{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.toprow .sit{font-size:13.5px;color:var(--ink-dim)}
+.toprow .sit b{color:var(--ink)}
+.verdict-badge{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  padding:4px 10px;border-radius:999px;background:var(--tossup-bg);color:var(--tossup);border:1px solid rgba(138,109,31,0.3)}
+
+.options{display:flex;flex-direction:column;gap:10px}
+.opt{display:grid;grid-template-columns:70px 1fr 80px 90px;align-items:center;gap:12px;padding:8px 0}
+.opt .name{font-family:'Space Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px}
+.barwrap{background:var(--panel-2);border-radius:6px;height:22px;position:relative;overflow:hidden}
+.bar{height:100%;border-radius:6px 0 0 6px}
+.opt .wp{font-variant-numeric:tabular-nums;font-weight:700;text-align:right;font-size:14px}
+.opt .tag{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;
+  padding:2px 8px;border-radius:999px;justify-self:start;background:var(--tossup-bg);color:var(--tossup)}
+.opt.suppressed{opacity:0.45}
+.opt.suppressed .tag{background:transparent;color:var(--ink-faint);border:1px dashed var(--ink-faint)}
+
+.footline{font-size:12px;color:var(--ink-faint);margin-top:4px}
+
+.breakeven{background:var(--panel-2);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.breakeven .row{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-dim)}
+.breakeven .row b{color:var(--ink);font-variant-numeric:tabular-nums}
+.gauge{height:8px;border-radius:4px;background:linear-gradient(90deg, #c2540a 0%, #c2540a 5.96%, #1f8a4c 5.96%, #1f8a4c 100%);margin:4px 0 2px}
+.gauge-mark{position:relative;height:0}
+.gauge-mark span{position:absolute;top:-2px;width:2px;height:12px;background:var(--ink);left:42.5%}
+
+.note{font-size:12.5px;color:var(--ink-dim);line-height:1.5;background:var(--panel-2);border-radius:10px;padding:12px 14px}
+.foot{font-size:11px;color:var(--ink-faint);line-height:1.5;border-top:1px solid var(--line);padding-top:10px}
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>4th Down Analyzer &mdash; output for this exact state</h1>
+    <p class="sub">Minnesota, 4th &amp; 7, own 28 &middot; trailing by 14 &middot; 2:36 left in the 4th quarter</p>
+  </div>
+
+  <div class="card">
+    <div class="toprow">
+      <div class="sit">Recommendation: <b>GO</b></div>
+      <div class="verdict-badge">Toss-up</div>
+    </div>
+
+    <div class="options">
+      <div class="opt">
+        <div class="name">GO</div>
+        <div class="barwrap"><div class="bar" style="width:100%;background:#2774ae"></div></div>
+        <div class="wp">0.38%</div>
+        <div class="tag">Toss-up</div>
+      </div>
+      <div class="opt">
+        <div class="name">PUNT</div>
+        <div class="barwrap"><div class="bar" style="width:37%;background:#b5650b"></div></div>
+        <div class="wp">0.14%</div>
+        <div class="tag">Toss-up</div>
+      </div>
+      <div class="opt suppressed">
+        <div class="name">FG</div>
+        <div class="barwrap"></div>
+        <div class="wp">&mdash;</div>
+        <div class="tag">Not modeled</div>
+      </div>
+    </div>
+    <p class="footline">Win probabilities shown are the offense&rsquo;s (Minnesota&rsquo;s) chance of winning the game from this exact snap &mdash; both options round to under half a percent because trailing by two scores with 2:36 left is already close to a lock either way. The gap between them (0.24 win-probability points) is what&rsquo;s inside the model&rsquo;s toss-up band, not the raw size of either number.</p>
+  </div>
+
+  <div class="breakeven">
+    <div class="row"><span>Model&rsquo;s estimated conversion chance on this 4th &amp; 7</span><b>42.5%</b></div>
+    <div class="row"><span>Break-even &mdash; conversion rate at which Go ties the best kick</span><b>5.96%</b></div>
+    <div class="gauge"></div>
+    <div class="gauge-mark"><span></span></div>
+    <div class="row"><span>Cushion over break-even</span><b>+36.5 pts</b></div>
+  </div>
+
+  <div class="note">
+    The model needs Minnesota to convert this 4th &amp; 7 only <b>5.96% of the time</b> for Go to be at least as good as punting &mdash; roughly 1-in-17. A real 4th &amp; 7 converts far more often than that (national average is well above 40%), so by this read Go is the clear mathematical choice. It still shows as a toss-up only because of the model's floor: it won&rsquo;t give either option a true 0% win probability until the game is mathematically over, so two numbers that are both rounding to roughly zero can still fall inside the toss-up band with each other.
+  </div>
+
+  <div class="foot">Generated directly from the live decision engine (src/live/decision_engine.py) on the exact reconstructed state: down 4, distance 7, yardline 72 (own 28), score differential &minus;14, 156 seconds remaining, timeouts assumed 3/3 (not confirmed by the source). This is the NFL-trained win-probability model applied to a college situation &mdash; not calibrated for college football, shown for illustration only, consistent with the note on the game-state graphic above.</div>
+</div>

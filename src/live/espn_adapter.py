@@ -116,7 +116,10 @@ def infer_called_action(play_type: str) -> Optional[str]:
         return "punt"
     if "field_goal" in pt or "field goal" in pt or "kick" in pt:
         return "fg"
-    if any(action in pt for action in ("run", "pass", "kneel", "spike", "sack", "scramble")):
+    # "rush": ESPN types a designed run as "Rush"/"Rushing Touchdown", which contains none of the
+    # other words ("run" is not a substring of "rush"), so every rushing go-for-it used to come back
+    # None (found 2026-11-09 via the season-wide 4th-down index: ~150 rushes ungraded).
+    if any(action in pt for action in ("run", "rush", "pass", "kneel", "spike", "sack", "scramble")):
         return "go"
     return None
 
@@ -194,6 +197,107 @@ def build_team_id_map(header_competitors: List[Dict[str, Any]]) -> Dict[str, str
     return id_map
 
 
+# --- Game context the 4th-down engine needs but ESPN never hands over directly ---------
+# Verified 2026-11-07 against a real completed game (CHI @ CIN, 2025 wk 9; see
+# docs/audit/fourth_down_audit/README.md):
+#   * Every play's homeScore/awayScore is the score AFTER that play. A "Field Goal Good"
+#     entry already includes its own +3, so using the entry's own score hands the engine the
+#     post-kick margin. The correct pre-snap score is the previous entry's score.
+#   * There is no timeouts-remaining field. Team timeouts show up as separate plays whose
+#     text reads "Timeout #N by CIN at 01:47." ("Official Timeout" = TV/injury, not charged).
+#     Remaining = 3 per half (2 per overtime period) minus the number that team has called.
+#   * Nothing says who receives the second-half kickoff; it is the team that kicked off the game.
+_TIMEOUT_RE = re.compile(r"Timeout #(\d+) by ([A-Za-z]{2,4})\b", re.I)
+# ESPN spells some teams differently in play TEXT than in the game header (e.g. text says
+# "Timeout #1 by HST" for a game whose header calls the team HOU). Map every variant to one key.
+_ABBR_ALIASES = {"HST": "HOU", "BLT": "BAL", "CLV": "CLE", "ARZ": "ARI", "JAC": "JAX", "WAS": "WSH", "LA": "LAR", "LVR": "LV"}
+
+
+def _canon_abbr(abbr: str) -> str:
+    """Upper-cased team abbreviation with ESPN's text-vs-header variants folded together."""
+    a = (abbr or "").upper()
+    return _ABBR_ALIASES.get(a, a)
+_KICKOFF_FROM_RE = re.compile(r"kicks\b.*?\bfrom\s+([A-Za-z]{2,4})\s+\d+", re.I)
+
+
+def _period_of(p: Dict[str, Any]) -> int:
+    """Quarter number (1-4, 5+ = overtime) of an ESPN play dict; 1 if absent."""
+    period_obj = p.get("period")
+    if isinstance(period_obj, dict):
+        return int(period_obj.get("number") or 1)
+    if period_obj is not None:
+        return int(period_obj)
+    return 1
+
+
+def _half_key(period: int):
+    """Timeouts reset each half and each overtime period."""
+    if period <= 2:
+        return 1
+    if period <= 4:
+        return 2
+    return ("ot", period)
+
+
+def _sort_plays_chronologically(plays: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Orders plays by ESPN's sequenceNumber when EVERY play has a numeric one; otherwise leaves
+    the given order alone (the drive-by-drive feed is already chronological)."""
+    try:
+        keyed = [(int(p["sequenceNumber"]), i, p) for i, p in enumerate(plays)]
+    except (KeyError, TypeError, ValueError):
+        return list(plays)
+    keyed.sort(key=lambda t: (t[0], t[1]))
+    return [p for _, _, p in keyed]
+
+
+def annotate_game_context(plays: List[Dict[str, Any]], home_abbr: str, away_abbr: str) -> List[Dict[str, Any]]:
+    """
+    Inputs : plays (ESPN play dicts, chronological), home/away abbreviations (str).
+    Outputs: list aligned with `plays`; each entry is the game context IMMEDIATELY BEFORE that
+             entry happened: home_score, away_score (int), timeouts_used_home / _away (int, within
+             that entry's half or OT period), opening_kicker (str|None, who kicked off the game).
+    Purpose: lets the parser report the true pre-snap score, real timeouts and the second-half
+             kickoff receiver for a 4th-down decision (see the module note above).
+    """
+    home_abbr, away_abbr = _canon_abbr(home_abbr), _canon_abbr(away_abbr)
+    out: List[Dict[str, Any]] = []
+    home_score = away_score = 0
+    used: Dict[Any, int] = {}
+    opener: Optional[str] = None
+    for p in plays:
+        key = _half_key(_period_of(p))
+        out.append({
+            "home_score": home_score,
+            "away_score": away_score,
+            "timeouts_used_home": used.get((home_abbr, key), 0),
+            "timeouts_used_away": used.get((away_abbr, key), 0),
+            "opening_kicker": opener,
+        })
+        text = p.get("text") or p.get("description") or ""
+        type_text = (p.get("type") or {}).get("text") or ""
+        if opener is None and "kickoff" in type_text.lower():
+            m = _KICKOFF_FROM_RE.search(text)
+            if m:
+                opener = _canon_abbr(m.group(1))
+        if "timeout" in type_text.lower():
+            m = _TIMEOUT_RE.search(text)
+            if m:
+                team = _canon_abbr(m.group(2))
+                used[(team, key)] = used.get((team, key), 0) + 1
+        hs, as_ = p.get("homeScore"), p.get("awayScore")
+        if hs is not None and as_ is not None:
+            # Scores never go down. Some administrative entries (e.g. "Official Timeout" at the
+            # two-minute warning / TV timeouts) carry a bogus 0-0 -- LV@SF 2026 wk9 showed a 38-17
+            # game as 0-0 for the next snap. Ignore any update that would lower either score.
+            try:
+                new_h, new_a = int(hs), int(as_)
+            except (TypeError, ValueError):
+                new_h, new_a = home_score, away_score
+            if new_h >= home_score and new_a >= away_score:
+                home_score, away_score = new_h, new_a
+    return out
+
+
 def parse_plays_to_fd_rows(game_id: str, plays: List[Dict[str, Any]], team_map: Dict[str, str], season: Optional[int] = None, week: Optional[int] = None, team_id_map: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """
     Normalizes ESPN play-by-play data to a standardized 4th down schema.
@@ -209,7 +313,12 @@ def parse_plays_to_fd_rows(game_id: str, plays: List[Dict[str, Any]], team_map: 
 
     normalized_rows = []
 
-    for p in plays:
+    # Context BEFORE each entry (true pre-snap score, timeouts, opening kicker) -- see
+    # annotate_game_context. Computed over every play, not just 4th downs.
+    plays = _sort_plays_chronologically(plays)
+    contexts = annotate_game_context(plays, home_abbr, away_abbr)
+
+    for p, ctx in zip(plays, contexts):
         play_id = str(p.get("id"))
         if not play_id:
             continue
@@ -296,23 +405,33 @@ def parse_plays_to_fd_rows(game_id: str, plays: List[Dict[str, Any]], team_map: 
         if ydstogo is None:
             continue
 
-        # Scores
-        # homeScore/awayScore live on the play object itself, not nested in
-        # "start" -- confirmed 2026-08-14 against real ESPN /summary payloads
-        # (every post was showing "Score N/A" before this fix).
-        start_home = p.get("homeScore")
-        start_away = p.get("awayScore")
+        # Scores: the PRE-snap score from the previous entry. The play's own
+        # homeScore/awayScore (which live on the play object, not nested in "start" --
+        # confirmed 2026-08-14) are the score AFTER the play, so a made FG or a TD on a
+        # 4th-down try would otherwise be evaluated with its own points already counted.
+        start_home = ctx["home_score"]
+        start_away = ctx["away_score"]
 
         posteam_score = start_home if posteam == home_abbr else start_away
         defteam_score = start_away if posteam == home_abbr else start_home
 
-        score_diff = 0
-        if posteam_score is not None and defteam_score is not None:
-            score_diff = int(posteam_score) - int(defteam_score)
-        
+        score_diff = int(posteam_score) - int(defteam_score)
+
+        # Timeouts remaining: 3 per half (2 per OT period) minus those already called.
+        allowed = 2 if period >= 5 else 3
+        used_home, used_away = ctx["timeouts_used_home"], ctx["timeouts_used_away"]
+        used_pos, used_def = (used_home, used_away) if _canon_abbr(posteam) == _canon_abbr(home_abbr) else (used_away, used_home)
+        posteam_tos = max(0, allowed - used_pos)
+        defteam_tos = max(0, allowed - used_def)
+
+        # Second-half kickoff receiver = the team that kicked off the game. Only meaningful
+        # (and only nonzero) in the first half; matches nflfastR's receive_2h_ko.
+        opener = ctx["opening_kicker"]
+        receive_2h_ko = 1.0 if (period <= 2 and opener and _canon_abbr(posteam) == opener) else 0.0
+
         # Quarter seconds clock derivation
         sec_left = get_game_seconds_remaining(period, clock_display)
-        
+
         normalized_row = {
             "game_id": game_id,
             "drive_id": p.get("driveId") or f"d_{play_id}",
@@ -328,6 +447,9 @@ def parse_plays_to_fd_rows(game_id: str, plays: List[Dict[str, Any]], team_map: 
             "def_score": defteam_score,
             "margin": abs(score_diff),
             "score_differential": score_diff,
+            "posteam_timeouts_remaining": posteam_tos,
+            "defteam_timeouts_remaining": defteam_tos,
+            "receive_2h_ko": receive_2h_ko,
             "down": 4,
             "ydstogo": int(ydstogo),
             "yardline_100": float(yardline_100),

@@ -64,3 +64,18 @@ export function SortableTh({ label, sortKeyName, activeKey, dir, onClick }) {
     </th>
   );
 }
+
+/**
+ * Projected record text.
+ * Inputs:  winsIncl / lossesIncl -- expected wins / losses with every tie counted as half a win and half a loss
+ *          (they sum to games played); realTies -- tie games ALREADY played (whole number).
+ * Output:  "10.4-6.6", or with a real tie "7.2-8.8-1" (the tie's half-credit is taken back out of W and L so
+ *          the three numbers still add to the games played).
+ * Purpose: show a tie that has actually happened (e.g. NYG-WAS, week 5) as a tie instead of folding it away.
+ */
+export const fmtProjRecord = (winsIncl, lossesIncl, realTies = 0) => {
+  const t = Number(realTies) || 0;
+  const w = winsIncl - 0.5 * t;
+  const l = lossesIncl - 0.5 * t;
+  return t > 0 ? `${w.toFixed(1)}-${l.toFixed(1)}-${t}` : `${w.toFixed(1)}-${l.toFixed(1)}`;
+};

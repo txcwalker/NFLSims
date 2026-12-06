@@ -37,6 +37,18 @@ _status: Dict[str, Any] = {
 }
 
 
+# Optional callable run after a SUCCESSFUL report write (registered by src/api/app.py to push
+# the new report into the ledger/week sheets and resim changed games). It runs inside the same
+# background thread, with the status held in phase "applying", so the page keeps its progress bar
+# until the resims land. A hook failure must never fail the report run.
+_post_run_hook: Optional[Callable[[], None]] = None
+
+
+def set_post_run_hook(fn: Optional[Callable[[], None]]) -> None:
+    global _post_run_hook
+    _post_run_hook = fn
+
+
 def get_status() -> Dict[str, Any]:
     """Snapshot copy of the run status (safe to serialize)."""
     with _lock:
@@ -68,6 +80,16 @@ def _run(builder: Callable[..., Dict[str, Any]], out_dir: Optional[str]) -> None
                 _status.update(state="error", finished_at=time.time(),
                                error="; ".join(report.get("errors") or ["DraftKings was unreachable"])[:300])
             else:
+                _status.update(phase="applying" if (_post_run_hook and out_dir is None) else _status["phase"])
+        # out_dir is only overridden by tests: never run the real hook (it edits rosters and resims)
+        # against a scratch directory.
+        if path is not None and _post_run_hook is not None and out_dir is None:
+            try:
+                _post_run_hook()
+            except Exception:       # the hook records its own errors; never fail the report
+                pass
+        if path is not None:
+            with _lock:
                 _status.update(state="done", finished_at=time.time(), error=None)
     except Exception as e:        # a bug must show up as a visible error, not a stuck "running"
         with _lock:

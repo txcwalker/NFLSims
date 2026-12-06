@@ -26,9 +26,12 @@ import json
 import os
 import re
 import time
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+
+from src.data_pipeline.week_availability import name_key, unavailable_players, week_for_matchup
 
 LOBBY_URL = "https://www.draftkings.com/lobby/getcontests?sport=NFL"
 DRAFTABLES_URL = "https://api.draftkings.com/draftgroups/v1/draftgroups/{draft_group_id}/draftables"
@@ -266,12 +269,21 @@ def _apply_internal_names(players: Dict[Tuple[str, str], Dict[str, Any]], teams:
                     matched_keys.add(dk_key)
 
 
-def _find_main_slate_draft_group_id(contests: List[Dict[str, Any]]) -> Optional[int]:
+def _find_main_slate_draft_group_id(
+    contests: List[Dict[str, Any]], draft_groups: Optional[Dict[int, Dict[str, Any]]] = None
+) -> Optional[int]:
     """The NFL 'Main Slate' Classic draft group -- DK's flagship Sunday
     contests (Millionaire, etc). Identified as the Classic (non-Showdown,
     non-Snake, non-preseason) draft group appearing in the most contests,
     since side-slates (single-game Showdown, 3-player Snake) are a small
-    fraction of the Main Slate's contest count."""
+    fraction of the Main Slate's contest count.
+
+    `draft_groups` ({dg: lobby DraftGroups row}, 2026-11-24): DK names every
+    smaller Classic slate with a suffix ("(Thu)", "(Afternoon)", "(Wed-Mon)")
+    and leaves the main slate's empty. Contest count alone is not safe on a
+    holiday week (Thanksgiving: 1,242 contests vs the real main slate's 1,515,
+    five days out), so unsuffixed groups win when one starts within 7 days of
+    the earliest Classic slate (a far-future unsuffixed slate does not count)."""
     classic = [
         c for c in contests
         if c.get("gameType") == "Classic" and "Preseason" not in c.get("n", "")
@@ -285,6 +297,19 @@ def _find_main_slate_draft_group_id(contests: List[Dict[str, Any]]) -> Optional[
             counts[dg] = counts.get(dg, 0) + 1
     if not counts:
         return None
+    starts = {}
+    for dg in counts:
+        try:
+            starts[dg] = date.fromisoformat(((draft_groups or {})[dg].get("StartDateEst") or "")[:10])
+        except (KeyError, ValueError):
+            continue
+    if starts:
+        first = min(starts.values())
+        plain = [dg for dg, day in starts.items()
+                 if (day - first).days <= 7
+                 and not (draft_groups[dg].get("ContestStartTimeSuffix") or "").strip()]
+        if plain:
+            return max(plain, key=counts.get)
     return max(counts, key=counts.get)
 
 
@@ -345,7 +370,6 @@ def _bye_teams_for_week(year: int, week: int) -> Tuple[set, bool]:
     Never raises; a missing/unreadable schedule returns (set(), True), i.e. the
     guard is skipped rather than guessing."""
     import csv
-    from datetime import date
     path = os.path.join(BASE_DIR, "data", "external", f"schedule_{year}.csv")
     try:
         with open(path, newline="") as f:
@@ -505,13 +529,15 @@ def _label_slate(game_type: Optional[str], dg_contests: List[Dict[str, Any]], is
     return f"{label}{suffix}"
 
 
-def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optional[int]) -> List[Dict[str, Any]]:
+def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optional[int],
+                  draft_groups: Optional[Dict[int, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     slates = []
     for dg in dg_ids:
         dg_contests = [c for c in contests if c.get("dg") == dg]
         if not dg_contests:
             continue
         is_default = dg == default_dg
+        meta = (draft_groups or {}).get(dg) or {}
         slates.append({
             "draft_group_id": dg,
             "game_type": dg_contests[0].get("gameType"),
@@ -519,6 +545,11 @@ def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optio
             "contest_count": len(dg_contests),
             "total_entries": sum(c.get("nt") or 0 for c in dg_contests),
             "is_default": is_default,
+            # DK's own slate name/size/start, from the lobby's DraftGroups rows
+            # (2026-11-24) -- used to label and week-match smaller Classic slates.
+            "suffix": (meta.get("ContestStartTimeSuffix") or "").strip(),
+            "game_count": meta.get("GameCount"),
+            "start_est": meta.get("StartDateEst"),
         })
     slates.sort(key=lambda s: (not s["is_default"], -s["contest_count"]))
     return slates
@@ -594,10 +625,11 @@ def _refresh_lobby() -> None:
     if lobby is None:
         return
     contests = lobby.get("Contests", [])
-    default_dg = _find_main_slate_draft_group_id(contests)
+    draft_groups = {g.get("DraftGroupId"): g for g in lobby.get("DraftGroups") or []}
+    default_dg = _find_main_slate_draft_group_id(contests, draft_groups)
     dg_ids = {c.get("dg") for c in contests if c.get("dg") is not None}
     contests_by_dg = {dg: _extract_contests(contests, dg) for dg in dg_ids}
-    slates = _build_slates(contests, dg_ids, default_dg)
+    slates = _build_slates(contests, dg_ids, default_dg, draft_groups)
     _update_contest_ledger(contests_by_dg)
 
     _lobby_cache.update({
@@ -770,14 +802,15 @@ def get_dk_salaries(draft_group_id: Optional[int] = None, force_refresh: bool = 
     }
 
 
-_PRELOCK_CACHE: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (year, week) -> get_dk_salaries()-shaped dict, or None
+_PRELOCK_CACHE: Dict[Tuple[int, int, str], Dict[str, Any]] = {}  # (year, week, folder) -> get_dk_salaries()-shaped dict, or None
 
 
-def load_prelock_salary_snapshot(year: int, week: int) -> Optional[Dict[str, Any]]:
+def load_prelock_salary_snapshot(year: int, week: int, folder: str = "main_slate") -> Optional[Dict[str, Any]]:
     """Same shape as get_dk_salaries() (so resolve_dk_salary() takes it as a
     drop-in substitute), built from
-    data/dfs_ownership/<year>/week_<NN>/main_slate/salaries_prelock.csv
-    instead of a live fetch.
+    data/dfs_ownership/<year>/week_<NN>/<folder>/salaries_prelock.csv
+    instead of a live fetch. `folder` is "main_slate", or "classic_<name
+    group>" for a smaller Classic slate.
 
     Why this needs to exist at all (2026-09-16): a closed/settled week's
     draft_group_id is NOT a stable historical record -- DK reuses/repoints
@@ -804,9 +837,9 @@ def load_prelock_salary_snapshot(year: int, week: int) -> Optional[Dict[str, Any
     """
     import csv
 
-    key = (int(year), int(week))
+    key = (int(year), int(week), folder)
     path = os.path.join(BASE_DIR, "data", "dfs_ownership", str(int(year)), f"week_{int(week):02d}",
-                        "main_slate", "salaries_prelock.csv")
+                        folder, "salaries_prelock.csv")
     if not os.path.exists(path):
         _PRELOCK_CACHE.pop(key, None)
         return None
@@ -1041,9 +1074,22 @@ def get_dk_showdown_salaries(
     if entry is None:
         return {**empty, "draft_group_id": dg}
     ignored = _load_showdown_ignored()
+    # 2026-11-12: also drop anyone the WEEK SHEET (the sim's own truth, fed by the
+    # sticky ledger + injury report sync) says is out / cut / on IR, so the pool
+    # can never price a player the sim does not play. DST rows ("Saints") never
+    # match a player row, so they pass through.
+    unavailable: set = set()
+    teams = sorted(entry["teams"])
+    if len(teams) == 2:
+        wk = week_for_matchup(teams[0], teams[1], BASE_DIR)
+        if wk is not None:
+            unavailable = unavailable_players(wk, teams, BASE_DIR)
 
     def _kept(p: Dict[str, Any]) -> bool:
-        return (re.sub(r"[^a-z]", "", str(p.get("name", "")).lower()), str(p.get("team", "")).upper()) not in ignored
+        team = str(p.get("team", "")).upper()
+        if (name_key(p.get("name", "")), team) in unavailable:
+            return False
+        return (re.sub(r"[^a-z]", "", str(p.get("name", "")).lower()), team) not in ignored
 
     return {
         "found": True,

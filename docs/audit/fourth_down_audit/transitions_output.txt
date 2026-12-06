@@ -1,0 +1,30 @@
+A. CONVERSIONS: real extra yards beyond the marker (engine assumes exactly +1 yard past the sticks)
+        size   mean  median
+dist_b                     
+1       1133   4.07     1.0
+2        367   7.33     4.0
+3        208   8.38     6.0
+4-5      280   7.61     5.0
+6-9      156  10.13     6.5
+10+      105   8.67     6.0
+share of conversions that were TDs: 0.164 | overall mean extra: 6.08
+
+B. FIRST-AND-GOAL: after a conversion near the goal line the engine sets ydstogo=10 even when yardline_100<10
+   (an impossible state; real 1st&goal has ydstogo == yardline_100). Affected conversions: 419 of 2249 (18.6%)
+
+C. PUNTS: where does the receiving team's first scrimmage play start (their yardline_100)?
+              n  real_recv_yl  engine_recv_yl
+zone                                         
+opp36-50   1666     87.800003       85.000000
+own 35-49  2125     84.400002       85.000000
+own 30-39  2860     78.000000       79.199997
+own 20-29  2472     69.400002       70.000000
+own 1-19   1597     57.400002       58.000000
+(positive real-engine = receiving team gets a LONGER field than the engine assumes, i.e. punt is better than modeled)
+overall mean real-engine: -0.2 yards
+
+D. FG MISS: receiving team's start vs engine (100 - yl)
+n: 675 | mean real receiver yardline_100: 62.6 | engine: 71.0 | real-engine: -8.4
+
+E. FG MADE: receiver's first scrimmage play (engine assumes yardline_100 = 70)
+n: 4187 | mean real: 72.9 | by season: {'2021': 74.9000015258789, '2022': 74.5999984741211, '2023': 74.9000015258789, '2024': 70.4000015258789, '2025': 69.9000015258789}

@@ -247,6 +247,11 @@ export const ApiService = {
     return safeFetch(`${API_BASE}/season2026/teams`, {}, {});
   },
 
+  // Projected playoff picture + draft order (odds from N whole-season Monte Carlos).
+  async getSeason2026Picture() {
+    return safeFetch(`${API_BASE}/season2026/picture`, {}, { teams: [], picture: {}, draft: [] });
+  },
+
   // -----------------------------------------------------------------------
   // 2026 CURRENT SEASON (Standings/"Current Season" page) -- real, actual
   // stats to date, as opposed to the projected/additive Season2026 reports
@@ -272,31 +277,100 @@ export const ApiService = {
     return safeFetch(`${API_BASE}/season2026/current/teams`, {}, {});
   },
 
+  // Seeding / bracket inputs and draft order "if the season ended today"
+  // (src/standings/tiebreakers.py via build_actual_season_stats_2026.py).
+  async getSeason2026CurrentStatus() {
+    return safeFetch(`${API_BASE}/season2026/current/status`, {}, { current_week: null, updated_at: null, sim_updated_at: null, running: false });
+  },
+
+  // Rebuilds all Current Season reports server-side (~5 s). Throws on failure so the
+  // button can show the error instead of silently showing stale data.
+  async refreshSeason2026Current() {
+    const res = await fetch(`${API_BASE}/season2026/current/refresh`, { method: 'POST' });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try { detail = (await res.json()).detail || detail; } catch (e) { /* keep status text */ }
+      throw new Error(detail);
+    }
+    return res.json();
+  },
+
+  async getSeason2026CurrentPlayoffPicture() {
+    return safeFetch(`${API_BASE}/season2026/current/playoff-picture`, {}, { conferences: {} });
+  },
+
+  async getSeason2026CurrentDraftOrder() {
+    return safeFetch(`${API_BASE}/season2026/current/draft-order`, {}, { rows: [] });
+  },
+
+  // Season-wide graded 4th downs for the Explorer's "Browse all" tab (cached server-side).
+  // No mock fallback: an empty/failed index must be visible, not replaced with invented rows.
+  async getFourthDownIndex(season = 2026) {
+    const res = await fetch(`${API_BASE}/fourth-down-index?season=${season}`);
+    if (!res.ok) throw new Error(`Could not load the 4th-down index (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  async getFourthDownIndexStatus(season = 2026) {
+    const res = await fetch(`${API_BASE}/fourth-down-index/status?season=${season}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
+
+  async refreshFourthDownIndex(season = 2026, rebuild = false) {
+    const res = await fetch(`${API_BASE}/fourth-down-index/refresh?season=${season}&rebuild=${rebuild}`, { method: 'POST' });
+    if (!res.ok) throw new Error(`Could not start the update (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  // 4th-down review flags (persisted server-side, across games and weeks). No mock fallback:
+  // a failed save must be visible, not silently pretend to have worked.
+  async getFourthDownFlags() {
+    const res = await fetch(`${API_BASE}/fourth-down-flags`);
+    if (!res.ok) throw new Error(`Could not load flags (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  async saveFourthDownFlag(body) {
+    const res = await fetch(`${API_BASE}/fourth-down-flags`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Could not save flag (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  async deleteFourthDownFlag(gameId, playId) {
+    const res = await fetch(`${API_BASE}/fourth-down-flags/${encodeURIComponent(gameId)}/${encodeURIComponent(playId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(`Could not remove flag (HTTP ${res.status})`);
+    return res.json();
+  },
+
+  // Manual 4th-down calculator. Calls the SAME engine the live explorer uses
+  // (POST /api/fourth-down-evaluate). Deliberately NOT routed through safeFetch:
+  // until 2026-11-07 a mock fallback here invented numbers whenever the call
+  // failed, which made the calculator look like it worked. Errors now throw so
+  // the page can show them.
   async calculate4thDown(params) {
-    const successRateGo = Math.max(20, Math.min(95, 85 - (params.distance * 8)));
-    const successRateFG = params.yardline > 45 ? 0 : Math.max(5, Math.min(99, 100 - ((60 - params.yardline) * 2.5)));
-    
-    const wpGo = params.awayScore > params.homeScore ? 72 : 48;
-    const wpPunt = params.awayScore > params.homeScore ? 65 : 38;
-    const wpFG = params.awayScore > params.homeScore ? 68 : 42;
-
-    const mockResponse = {
-      success_go: successRateGo,
-      success_fg: successRateFG,
-      wp_go: wpGo,
-      wp_fg: wpFG,
-      wp_punt: wpPunt,
-      recommendation: wpGo > Math.max(wpPunt, wpFG) ? 'STRONG GO' : (wpFG > wpPunt ? 'FIELD GOAL' : 'PUNT'),
-      recharts_data: [
-        { name: 'GO', wp: wpGo, success_rate: successRateGo, label: 'Go For It' },
-        { name: 'PUNT', wp: wpPunt, success_rate: 100.0, label: 'Punt' },
-        { name: 'FG', wp: wpFG, success_rate: successRateFG, label: 'Field Goal' }
-      ]
-    };
-
-    return safeFetch(`${API_BASE}/fourth-down-evaluate`, {
+    const res = await fetch(`${API_BASE}/fourth-down-evaluate`, {
       method: 'POST',
-      body: JSON.stringify(params)
-    }, mockResponse);
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        // FastAPI: string detail (our 422s) or a list of field errors (validation).
+        detail = typeof body.detail === 'string'
+          ? body.detail
+          : (body.detail || []).map(d => `${(d.loc || []).slice(-1)[0]}: ${d.msg}`).join('; ') || detail;
+      } catch (e) { /* keep the status text */ }
+      throw new Error(detail);
+    }
+    return res.json();
   }
 };

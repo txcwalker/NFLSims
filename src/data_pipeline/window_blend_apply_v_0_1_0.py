@@ -22,7 +22,8 @@ import pandas as pd
 
 from src.data_pipeline import window_blend_v_0_1_0 as wb
 from src.data_pipeline.rolling_stats_v_0_1_0 import (
-    PLAYER_RATE_FIELDS, TEAM_RATE_FIELDS, build_player_game_log, build_team_game_log, classify_zone,
+    PLAYER_RATE_FIELDS, TEAM_RATE_FIELDS, build_player_game_log, build_player_ngs_game_log,
+    build_team_game_log, classify_zone,
 )
 
 FLAT_SCHEME = "flat"
@@ -33,6 +34,21 @@ FILL = "mean"
 # to revisit that in the offseason. Raise these to bring an anchor back.
 PRESEASON_ANCHOR = {"share": 0.0, "ratio": 0.0, "team": 0.0}
 ZONE_WINDOW = 8
+SEASON_ONLY_SCHEME = "season_only"
+# Season-long store (Cam, 2026-10-28): same 5-input recipe as DFS through Week 5, then plain season-to-date.
+SEASON_STORE_SEASON_ONLY_FROM_WEEK = 5   # completed_week >= 5 -> sims for Week 6 and later
+
+
+def season_store_scheme(completed_week):
+    """Input: completed_week (int). Output: scheme name for the season-long store.
+    Purpose: single definition of the Week-5 switch from the last-4 recipe to season-to-date."""
+    return SEASON_ONLY_SCHEME if completed_week >= SEASON_STORE_SEASON_ONLY_FROM_WEEK else FLAT_SCHEME
+
+
+def season_store_zone_window(completed_week):
+    """Zone shares pool the last ZONE_WINDOW team games; once the season store goes season-only it pools
+    every game played instead."""
+    return 99 if completed_week >= SEASON_STORE_SEASON_ONLY_FROM_WEEK else ZONE_WINDOW
 ZONE_FIELDS = ("target_share", "carry_share")
 ID_COLS = ("receiver_player_id", "rusher_player_id", "passer_player_id")
 
@@ -87,22 +103,17 @@ def games_played(traits, ctx, completed_week):
     return len([w for w in team_weeks if w <= completed_week and w in ctx["active"].get(pid, ())])
 
 
-def player_flat_values(traits, pbp, ctx, team_totals, completed_week, scheme=FLAT_SCHEME, fill=FILL):
-    """Inputs: a veteran's traits dict (needs player_id, pos, preseason_projection),
-    PBP, build_context() output, team_totals, completed_week.
-    Output: {field: value} for every PLAYER_RATE_FIELD the player has a log for
-    (and only those -- others are left to the legacy blend).
-    Purpose: the 5-input weighted blend, anchored to preseason per field class."""
+def _blend_log_fields(traits, log, vol, fields, ctx, completed_week, scheme, fill, share_fields_have_zero=True):
+    """Inputs: a veteran's traits, his per-week log/volume dicts, the fields to blend.
+    Output: {field: blended value}. Shared by the PBP-derived fields and the NGS fields so both
+    follow the identical rules (min-volume gate, volume-weighted slots, own-pooled fallback)."""
     pid = traits.get("player_id")
-    if not pid:
-        return {}
-    log, vol = build_player_game_log(pbp, pid, traits["pos"], team_totals=team_totals)
     team_weeks = ctx["team_weeks"].get(ctx["team_of"].get(pid), set())
     pre_all = traits.get("preseason_projection", {})
     active = ctx["active"][pid]
     games_played = len([w for w in team_weeks if w <= completed_week and w in active])
     out = {}
-    for field in PLAYER_RATE_FIELDS:
+    for field in fields:
         is_share = field in wb.SHARE_FIELDS
         if field not in log:
             # A share field with no log means he was on the field but never got a target/carry --
@@ -128,6 +139,31 @@ def player_flat_values(traits, pbp, ctx, team_totals, completed_week, scheme=FLA
         if v is not None:
             out[field] = v
     return out
+
+
+def player_flat_values(traits, pbp, ctx, team_totals, completed_week, scheme=FLAT_SCHEME, fill=FILL):
+    """Inputs: a veteran's traits dict (needs player_id, pos, preseason_projection),
+    PBP, build_context() output, team_totals, completed_week.
+    Output: {field: value} for every PLAYER_RATE_FIELD the player has a log for
+    (and only those -- others are left to the legacy blend).
+    Purpose: the 5-input weighted blend, anchored to preseason per field class."""
+    pid = traits.get("player_id")
+    if not pid:
+        return {}
+    log, vol = build_player_game_log(pbp, pid, traits["pos"], team_totals=team_totals)
+    return _blend_log_fields(traits, log, vol, PLAYER_RATE_FIELDS, ctx, completed_week, scheme, fill)
+
+
+def player_ngs_values(traits, ngs_pass, ngs_recv, ctx, completed_week, scheme=FLAT_SCHEME, fill=FILL):
+    """Inputs: a veteran's traits, the NGS passing / receiving frames through completed_week.
+    Output: {field: value} for avg_time_to_throw_sec (QB) / avg_separation_yds (receivers) when he has
+    NGS weeks. Purpose (2026-10-28): NGS stats used to stay on the slow legacy blend with a 17-game
+    preseason pool; now they follow the same recipe as every other stat (volume = attempts / targets)."""
+    pid = traits.get("player_id")
+    if not pid:
+        return {}
+    log, vol = build_player_ngs_game_log(ngs_pass, ngs_recv, pid, traits["pos"])
+    return _blend_log_fields(traits, log, vol, tuple(log), ctx, completed_week, scheme, fill)
 
 
 def player_zone_values(traits, ctx, team_zone_totals, completed_week, window=ZONE_WINDOW):

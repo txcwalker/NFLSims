@@ -95,3 +95,30 @@ def test_zone_blend_anchor_and_min_samples():
 
 def test_usage_shift_flags():
     assert wb.usage_shift_flags({"A": .30, "B": .10}, {"A": .20, "B": .09}) == [("A", pytest.approx(.10))]
+
+
+# ---- 2026-10-28: volume-weighted game slots + season_only scheme --------------------------------
+
+def test_season_only_scheme_is_the_plain_season_value():
+    v = {1: .2, 2: .4, 3: .6, 4: .8, 5: .5}
+    got = wb.window_blend(v, {w: 10 for w in v}, [1, 2, 3, 4, 5], set(v), 5, None, "season_only", False, 0)
+    assert got == pytest.approx(sum(v.values()) / 5)
+
+
+def test_thin_game_earns_proportionally_less_and_remainder_goes_to_fallback():
+    # min volume 10 -> a game is full-weight at 20 attempts. Newest game has 10 attempts (half credit).
+    v = {1: .5, 2: .5, 3: .5, 4: 1.0}
+    vol = {1: 30, 2: 30, 3: 30, 4: 10}
+    got = wb.window_blend(v, vol, [1, 2, 3, 4], set(v), 4, 0.0, "flat", False, 10, fill_value=0.5)
+    # season (volume-pooled): (.5*90 + 1.0*10)/100 = .55 -> .20*.55 = .11 ; three full games .20*.5*3 = .30
+    # week 4: .10 * 1.0 + the unearned .10 goes to fallback .5 -> .10 + .05 = .15 ; total .56
+    assert got == pytest.approx(0.56)
+    # with volume weighting off the same game counts in full: .11 + .30 + .20 = .61
+    off = wb.window_blend(v, vol, [1, 2, 3, 4], set(v), 4, 0.0, "flat", False, 10, fill_value=0.5, volume_weighted=False)
+    assert off == pytest.approx(0.61)
+
+
+def test_shares_are_not_volume_weighted():
+    v = {1: .2, 2: .2, 3: .2, 4: .6}
+    got = wb.window_blend(v, {w: 1 for w in v}, [1, 2, 3, 4], set(v), 4, None, "flat", True, 10)
+    assert got == pytest.approx(0.2 * 0.3 + 0.2 * (0.2 + 0.2 + 0.2 + 0.6))

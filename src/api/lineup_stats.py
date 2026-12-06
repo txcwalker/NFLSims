@@ -72,7 +72,8 @@ def compute_lineup_field_stats_batch(
     total_entries: int,
     paying_positions: int,
     n_bins: int = 40,
-) -> list:
+    return_ranks: bool = False,
+):
     """Score EVERY generated lineup against the FULL simulated contest field,
     iteration by iteration -- not a single random opponent, and not a cutoff
     blended across every game environment. `field_matrix` is (n_field, n_sims):
@@ -102,6 +103,11 @@ def compute_lineup_field_stats_batch(
     Top1%/Top0.1%/EV% (all empirical, from real per-iteration rank -> real
     payout-tier lookup), lineup percentile/volatility stats, and the
     percentile-finish histogram for the "range of outcomes" chart.
+
+    `return_ranks=True` (portfolio builder): returns `(results, implied_ranks)`
+    where implied_ranks is an (n_lineups, n_sims) int32 matrix of each lineup's
+    implied contest rank (1 = first) in every iteration -- the raw material for
+    portfolio-level selection/grading (see portfolio_select.py).
     """
     n_field = field_matrix.shape[0]
     n_sims = field_matrix.shape[1]
@@ -132,11 +138,14 @@ def compute_lineup_field_stats_batch(
     cash_percentile = round((1 - paying_pct) * 100, 2)
 
     results = []
+    all_ranks = np.empty((n_lineups, n_sims), dtype=np.int32) if return_ranks else None
     for i in range(n_lineups):
         lineup_draws = lineup_matrix[i]
         # % of the field this lineup beats in that same iteration's environment.
         percentile = lineup_ranks[i] / max(denom, 1) * 100.0
         implied_rank = np.maximum(1, np.round(total_entries * (1 - percentile / 100.0))).astype(int)
+        if return_ranks:
+            all_ranks[i] = implied_rank
 
         itm_pct = float(np.mean(implied_rank <= max(paying_positions, 1)) * 100)
         top1_pct = float(np.mean(implied_rank <= top1_thresh) * 100)
@@ -157,7 +166,7 @@ def compute_lineup_field_stats_batch(
             payouts[implied_rank <= max(paying_positions, 1)] = flat
 
         ev_dollars = float(np.mean(payouts))
-        ev_pct = round(((ev_dollars / max(entry_fee, 1)) - 1) * 100, 2)
+        ev_pct = round(((ev_dollars / max(entry_fee, 1e-9)) - 1) * 100, 2)
 
         lineup_p50 = float(np.percentile(lineup_draws, 50))
         lineup_p75 = float(np.percentile(lineup_draws, 75))
@@ -190,4 +199,6 @@ def compute_lineup_field_stats_batch(
                 'n_sims': n_sims,
             },
         })
+    if return_ranks:
+        return results, all_ranks
     return results

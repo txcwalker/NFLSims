@@ -73,7 +73,48 @@ def _proportional_split(weights: list, total: float, floor: float = 0.1, max_ite
     return result.tolist()
 
 
-def _renorm_simple_group(players: list, indices: list, field: str, locked: set, target: float) -> None:
+def _capped_split(weights: list, caps: list, total: float, floor: float = 0.1, max_iter: int = 50) -> list:
+    """Like _proportional_split, but each bucket also has an upper bound
+    `caps[i]`. Water-filling in both directions: any bucket whose
+    proportional share exceeds its cap is pinned at the cap, any below
+    `floor` is pinned at `floor`, and the remaining budget is re-split over
+    the free buckets, repeating until nothing violates. If the caps can't
+    absorb `total` (sum(caps) < total) every bucket ends at its cap -- the
+    sum then falls short rather than breaking a cap.
+    """
+    n = len(weights)
+    if n == 0:
+        return []
+    w = np.array([max(wi, 1e-6) for wi in weights], dtype=float)
+    cap = np.array([max(c, 0.0) for c in caps], dtype=float)
+    result = np.zeros(n)
+    free = list(range(n))
+    remaining = total
+    for _ in range(max_iter):
+        if not free:
+            break
+        sub_w = w[free]
+        share = remaining * sub_w / sub_w.sum()
+        over = [free[k] for k, s in enumerate(share) if s > cap[free[k]]]
+        under = [free[k] for k, s in enumerate(share) if s < floor and free[k] not in over]
+        if not over and not under:
+            for idx, s in zip(free, share):
+                result[idx] = s
+            free = []
+            break
+        for idx in over:
+            result[idx] = cap[idx]
+        for idx in under:
+            result[idx] = min(floor, cap[idx])
+        remaining -= sum(result[i] for i in over + under)
+        free = [i for i in free if i not in over and i not in under]
+        if remaining <= 1e-9:
+            break
+    return result.tolist()
+
+
+def _renorm_simple_group(players: list, indices: list, field: str, locked: set, target: float,
+                         caps: dict | None = None) -> None:
     """Rescale `field` (e.g. 'ownership_pct') across `players[i] for i in
     indices` to sum to exactly `target`, leaving `locked` indices
     untouched and distributing the remaining budget among non-locked
@@ -88,7 +129,10 @@ def _renorm_simple_group(players: list, indices: list, field: str, locked: set, 
     free = [i for i in indices if i not in locked]
     free_target = max(0.0, target - locked_sum)
     weights = [players[i].get(field) or 0.1 for i in free]
-    shares = _proportional_split(weights, free_target)
+    if caps is None:
+        shares = _proportional_split(weights, free_target)
+    else:
+        shares = _capped_split(weights, [caps[i] for i in free], free_target)
     for i, share in zip(free, shares):
         players[i][field] = share
 
@@ -169,8 +213,13 @@ def normalize_showdown_ownership(players: list, locked_flex: set, locked_cpt: se
     salary) are left alone.
     """
     priced = [i for i, p in enumerate(players) if p.get('salary')]
-    _renorm_simple_group(players, priced, 'ownership_pct', locked_flex, 500.0)
+    # CPT first: a player's FLEX + CPT rate is the share of ALL lineups that
+    # roster him in either slot, so it can never exceed 100. Fixing CPT, then
+    # capping each FLEX at 100 - CPT (water-filled, excess pushed onto the
+    # other players) enforces that without breaking the 500 total.
     _renorm_simple_group(players, priced, 'cpt_ownership_pct', locked_cpt, 100.0)
+    flex_caps = {i: max(0.0, 100.0 - (players[i].get('cpt_ownership_pct') or 0.0)) for i in priced}
+    _renorm_simple_group(players, priced, 'ownership_pct', locked_flex, 500.0, caps=flex_caps)
 
     for i in priced:
         p = players[i]

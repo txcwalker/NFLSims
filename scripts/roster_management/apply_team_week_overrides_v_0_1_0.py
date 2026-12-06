@@ -57,10 +57,19 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 from src.data_pipeline.week_roster_v_0_1_0 import is_player_row  # noqa: E402
 from roster_feed_v_0_1_0 import read_rows, match_key  # noqa: E402
 from build_2026_rosters_v_0_1_0 import load_skill_dna  # noqa: E402
-from apply_sheet_helpers_v_0_1_0 import apply_sheet_to_traits, POS_ORDER, ZONE_COL_MAP  # noqa: E402
+from apply_sheet_helpers_v_0_1_0 import apply_sheet_to_traits, POS_ORDER, ZONE_COL_MAP, TUNABLE, SHARE_FIELDS  # noqa: E402
 
 SEASON_ROSTERS_DIR = os.path.join("data", "current_rosters")
 DFS_ROSTERS_DIR = os.path.join("data", "current_rosters", "dfs")
+# Two-store layout (2026-10-28): the base a week compiles from is the DFS blend in dfs_base/ when it
+# exists (refresh --blend-mode two-store), else the single-store current_rosters/ file.
+DFS_BASE_ROSTERS_DIR = os.path.join("data", "current_rosters", "dfs_base")
+
+
+def base_roster_path(team):
+    """Output: path of the live traits file a week sheet is diffed against and compiled on top of."""
+    d = DFS_BASE_ROSTERS_DIR if os.path.isdir(DFS_BASE_ROSTERS_DIR) else SEASON_ROSTERS_DIR
+    return os.path.join(d, f"{team}_traits_2026.json")
 GONE = ("left_team", "cut", "retired")
 
 # The only fields a week sheet can legitimately differ on vs. the season-long
@@ -77,6 +86,12 @@ _BOOKKEEPING_COLS = ("player_name", "team", "pos", "player_id",
                       "roster_slot", "return_week", "note",
                       "dfs_status", "starter_override")
 _TOL = 1e-9
+# Non-share flat stats a sheet carries (catch_rate, cpoe, adot, TTT, ...). Since 2026-10-28
+# build_week_overrides fills these from the live blend, so a sheet value that differs from
+# live is a deliberate edit and is overlaid exactly like a share edit. Looser tolerance
+# than shares: a spreadsheet re-save can reformat a float without anyone editing it.
+EFFICIENCY_COLS = tuple(f for f in TUNABLE if f not in SHARE_FIELDS)
+_EFF_TOL = 1e-6
 
 
 def _atomic_write_json(path, data):
@@ -138,6 +153,11 @@ def _redistribution_only_row(week_row, live_player):
         lv = _live_share_value(live_player, col)
         if wv is not None and (lv is None or abs(wv - lv) >= _TOL):
             out[col] = week_row.get(col)
+    for col in EFFICIENCY_COLS:
+        wv = _f(week_row.get(col))
+        lv = _f(live_player.get(col)) if live_player is not None else None
+        if wv is not None and (lv is None or abs(wv - lv) >= _EFF_TOL):
+            out[col] = week_row.get(col)
     return out
 
 
@@ -195,7 +215,7 @@ def apply_team_week_overrides(week, team):
     team has no season-long traits file or no week sheet yet."""
     week_dir = os.path.join("data", "overrides", "2026", f"week_{week:02d}")
     p = os.path.join(week_dir, f"{team}.csv")
-    season_path = os.path.join(SEASON_ROSTERS_DIR, f"{team}_traits_2026.json")
+    season_path = base_roster_path(team)
     if not os.path.exists(p) or not os.path.exists(season_path):
         return None
 
@@ -220,6 +240,14 @@ def apply_team_week_overrides(week, team):
     ]
 
     updated, created, zeroed = apply_sheet_to_traits(traits, filtered_rows, skill_dna, week)
+    # A hand-edited QB cpoe cell only reaches splits.primary via the generic overlay; the
+    # red-zone / goal-line CPOE (read by the zone-split models) must follow it, or tiny-sample
+    # zone values bypass the edit -- the same trap apply_qb_rate_overrides closes for overrides.
+    for row in filtered_rows:
+        name = traits_by_key.get(match_key(row.get("player_name", "")))
+        if name and "cpoe" in row and traits[name].get("pos") == "QB" and _f(row.get("cpoe")) is not None:
+            for zone in ("redzone", "goalline"):
+                traits[name].setdefault("splits", {}).setdefault(zone, {})["cpoe"] = round(_f(row["cpoe"]), 6)
     apply_qb_rate_overrides(traits, team, week)
 
     data["traits"] = dict(sorted(traits.items(), key=lambda kv: POS_ORDER.get(kv[1].get("pos"), 4)))

@@ -81,7 +81,9 @@ export default function Leverage({
         const median = isFD ? (p.fd_p50 ?? p.fd_score ?? 0) : (p.dk_p50 ?? p.dk_score ?? 0);
         const ceiling = isFD ? (p.fd_p95 ?? median) : (p.dk_p95 ?? median);
         const optimalPct = p.optimal_pct ?? 0;
-        const ownPct = ownershipByKey[`${p.name}_${p.team}`];
+        // A smaller slate carries its own ownership on the row; allSimResults'
+        // numbers are main-slate ones.
+        const ownPct = p.slate_priced ? p.ownership_proj : ownershipByKey[`${p.name}_${p.team}`];
         const leverage = ownPct != null ? parseFloat((optimalPct - ownPct).toFixed(1)) : null;
         const pos = (p.pos || '').replace(/\d/g, '').toUpperCase();
         return {

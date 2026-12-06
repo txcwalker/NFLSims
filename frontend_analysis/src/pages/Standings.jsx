@@ -5,6 +5,8 @@ import LeadersTab from '../components/season2026/LeadersTab';
 import TeamStatsTab from '../components/season2026/TeamStatsTab';
 import MatchupsTab from '../components/season2026/MatchupsTab';
 import TeamsTab from '../components/season2026/TeamsTab';
+import PlayoffPictureTab from '../components/season2026/PlayoffPictureTab';
+import DraftOrderTab from '../components/season2026/DraftOrderTab';
 
 const TEAM_DIVISIONS = {
   BUF: ['AFC', 'East'], MIA: ['AFC', 'East'], NE: ['AFC', 'East'], NYJ: ['AFC', 'East'],
@@ -17,7 +19,7 @@ const TEAM_DIVISIONS = {
   ARI: ['NFC', 'West'], LA: ['NFC', 'West'], SF: ['NFC', 'West'], SEA: ['NFC', 'West'],
 };
 
-const SUB_TABS = ['Standings', 'Leaders', 'Team Stats', 'Matchups', 'Teams'];
+const SUB_TABS = ['Standings', 'Playoff Picture', 'Draft Order', 'Leaders', 'Team Stats', 'Matchups', 'Teams'];
 
 // Same 5-tab shell as the "2026 Rest of Season" page (Season2026.jsx), but
 // showing real, actual 2026 stats to date instead of a simulated
@@ -33,16 +35,31 @@ function Standings({ initialTab, initialPos, initialView, initialCat }) {
   const [leaders, setLeaders] = useState(null);
   const [matchups, setMatchups] = useState(null);
   const [teams, setTeams] = useState(null);
+  const [picture, setPicture] = useState(null);
+  const [draft, setDraft] = useState(null);
 
-  useEffect(() => {
-    async function loadAll() {
-      const [s, ts, l, m, t] = await Promise.all([
+  const [currentWeek, setCurrentWeek] = useState(null);
+  const [updatedAt, setUpdatedAt] = useState(null);   // epoch seconds of the last report rebuild
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState(null);
+
+  // Loads every report from the API into state (used on mount and after a refresh).
+  const loadAll = async () => {
+    {
+      const [s, ts, l, m, t, pp, dr, st] = await Promise.all([
         ApiService.getSeason2026CurrentStandings(),
         ApiService.getSeason2026CurrentTeamStats(),
         ApiService.getSeason2026CurrentLeaders(),
         ApiService.getSeason2026CurrentMatchups(),
         ApiService.getSeason2026CurrentTeams(),
+        ApiService.getSeason2026CurrentPlayoffPicture(),
+        ApiService.getSeason2026CurrentDraftOrder(),
+        ApiService.getSeason2026CurrentStatus(),
       ]);
+      setUpdatedAt(st?.updated_at || null);
+      setCurrentWeek(st?.current_week || null);
+      setPicture(pp || { conferences: {} });
+      setDraft(dr || { rows: [] });
       setStandings((s || []).map(t => ({ ...t, Conference: t.Conference || TEAM_DIVISIONS[t.Team]?.[0], Division: t.Division || TEAM_DIVISIONS[t.Team]?.[1] })));
       setTeamStats(ts || []);
       setLeaders(l || { overall: {}, rookies: {} });
@@ -50,17 +67,46 @@ function Standings({ initialTab, initialPos, initialView, initialCat }) {
       setTeams(t || {});
       setLoading(false);
     }
-    loadAll();
-  }, []);
+  };
+
+  useEffect(() => { loadAll(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Rebuilds the real-results reports on the server (~5 s), then reloads everything.
+  const refresh = async () => {
+    setRefreshing(true);
+    setRefreshError(null);
+    try {
+      await ApiService.refreshSeason2026Current();
+      await loadAll();
+    } catch (e) {
+      setRefreshError(e.message || 'Refresh failed');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const updatedLabel = updatedAt
+    ? new Date(updatedAt * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : null;
 
   return (
     <div>
       <div style={{ marginBottom: '20px' }}>
-        <h1 style={{ fontSize: '24px' }}>Current Season (2026)</h1>
+        <h1 style={{ fontSize: '24px' }}>Current Season (2026){currentWeek ? <span style={{ color: 'var(--accent-cyan)' }}> · Week {currentWeek}</span> : null}</h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '13px' }}>
           Real, actual stats to date -- not a projection. Matchups shows the current week's game(s) from the same
           per-week sim the DFS site uses.
         </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '6px' }}>
+          <button type="button" className="tab-btn" onClick={refresh} disabled={refreshing}
+            title="Re-pull real results and rebuild standings, playoff picture, draft order, leaders and team stats">
+            {refreshing ? 'Refreshing…' : '↻ Refresh data'}
+          </button>
+          <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+            {updatedLabel ? `Data last rebuilt ${updatedLabel}` : 'Data not built yet'}
+          </span>
+          {refreshError && <span style={{ fontSize: '12px', color: 'var(--accent-red)' }}>{refreshError}</span>}
+        </div>
       </div>
 
       <div className="tabs-container">
@@ -74,6 +120,8 @@ function Standings({ initialTab, initialPos, initialView, initialCat }) {
       ) : (
         <>
           {subTab === 'Standings' && <StandingsTab standings={standings} showProjections={false} />}
+          {subTab === 'Playoff Picture' && <PlayoffPictureTab picture={picture} />}
+          {subTab === 'Draft Order' && <DraftOrderTab draft={draft} />}
           {subTab === 'Leaders' && <LeadersTab leaders={leaders} initialPos={initialPos} initialView={initialView} initialCat={initialCat} />}
           {subTab === 'Team Stats' && <TeamStatsTab teamStats={teamStats} />}
           {subTab === 'Matchups' && <MatchupsTab matchups={matchups} />}

@@ -77,6 +77,13 @@ def _cache_is_stale(cache_paths, input_globs):
                 return True
     return False
 
+# 2026-11-07 (Cam): the playoff stage below is RETIRED as a source of odds. It decided every game by the MAJORITY of 11
+# random draws, which turns a 65% favorite into an 85% one (Cincinnati showed an 81% title chance). Playoff odds,
+# division odds, seeds and the expected record now come from build_rest_of_season_picture_2026.py (single draw per
+# game, NFL.com tiebreakers, engine-simulated playoff pairs) and are merged into season_summaries_2026.csv by it.
+# Set NFLSIM_LEGACY_PLAYOFFS=1 to run the old bracket anyway (slow: it simulates playoff pairs from scratch).
+RUN_LEGACY_PLAYOFFS = os.environ.get("NFLSIM_LEGACY_PLAYOFFS", "0") == "1"
+
 # Matchup Cache for Playoff simulations to avoid repeating 1000-sim batches
 PLAYOFF_MATCHUP_CACHE = {}
 
@@ -102,11 +109,11 @@ def simulate_matchup_cached(away, home):
     return results
 
 def run_playoff_game(away, home):
-    """Simulates a single playoff matchup, sampling 11 games to find the winner."""
+    """Simulates a single playoff matchup with ONE random draw from the matchup's simulated games."""
     results = simulate_matchup_cached(away, home)
 
-    # Sample 11 outcomes
-    samples = random.sample(results, 11)
+    # One draw = the winner at exactly the simulated win probability (was 11 draws + majority vote)
+    samples = random.sample(results, 1)
 
     away_wins = sum(1 for r in samples if r['away_score'] > r['home_score'])
     home_wins = sum(1 for r in samples if r['home_score'] > r['away_score'])
@@ -264,7 +271,19 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
     cache_paths = [games_cache_path, players_cache_path]
     stale = _cache_is_stale(cache_paths, cache_input_globs)
 
+    # 2b. ONE SET OF SIMS (2026-11-06, Cam): the current week's games take the DFS sim rows
+    # (injury-adjusted week rosters, 10k iterations sampled down to `iterations`) instead of the
+    # season-long "everyone healthy" tree, so Rest of Season, the DFS site and Current Season agree.
+    # Runs on disk BEFORE the big frames are loaded (loading the 9M-row players file twice ran the
+    # first refresh out of memory) and is a cheap check when already in sync. Future weeks still use
+    # the season-long tree -- see scripts/simulation_runners/dfs_week_overlay.py.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from dfs_week_overlay import sync_current_week
+    from future_qb_overrides_2026 import patch_cache as patch_future_qb_overrides, rosters_dir_for_game as future_qb_tree
+
     if not stale:
+        sync_current_week(current_week, iterations)
+        patch_future_qb_overrides(current_week, iterations)   # known future QB changes (e.g. BAL wk10-13)
         print("Loading pre-simulated season results from Parquet cache...")
         all_games_df = pd.read_parquet(games_cache_path)
         all_players_df = pd.read_parquet(players_cache_path)
@@ -318,6 +337,8 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
                 rosters_dir = wk_dir
             else:
                 rosters_dir = "data/current_rosters"
+                if wk > current_week:   # known future QB change (future_qb_overrides_2026.csv) -> per-game tree
+                    rosters_dir = future_qb_tree(game_id, away, home, wk) or rosters_dir
                 if not week_tree_missing_warned and WEEK_AWARE_ROSTERS:
                     print("  (week roster trees not found -- using season-long rosters. "
                           "Run build_season_week_rosters_v_0_1_0.py for week-aware sims.)")
@@ -350,6 +371,14 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
         all_games_df.to_parquet(games_cache_path, index=False)
         all_players_df.to_parquet(players_cache_path, index=False)
         print("Saved simulation results to Parquet cache.")
+        # Overlay the DFS week on disk with the in-memory copies released first, then reload.
+        del all_games_df, all_players_df, all_games_list, all_players_list
+        import gc
+        gc.collect()
+        sync_current_week(current_week, iterations)
+        patch_future_qb_overrides(current_week, iterations)
+        all_games_df = pd.read_parquet(games_cache_path)
+        all_players_df = pd.read_parquet(players_cache_path)
 
     # 3. RE-STRUCTURE DATA FOR FAST RETRIEVAL
     # Convert games df to a nested dictionary grouped by game_id for sampling
@@ -419,12 +448,12 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
                 avg_away_score, avg_home_score = away_score, home_score
             else:
                 outcomes = data['outcomes']
-                # Sample 11 outcomes
-                samples = random.sample(outcomes, 11)
+                # One random draw per game (2026-11-07: was 11 draws + majority vote, which exaggerated favorites)
+                samples = random.sample(outcomes, 1)
                 away_wins = sum(1 for r in samples if r['away_score'] > r['home_score'])
                 home_wins = sum(1 for r in samples if r['home_score'] > r['away_score'])
-                avg_away_score = sum(r['away_score'] for r in samples) / 11.0
-                avg_home_score = sum(r['home_score'] for r in samples) / 11.0
+                avg_away_score = sum(r['away_score'] for r in samples) / float(len(samples))
+                avg_home_score = sum(r['home_score'] for r in samples) / float(len(samples))
 
             # Determine game winner and update record
             if away_wins > home_wins:
@@ -507,6 +536,9 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
             # Track Made Playoffs
             for team in seeds_list:
                 playoff_tracking[team]['made_playoffs'] += 1
+
+        if not RUN_LEGACY_PLAYOFFS:
+            continue   # playoff odds come from build_rest_of_season_picture_2026.py now (see RUN_LEGACY_PLAYOFFS)
 
         # 7. RUN PLAYOFF SIMULATOR FOR THIS SEASON
         for conf in ['AFC', 'NFC']:
@@ -629,10 +661,22 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
     # involved (Cam's request, 2026-08-16).
     team_expected_wins = {team: 0.0 for team in TEAM_DIVISIONS}
     team_game_counts = {team: 0 for team in TEAM_DIVISIONS}
-    for g in game_win_rates.values():
-        tie_pct = max(0.0, 100.0 - g['away_win_pct'] - g['home_win_pct'])
-        team_expected_wins[g['away']] += (g['away_win_pct'] + 0.5 * tie_pct) / 100.0
-        team_expected_wins[g['home']] += (g['home_win_pct'] + 0.5 * tie_pct) / 100.0
+    for game_id, g in game_win_rates.items():
+        real = real_result_by_game_id.get(game_id)
+        if real is not None:
+            # Completed game: the REAL result counts (1 / 0, tie 0.5 each), not the sim's win
+            # probability. Before 2026-11-06 this loop used the sim rate for every game, so the
+            # page's W-L ignored real results (PIT showed 8.0-9.0 while 6-2 with 9 games left).
+            if real['winner'] == 'TIE':
+                a_win = h_win = 0.5
+            else:
+                a_win, h_win = (1.0, 0.0) if real['winner'] == g['away'] else (0.0, 1.0)
+            team_expected_wins[g['away']] += a_win
+            team_expected_wins[g['home']] += h_win
+        else:
+            tie_pct = max(0.0, 100.0 - g['away_win_pct'] - g['home_win_pct'])
+            team_expected_wins[g['away']] += (g['away_win_pct'] + 0.5 * tie_pct) / 100.0
+            team_expected_wins[g['home']] += (g['home_win_pct'] + 0.5 * tie_pct) / 100.0
         team_game_counts[g['away']] += 1
         team_game_counts[g['home']] += 1
 
@@ -875,7 +919,7 @@ def simulate_full_season_and_playoffs(iterations=1000, num_seasons=100):
     # 10. RENDER STANDINGS MD BY DIVISION/CONFERENCE (Using Median Records)
     standings_md = f"# 🏆 NFL {SIM_YEAR} Expected Standings & Playoff Probabilities\n"
     standings_md += f"**Calculated from expected records & playoff brackets simulated across {num_seasons} seasons**\n"
-    standings_md += f"*(Traditional W/L outcomes sampled via 11-game sets per matchup. Standing records show Medians)*\n\n"
+    standings_md += f"*(W/L outcomes: one random simulated game per matchup. Playoff-odds columns are 0 here unless NFLSIM_LEGACY_PLAYOFFS=1; the real odds live in season_summaries_2026.csv via build_rest_of_season_picture_2026.py. Standing records show Medians)*\n\n"
 
     for conf in ['AFC', 'NFC']:
         standings_md += f"## {conf} Conference\n\n"

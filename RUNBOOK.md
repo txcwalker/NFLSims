@@ -1,6 +1,6 @@
 # RUNBOOK.md — Recurring Manual Operations
 
-# Status: live | 2026-10-08
+# Status: live | 2026-11-10
 
 The chores that currently have to be run **by hand** to keep the NFL sims, DFS
 projections, and ownership model current during the season. These are
@@ -28,10 +28,11 @@ Run top to bottom. Order matters: each group feeds the next.
 
 | # | Task | How | Mode | Depends on |
 |---|---|---|---|---|
-| A1 | Refresh player/team DNA from last week's real PBP + NGS | `scripts/roster_management/refresh_weekly_dna_v_0_1_0.py 2026 <W-1>` | manual | nflverse has published `<W-1>` data | (also rewrites the two files in A1b)
+| A1 | Refresh player/team DNA from last week's real PBP + NGS. **Keep `--blend-mode two-store`**: without it only the season-long store updates and the DFS week is built from a stale `dfs_base` | `scripts/roster_management/refresh_weekly_dna_v_0_1_0.py 2026 <W-1> --blend-mode two-store` | manual | nflverse has published `<W-1>` data | (also rewrites the two files in A1b)
 | A1b | Refresh ONLY live team PROE (nflverse `pass_oe`) + team pace / no-huddle tendencies -- same files A1 writes, for a standalone re-pull | `scripts/roster_management/refresh_live_proe_v_0_1_0.py 2026 <W-1>` then `scripts/roster_management/refresh_team_pace_v_0_1_0.py 2026 <W-1>` (writes `data/dna/proe_live_2026.json`, `data/dna/team_pace_2026.json`) | manual | nflverse has published `<W-1>` data |
 | A2 | Rebuild real season-to-date standings / stats / leaders (Current Season page) | `scripts/simulation_runners/build_actual_season_stats_2026.py` | manual | — |
-| A3 | Rerun the rest-of-season sim + all season reports | `scripts/simulation_runners/regenerate_2026_reports.py` (slow; always use this, never `run_full_season_sim_2026.py` alone) | manual | A1 |
+| A3 | Rerun the rest-of-season sim + all season reports + playoff/draft odds (Rest of Season page, Home page odds). ~30-57 min | `scripts/simulation_runners/refresh_rest_of_season_2026.py` (NOT `regenerate_2026_reports.py`, which skips the picture build and leaves playoff/bye/champion odds and the Playoff Picture / Draft Order tabs stale; never `run_full_season_sim_2026.py` alone) | manual | A1, C3 (so the current week's DFS sim is overlaid) |
+| A4 | Refresh the 4th Down Explorer "Browse All" index (adds newly completed games, a few minutes). Use `--rebuild` after any change to `decision_engine.py`, `espn_adapter.py` or `conversion_gains.json` | `scripts/audit/fourth_down/build_fourth_down_index.py [--rebuild]` (writes gitignored `data/fourth_down_index/2026.json`; the tab's own refresh button does the same) | manual | games final on ESPN |
 
 ### B. Ownership model (retrain on the newest settled slates)
 
@@ -51,7 +52,8 @@ Run top to bottom. Order matters: each group feeds the next.
 | C1a | Hand-check the `<W>` share sheets: every column sums to 1.0, no out/practice-squad player holds share, review SPIKE flags (C1 now normalizes shares automatically) | `scripts/roster_management/audit_week_shares_v_0_1_0.py <W> [TEAM] [--flags-only]` | manual | C1 |
 | C2 | Compile the sheets into the DFS roster tree (also applies the hand-edited `data/overrides/2026/qb_rate_overrides.csv` -- QB cpoe / air yards / sack / scramble overrides) | `scripts/roster_management/apply_team_week_overrides_v_0_1_0.py <W>` | manual | C1 |
 | C3 | Run the week sim (feeds optimizers + ownership inputs) | `scripts/simulation_runners/run_week_sim_2026.py <W>` (10k iterations default) | manual | C2 |
-| C4 | **Shortcut for A1 + C1 → C3 + verify.** One command: refresh DNA through `<W-1>`, build sheets, compile rosters, run the sim, confirm the DFS API lists week `<W>` (flags `--skip-refresh`, `--skip-sim`). The DFS site picks the week up on its own: `/api/weeks` lists every week that has both `dfs_week_N_*.parquet` files, so no code edit or restart is needed (hardcoded list removed 2026-10-13) | `scripts/roster_management/setup_week_v_0_1_0.py <W>` | manual | nflverse has published `<W-1>` data |
+| C4 | **Shortcut for A1 + C1 → C3 + verify.** One command: refresh DNA through `<W-1>`, build sheets, compile rosters, run the sim, confirm the DFS API lists week `<W>` (flags `--skip-refresh`, `--skip-sim`). The DFS site picks the week up on its own: `/api/weeks` lists every week that has both `dfs_week_N_*.parquet` files, so no code edit or restart is needed (hardcoded list removed 2026-10-13) | `scripts/roster_management/setup_week_v_0_1_0.py <W>` (refreshes with `--blend-mode two-store` and aborts via `check_store_freshness()` if the season-long or `dfs_base` store has `max_week` below `<W-1>`; if you skip `setup_week`, check `max_week` in all three roster stores yourself) | manual | nflverse has published `<W-1>` data |
+| C5 | **Quick site refresh after any week sim or resim** (seconds): copy the current week's DFS rows into the season parquets, then rebuild the Matchups file so Rest of Season / Current Season show the same week-`<W>` numbers as the DFS site. Standings and odds still need A3 | `scripts/simulation_runners/dfs_week_overlay.py` then `scripts/simulation_runners/generate_matchup_win_probabilities_2026.py` | manual | C3 (or a D1 resim) |
 
 ---
 
@@ -59,9 +61,9 @@ Run top to bottom. Order matters: each group feeds the next.
 
 | # | Task | How | Mode | Depends on |
 |---|---|---|---|---|
-| D1 | **Injury news**: check practice reports / designations, then set Active/Inactive | Check the news (manual). Toggle in the DFS site's **Game Explorer** (writes the sticky `data/overrides/2026/dfs_status_ledger.json`). Then C1 → C2 for the week, and `resim_games_2026.py <W> <AWAY>_<HOME> ...` for affected games only (cheaper than a full C3) | manual | C3 done once this week |
+| D1 | **Injury news**: check practice reports / designations, then set Active/Inactive | Run Tools > **Injury Report**, then clear its **Roster check** notices (stale sims, starting QB, DK-says-out; also `roster_check.py`). IR players stay held until `ir_tracker.py release`. Check the news (manual). Toggle in the DFS site's **Game Explorer** (writes the sticky `data/overrides/2026/dfs_status_ledger.json`). Then C1 → C2 for the week, and `resim_games_2026.py <W> <AWAY>_<HOME> ...` for affected games only (cheaper than a full C3), then C5 so the analytics site's Matchups follow | manual | C3 done once this week |
 | D2 | **Vegas lines**: pull the latest consensus spread / total / moneylines | DFS site navbar **Refresh Vegas** button (`POST /api/refresh_vegas_lines`), which overwrites `data/external/schedule_2026.csv` from nflverse | manual | DFS API (8002) running |
-| D3 | **Pre-lock salary snapshot** (slate days only): freeze DK pool + Vegas as ownership features | `scripts/dfs_ownership/snapshot_slate_salaries.py --week <W>` (`--main` for the classic main slate; `--backfill` if a slate was missed) | manual | D2 (Vegas is read from the schedule CSV) |
+| D3 | **Pre-lock salary snapshot** (slate days only): freeze DK pool + Vegas as ownership features | `scripts/dfs_ownership/snapshot_slate_salaries.py --week <W>` (one run saves showdown, main and smaller Classic slates; no `--main` needed. Rerun before each new lock; locked Classic slates keep their saved prices. Missed a Classic slate: `--backfill --no-showdown`; missed a showdown game: `--backfill --game <AWAY>_<HOME>`. Plain `--backfill` overwrites saved showdown files with a late fetch) | manual | D2 (Vegas is read from the schedule CSV) |
 
 **Game-day order (Thu / Sun / Mon):** D2 → D1 (final inactives ~90 min before kick) → resim affected games → D3 before lock.
 
@@ -82,6 +84,12 @@ Run top to bottom. Order matters: each group feeds the next.
 | # | Task | How | Mode | Depends on |
 |---|---|---|---|---|
 | P1 | Pull Kalshi / Polymarket NFL game prices | **Not built.** Design options in `docs/implementation_plans/sim_vs_market_comparison_plan.md` (Option C) | automated (target: hourly, daily minimum) | — |
+
+The analytics Home page's **Awards Watch** (MVP / OPOY / ROY) is built to show this feed (`AwardsWatch.jsx`); until P1 exists it shows "Odds feed not connected yet."
+
+| # | Task | How | Mode | Depends on |
+|---|---|---|---|---|
+| P2 | Weekly **Featured article** on the analytics Home page (hand-written piece on a key decision from a recent game) | **Not built.** `FeaturedArticle.jsx` takes an `article` prop; Phase 2 (markdown store + API endpoint) is not written, so the slot shows its placeholder | manual (writing) | — |
 
 Must be **automated from day one**. A manual pull defeats the purpose for a price
 that moves. If hourly isn't feasible, daily is the floor.

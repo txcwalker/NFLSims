@@ -36,6 +36,13 @@ export const PAGES = [
     description: 'Integrated match dashboard containing play graphs, stats, 4th down history, and next-play recommendations.'
   },
   {
+    id: 'article-4th-down-evolution',
+    label: 'Draft: Going For It',
+    showInNavbar: false,
+    icon: '📝',
+    description: 'DRAFT, not published -- "The Evolution of Going For It" article, reachable directly for review.'
+  },
+  {
     id: 'historical-lab',
     label: '⚗ Testing Lab',
     showInNavbar: true,

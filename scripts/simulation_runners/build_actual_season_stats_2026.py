@@ -42,7 +42,9 @@ from src.evaluation.player_actuals import refresh_player_actuals, load_player_ac
 from src.nfl_sim.scoring import calculate_fantasy_points  # noqa: E402
 
 SIM_YEAR = 2026
-OUT_DIR = os.path.join("docs", "reports", "season_actuals_2026")
+# Absolute (anchored to this file), so the API can call build() in-process from any cwd.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT_DIR = os.path.join(REPO_ROOT, "docs", "reports", "season_actuals_2026")
 
 TEAM_DIVISIONS = {
     'BUF': ('AFC', 'East'), 'MIA': ('AFC', 'East'), 'NE': ('AFC', 'East'), 'NYJ': ('AFC', 'East'),
@@ -54,6 +56,51 @@ TEAM_DIVISIONS = {
     'ATL': ('NFC', 'South'), 'CAR': ('NFC', 'South'), 'NO': ('NFC', 'South'), 'TB': ('NFC', 'South'),
     'ARI': ('NFC', 'West'), 'LA': ('NFC', 'West'), 'SF': ('NFC', 'West'), 'SEA': ('NFC', 'West'),
 }
+
+def _fmt_record(w, l, t=0):
+    """'6-1' or, with ties, '6-1-1'."""
+    return f"{w}-{l}-{t}" if t else f"{w}-{l}"
+
+
+def _team_form(played_games):
+    """Per-team recent-form and split records from real results.
+
+    Inputs:  played_games -- REG-season games with final scores (schedule rows).
+    Outputs: {team: {'div': [W, L, T], 'conf': [W, L, T], 'results': ['W'|'L'|'T', ...]}}
+             with `results` in chronological order (gameday, then kickoff time).
+    Purpose: feeds the Div / Conf / L4 / Streak columns on the Current Season standings.
+    """
+    form = {team: {'div': [0, 0, 0], 'conf': [0, 0, 0], 'results': []} for team in TEAM_DIVISIONS}
+    idx = {'W': 0, 'L': 1, 'T': 2}
+    for _, g in played_games.sort_values(['gameday', 'gametime']).iterrows():
+        away, home = g['away_team'], g['home_team']
+        if g['away_score'] > g['home_score']:
+            away_res, home_res = 'W', 'L'
+        elif g['home_score'] > g['away_score']:
+            away_res, home_res = 'L', 'W'
+        else:
+            away_res = home_res = 'T'
+        same_conf = TEAM_DIVISIONS[away][0] == TEAM_DIVISIONS[home][0]
+        for team, res in ((away, away_res), (home, home_res)):
+            form[team]['results'].append(res)
+            if bool(g['div_game']):
+                form[team]['div'][idx[res]] += 1
+            if same_conf:
+                form[team]['conf'][idx[res]] += 1
+    return form
+
+
+def _streak(results):
+    """Current streak from chronological results: 'W3', 'L1', 'T1' ('' if no games)."""
+    if not results:
+        return ''
+    last, n = results[-1], 0
+    for r in reversed(results):
+        if r != last:
+            break
+        n += 1
+    return f"{last}{n}"
+
 
 def build_standings(played_games):
     stats = {
@@ -96,11 +143,24 @@ def build_standings(played_games):
                 stats[home]['div_wins'] += 0.5
                 stats[home]['div_losses'] += 0.5
 
+    form = _team_form(played_games)
     rows = []
     for team, s in stats.items():
         conf, div = TEAM_DIVISIONS[team]
+        f = form[team]
+        l4 = f['results'][-4:]
         rows.append({
             'Team': team, 'Conference': conf, 'Division': div,
+            # Real records as display strings ('6-1', or '6-1-1' with a tie) plus the
+            # Div/Conf/L4/Streak form columns the Current Season standings show.
+            'Record': _fmt_record(int(s['wins'] - s['ties'] / 2), int(s['losses'] - s['ties'] / 2), int(s['ties'])),
+            'Div_Record': _fmt_record(*f['div']),
+            'Conf_Record': _fmt_record(*f['conf']),
+            'L4_Record': _fmt_record(l4.count('W'), l4.count('L'), l4.count('T')),
+            'Streak': _streak(f['results']),
+            # Numeric conference record (W, L, T) for seeding / tiebreak work.
+            'Conf_W': f['conf'][0], 'Conf_L': f['conf'][1], 'Conf_T': f['conf'][2],
+            'Div_W': f['div'][0], 'Div_L': f['div'][1], 'Div_T': f['div'][2],
             'Wins_Expected': s['wins'], 'Losses_Expected': s['losses'],
             'PF_Avg': s['pf'], 'PA_Avg': s['pa'],
             'Div_Wins_Avg': s['div_wins'], 'Div_Losses_Avg': s['div_losses'],
@@ -240,7 +300,7 @@ def build_leaders(totals, ngs_passing, ngs_receiving):
     }
 
 
-def build_teams_data(totals):
+def build_teams_data(totals, ngs_passing=None, ngs_receiving=None):
     """Per-team usage boards, same shape TeamsTab already renders. Field
     names deliberately keep the existing '_p50' suffix (originally meaning
     "simulated median") purely so the shared TeamsTab component can render
@@ -249,7 +309,17 @@ def build_teams_data(totals):
 
     Rushing board = non-QB players with carries (QB rushing lives on the QB board, as
     before); targets board = every non-QB with a target.
+
+    Also carries the same extra stats the Leaders tab shows (fumbles, sacks, air yards,
+    ADOT; None when a player has no Next Gen Stats row) so the Teams tab can match it.
     """
+    pass_adot = _ngs_adot(ngs_passing) if ngs_passing is not None else {}
+    rec_adot = _ngs_adot(ngs_receiving) if ngs_receiving is not None else {}
+
+    def air(adot, volume):
+        """(adot, total air yards) rounded, or (None, None) when NGS has no value."""
+        return (round(adot, 1), round(adot * float(volume), 1)) if adot is not None else (None, None)
+
     teams = {}
     for team in TEAM_DIVISIONS:
         t = totals[totals['team'] == team]
@@ -260,20 +330,26 @@ def build_teams_data(totals):
         usage_rushing = [{
             'Player': r['player_name'], 'Pos': r['position'],
             'rAtt_p50': round(float(r['rAtt']), 1), 'rYds_p50': round(float(r['rYds']), 1),
-            'rTD_p50': round(float(r['rTD']), 1),
+            'rTD_p50': round(float(r['rTD']), 1), 'fumbles_p50': round(float(r['fumbles']), 1),
             'std_score_p50': calculate_fantasy_points(_stat_line(r), 'STD'),
         } for _, r in team_rush.iterrows()]
 
-        usage_targets = [{
-            'Player': r['player_name'], 'Pos': r['position'],
-            'targets_p50': round(float(r['targets']), 1), 'rec_p50': round(float(r['rec']), 1),
-            'recYds_p50': round(float(r['recYds']), 1), 'recTD_p50': round(float(r['recTD']), 1),
-            'std_score_p50': calculate_fantasy_points(_stat_line(r), 'STD'),
-        } for _, r in team_rec.iterrows()]
+        usage_targets = []
+        for _, r in team_rec.iterrows():
+            adot, air_yds = air(rec_adot.get(r['player_id']), r['targets'])
+            usage_targets.append({
+                'Player': r['player_name'], 'Pos': r['position'],
+                'targets_p50': round(float(r['targets']), 1), 'rec_p50': round(float(r['rec']), 1),
+                'recYds_p50': round(float(r['recYds']), 1), 'recTD_p50': round(float(r['recTD']), 1),
+                'fumbles_p50': round(float(r['fumbles']), 1),
+                'air_yards_p50': air_yds, 'adot_p50': adot,
+                'std_score_p50': calculate_fantasy_points(_stat_line(r), 'STD'),
+            })
 
         usage_qb = []
         for _, p in team_pass.iterrows():
             stats = _stat_line(p)
+            adot, air_yds = air(pass_adot.get(p['player_id']), p['pAtt'])
             usage_qb.append({
                 'Player': p['player_name'], 'Slot': '',
                 'pAtt_p50': round(float(p['pAtt']), 1), 'pCmp_p50': round(float(p['pCmp']), 1),
@@ -282,6 +358,9 @@ def build_teams_data(totals):
                 'int_p50': round(float(p['int']), 1),
                 'rAtt_p50': round(float(p['rAtt']), 1), 'rYds_p50': round(float(p['rYds']), 1),
                 'rTD_p50': round(float(p['rTD']), 1),
+                'fumbles_p50': round(float(p['fumbles']), 1),
+                'sacks_taken_p50': round(float(p['sacks_taken']), 1),
+                'air_yards_p50': air_yds, 'adot_p50': adot,
                 'std_score_p50': calculate_fantasy_points(stats, 'STD'),
                 'dk_score_p50': calculate_fantasy_points(stats, 'DK'),
             })
@@ -296,6 +375,69 @@ def build_teams_data(totals):
             # projected schedule.
         }
     return teams
+
+
+def build_playoff_outputs(played, current_week):
+    """Playoff seeding ("if the season ended today") and draft order from real results.
+
+    Inputs:  played -- REG-season games with final scores (away_team, home_team,
+             away_score, home_score); current_week -- int, stamped as `as_of_week`.
+    Outputs: (playoff_picture, draft_order) -- JSON-ready dicts, written by build().
+    Purpose: feeds the Current Season "Playoff Picture" and "Draft Order" tabs. All
+             tiebreak logic lives in src/standings/tiebreakers.py (NFL.com procedures);
+             this function only attaches display fields (records, games back, flags).
+    """
+    from src.standings.tiebreakers import League, conference_picture, draft_order
+
+    games = [(g['away_team'], g['home_team'], int(g['away_score']), int(g['home_score']))
+             for _, g in played.iterrows()]
+    lg = League(games, TEAM_DIVISIONS)
+
+    def team_row(team):
+        w, l, t = lg.record(team)
+        cw, cl, ct = lg.record(team, set(lg.conference_teams(lg.conf(team))))
+        dw, dl, dt = lg.record(team, {u for u in lg.teams if lg.div(u) == lg.div(team)})
+        sos = lg.strength_of_schedule(team)
+        return {
+            'team': team, 'conference': lg.conf(team), 'division': lg.div(team)[1],
+            'record': _fmt_record(w, l, t), 'w': w, 'l': l, 't': t,
+            'pct': round(float(lg.pct(team) or 0), 3),
+            'conf_record': _fmt_record(cw, cl, ct), 'div_record': _fmt_record(dw, dl, dt),
+            'pf': lg.points_for(team), 'pa': lg.points_against(team),
+            'sos': round(float(sos), 3) if sos is not None else None,
+        }
+
+    picture = {'as_of_week': int(current_week), 'conferences': {}}
+    playoff_teams = []
+    for conf in ('AFC', 'NFC'):
+        pic = conference_picture(lg, conf)
+        rows = []
+        for r in pic['seeds'] + pic['others']:
+            row = team_row(r['team'])
+            row.update({'seed': r['seed'], 'division_winner': r['division_winner'],
+                        'in_playoffs': r['seed'] <= len(pic['seeds']), 'reason': r['reason'],
+                        'coin_toss': bool(r['reason'] and 'coin toss' in r['reason'])})
+            rows.append(row)
+        # Games back of the last wild-card seed (7th): half the (wins gap + losses gap).
+        last = next(r for r in rows if r['seed'] == len(pic['seeds']))
+        for r in rows:
+            gb = ((last['w'] + last['t'] / 2) - (r['w'] + r['t'] / 2)
+                  + (r['l'] + r['t'] / 2) - (last['l'] + last['t'] / 2)) / 2
+            r['gb_last_seed'] = gb
+        picture['conferences'][conf] = {
+            'rows': rows,
+            'division_orders': pic['division_orders'],
+        }
+        playoff_teams += [r['team'] for r in rows if r['in_playoffs']]
+
+    picks = []
+    for r in draft_order(lg, playoff_teams):
+        row = team_row(r['team'])
+        row.update({'pick': r['pick'], 'tiebreak': r['tiebreak'],
+                    'in_playoffs': r['team'] in playoff_teams,
+                    'coin_toss': bool(r['tiebreak'] and 'coin toss' in r['tiebreak'])})
+        picks.append(row)
+    return picture, {'as_of_week': int(current_week), 'rows': picks}
 
 
 def build():
@@ -317,7 +459,7 @@ def build():
 
     team_stats_rows = build_team_stats(totals, standings_rows)
     leaders = build_leaders(totals, passing, receiving)
-    teams_data = build_teams_data(totals)
+    teams_data = build_teams_data(totals, passing, receiving)
 
     os.makedirs(OUT_DIR, exist_ok=True)
     pd.DataFrame(standings_rows).to_csv(os.path.join(OUT_DIR, 'standings.csv'), index=False)
@@ -326,7 +468,13 @@ def build():
         json.dump(leaders, f)
     with open(os.path.join(OUT_DIR, 'teams_data.json'), 'w', encoding='utf-8') as f:
         json.dump(teams_data, f)
-    print(f"Wrote standings.csv, team_stats.csv, leaders.json, teams_data.json to {OUT_DIR}/")
+    picture, draft = build_playoff_outputs(played, current_week)
+    with open(os.path.join(OUT_DIR, 'playoff_picture.json'), 'w', encoding='utf-8') as f:
+        json.dump(picture, f)
+    with open(os.path.join(OUT_DIR, 'draft_order.json'), 'w', encoding='utf-8') as f:
+        json.dump(draft, f)
+    print(f"Wrote standings.csv, team_stats.csv, leaders.json, teams_data.json, "
+          f"playoff_picture.json, draft_order.json to {OUT_DIR}/")
 
 
 if __name__ == '__main__':

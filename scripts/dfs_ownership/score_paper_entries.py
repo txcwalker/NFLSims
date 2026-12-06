@@ -42,6 +42,7 @@ import argparse
 import glob
 import json
 import os
+import random
 import sys
 from collections import defaultdict
 
@@ -53,6 +54,7 @@ from scripts.dfs_ownership.standings_parser import (  # noqa: E402
     parse_filename, read_standings, actual_scores_from_summary, player_key,
 )
 from src.api.lineup_stats import get_default_payout_structure  # noqa: E402
+from scripts.dfs_ownership.snapshot_contest_payouts import contest_slug  # noqa: E402
 # saved_payout_table lived here until 2026-09-29; moved to sim_replay_store so
 # the Sim Replays page can price real ranks on the same saved DK table.
 from src.api.sim_replay_store import get_real_dk_scores_for_week, saved_payout_table as _saved_payout_table  # noqa: E402
@@ -60,6 +62,23 @@ from src.api.sim_replay_store import get_real_dk_scores_for_week, saved_payout_t
 BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ARCHIVE = os.path.join(BASE, "data", "dfs_ownership")
 OUT_DIR = os.path.join(ARCHIVE, "_processed")
+
+
+def _loose_key(key: tuple) -> tuple:
+    """player_key tuple -> same key with apostrophes dropped from the name part
+    (DK writes "Tre' Harris", our roster/ESPN-side names often "Tre Harris").
+    Added 2026-10-14: this was silently scoring such players 0 in the
+    "no settled score ... (treated as 0)" path."""
+    return (str(key[0]).replace("'", ""), key[1])
+
+
+def _with_loose_keys(scores: dict) -> dict:
+    """Copy of a {player_key: score} map that also answers to each key's
+    apostrophe-free spelling (exact keys always win). Cheap: ~300 keys."""
+    out = dict(scores)
+    for k, v in scores.items():
+        out.setdefault(_loose_key(k), v)
+    return out
 
 
 def _lineup_actual_score(players: list, real_scores: dict, csv_scores: dict) -> tuple[float, list[str]]:
@@ -78,11 +97,16 @@ def _lineup_actual_score(players: list, real_scores: dict, csv_scores: dict) -> 
     found in NEITHER source -- scored 0 in the total, surfaced so a missing
     match doesn't silently look like "played and busted"])."""
     total, missing = 0.0, []
+    real_scores, csv_scores = _with_loose_keys(real_scores), _with_loose_keys(csv_scores)
     for p in players:
         key = player_key(p.get("name", ""), p.get("team", ""), p.get("pos", ""), normalize_player_name)
         base = real_scores.get(key)
         if base is None:
             base = csv_scores.get(key)
+        if base is None:  # apostrophe spelling differs between sources ("Tre Harris" vs DK's "Tre' Harris")
+            base = real_scores.get(_loose_key(key))
+            if base is None:
+                base = csv_scores.get(_loose_key(key))
         if base is None:
             missing.append(p.get("name", "?"))
             base = 0.0
@@ -277,6 +301,70 @@ def process_slate(folder: str, own_actuals: pd.DataFrame | None) -> list[dict]:
                 "total_salary": model.get("total_salary"), "over_salary_cap": model.get("over_salary_cap"),
                 "players": json.dumps([p.get("name") for p in e.get("players", [])]),
             })
+
+    # Contests with no standings CSV of their own (never entered, so DK won't
+    # export the field) can be graded against ANOTHER contest's field from the
+    # same slate, configured in <slate>/proxy_fields.json (2026-10-14, Wk5
+    # Slant -> Wildcat). An APPROXIMATION: our lineup's rank in the proxy field
+    # is converted to a percentile, mapped to the same percentile of the real
+    # contest's field size, and priced on that contest's saved payout table.
+    # Rows carry field_source="proxy:<csv>" so they can't pass as real finishes.
+    proxy_path = os.path.join(folder, "proxy_fields.json")
+    proxy_cfg = json.load(open(proxy_path)) if os.path.exists(proxy_path) else {}
+    for name in list(by_contest):
+        cfg = proxy_cfg.get(contest_slug(str(name))) if name not in settled_contests else None
+        if not cfg:
+            continue
+        entries_df, dk_summary = read_standings(os.path.join(folder, cfg["field"] + ".csv"))
+        csv_scores = actual_scores_from_summary(dk_summary, normalize_player_name)
+        field_points = entries_df["points"].dropna().values
+        proxy_n = len(field_points)
+        meta = parse_filename(cfg["stem"])
+        payout_doc = json.load(open(os.path.join(folder, "payouts.json"))).get("contests", [])
+        target = next(c for c in payout_doc if c.get("stem") == cfg["stem"])
+        target_n, tiers = int(target["max_entries"]), target["tiers"]
+        group = sorted(by_contest[name], key=lambda x: str(x.get("entry_id")))
+        keep_n = cfg.get("pnl_keep")
+        kept = {x["entry_id"] for x in random.Random(cfg.get("seed", 2026)).sample(group, keep_n)} \
+            if keep_n and len(group) > keep_n else {x["entry_id"] for x in group}
+        for e in group:
+            score, missing = _lineup_actual_score(e.get("players", []), real_scores, csv_scores)
+            if missing:
+                print(f"  {slate_id}/{name}: entry {e.get('entry_id')} -- no settled score for {', '.join(missing)} (treated as 0)")
+            beat = int((field_points < score).sum())
+            tied = int((field_points == score).sum())
+            proxy_rank = proxy_n - beat - tied + 1
+            pct = proxy_rank / proxy_n
+            # "direct": the proxy field IS the priced contest (Slant lineups
+            # graded as Wildcat entries), so use the real rank in that field
+            # and its real size -- no percentile rescaling. A contest's
+            # maximumEntries (4,170) is capacity; the standings hold the
+            # entries that actually existed (3,832).
+            mapped_rank = proxy_rank if cfg.get("direct") else max(1, min(target_n, round(pct * target_n)))
+            payout = next((t["payout"] for t in tiers if t["rank_start"] <= mapped_rank <= t["rank_end"]), 0.0)
+            model = e.get("model") or {}
+            rows.append({
+                "entry_id": e.get("entry_id"), "created_at": e.get("created_at"),
+                "year": e.get("year"), "week": e.get("week"), "slate_id": slate_id,
+                "slate_format": e.get("slate_format"), "source": e.get("source"), "label": e.get("label"),
+                "build_id": e.get("build_id"), "account_id": e.get("account_id"),
+                "contest_name": meta["contest_name"], "entry_fee": meta["entry_fee"], "max_entries": meta["max_entries"],
+                "field_size": proxy_n if cfg.get("direct") else target_n,
+                "predicted_score": model.get("projected_score"), "actual_score": score,
+                "score_diff": round(score - model.get("projected_score", 0), 2) if model.get("projected_score") is not None else None,
+                "predicted_ev_pct": model.get("ev_pct"), "predicted_itm_pct": model.get("itm_pct"),
+                "predicted_top1_pct": model.get("top1_pct"), "predicted_top01_pct": model.get("top01_pct"),
+                "predicted_first_pct": model.get("first_pct"),
+                "actual_rank": mapped_rank, "beat_field_pct": round(100 * beat / proxy_n, 2),
+                "finish_percentile": round(100 * pct, 2),
+                "estimated_payout": payout, "payout_source": "saved_week_table",
+                "field_source": f"proxy:{cfg['field']}", "pnl_excluded": e["entry_id"] not in kept,
+                "total_salary": model.get("total_salary"), "over_salary_cap": model.get("over_salary_cap"),
+                "players": json.dumps([p.get("name") for p in e.get("players", [])]),
+            })
+        settled_contests.add(name)
+        print(f"  {slate_id}/{meta['contest_name']}: {len(group)} entries graded vs PROXY field {cfg['field']} "
+              f"({proxy_n} lineups -> mapped to {target_n}); {len(group) - len(kept)} left out of P&L")
 
     unsettled = set(by_contest) - settled_contests
     for name in unsettled:

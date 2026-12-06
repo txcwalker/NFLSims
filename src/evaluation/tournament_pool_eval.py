@@ -258,6 +258,10 @@ def collect_pool(season, week, lock_ts=None):
         b = optimizer_store.read_build(season, week, s["build_id"])
         if not b:
             continue
+        # Smaller-slate builds (Thanksgiving, Afternoon...) were never entries
+        # against the main-slate field this pool is graded on.
+        if (b.get("slate") or {}).get("secondary"):
+            continue
         ts = _iso_to_ts(b.get("created_at"))
         if lock_ts is not None and ts is not None and ts > lock_ts:
             excluded.append({"build_id": b["build_id"], "created_at": b.get("created_at"),
