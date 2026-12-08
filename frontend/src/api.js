@@ -1053,6 +1053,20 @@ export const ApiService = {
     }
   },
 
+  // ETR projections for one Showdown game, matched to the posted pool.
+  // players: [{ name, team, pos }].
+  async getEtrShowdown(awayTeam, homeTeam, players, week) {
+    try {
+      const res = await fetch(`${API_BASE}/etr/showdown`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ away_team: awayTeam, home_team: homeTeam, players, week }),
+      });
+      return res.ok ? await res.json() : { available: false, reason: `ETR endpoint returned ${res.status}` };
+    } catch {
+      return { available: false, reason: 'Backend unreachable.' };
+    }
+  },
+
   // ── Optimizer weekly working-state persistence (see optimizer_store.py).
   // Light-touch on purpose: one attempt, no retry loop, no sandbox-mode flip.
   // "backend down" and "nothing saved yet" both resolve to {} so the Optimizer

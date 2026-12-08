@@ -63,6 +63,14 @@ export const PAGES = [
     icon: '✧',
     description: 'Single-game Showdown (CPT + 5 FLEX) lineup builder with a leverage dial that trades ceiling for lower total lineup ownership.'
   },
+  {
+    id: 'showdown_optimizer_etr',
+    label: 'ETR Showdown',
+    showInNavbar: true,
+    category: 'tool',
+    icon: '✧',
+    description: 'The Showdown Optimizer fed by ETR (Establish The Run) projections, with its own save slots. Needs an ETR CSV in data/etr/ that covers the game.'
+  },
   // Evaluation dropdown (2026-09-29): one page per model-accuracy grader,
   // all rendered by pages/EvaluationPage.jsx. DFS contest review lives on
   // Sim Replays; paper-trade results on Bankroll.

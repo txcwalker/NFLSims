@@ -2743,6 +2743,27 @@ def get_etr_projections(week: int = Query(..., ge=1, le=22), year: int = 2026):
     return etr_projections.build_payload(week, pool_rows, games)
 
 
+class EtrShowdownPlayer(BaseModel):
+    name: str
+    team: str
+    pos: str
+
+
+class EtrShowdownRequest(BaseModel):
+    away_team: str
+    home_team: str
+    week: Optional[int] = None
+    players: List[EtrShowdownPlayer]
+
+
+@app.post("/api/etr/showdown")
+def get_etr_showdown(req: EtrShowdownRequest):
+    """ETR projections for ONE Showdown game, matched to the posted pool
+    (kickers included) -- see etr_projections.build_showdown_payload."""
+    return etr_projections.build_showdown_payload(
+        req.away_team, req.home_team, [p.dict() for p in req.players], week=req.week)
+
+
 # -------------------------------------------------------------------------
 # BANKROLL ACCOUNTS -- named paper/real buckets a Build (or, for Showdown,
 # a directly-flagged paper entry) tags itself into via account_id, so
@@ -5675,15 +5696,19 @@ def run_simulation(req: SimulationRequest):
     ]
     pcts = np.linspace(0, 100, 101)
     player_percentiles = {}
-    for player_name, group in updated_player_df.groupby("Player"):
+    # Keyed by (Player, Team), NOT Player alone: both teams' DST units carry the
+    # literal name "Defense", so a name-only groupby pooled the two defenses and
+    # gave BOTH the same blended curve (found 2026-12-06: ARI's curve mean 7.43 vs
+    # its own dk_points 4.45; every game's two DSTs had identical percentiles).
+    for (player_name, player_team), group in updated_player_df.groupby(["Player", "Team"]):
         if has_custom_lines:
             w = group["weight"].values
-            player_percentiles[player_name] = {
+            player_percentiles[(player_name, player_team)] = {
                 col: [round(x, 2) for x in weighted_quantile(group[col].values, pcts / 100.0, sample_weight=w).tolist()]
                 for col in pct_keys if col in group.columns
             }
         else:
-            player_percentiles[player_name] = {
+            player_percentiles[(player_name, player_team)] = {
                 col: np.percentile(group[col].values, pcts).round(2).tolist()
                 for col in pct_keys if col in group.columns
             }
@@ -5809,7 +5834,7 @@ def run_simulation(req: SimulationRequest):
         # pool, not just this one game's two teams, to be comparable).
         own_val = player_ownership.get(name)
 
-        p_pcts = player_percentiles.get(name, {})
+        p_pcts = player_percentiles.get((name, team), {})
 
         final_projections.append({
             "name": name,
@@ -8208,8 +8233,9 @@ def _compute_conditioned_distributions(
                 out[key] = _summ(karr[idx])
             continue
         arr = by_name.get(key)
-        if arr is None:
-            arr = by_teampos.get((p["team"], p.get("pos")))
+        # Same one-per-team rule as /api/optimize_showdown's draws.
+        if arr is None and p.get("pos") == "DST":
+            arr = by_teampos.get((p["team"], "DST"))
         if arr is not None:
             out[key] = _summ(arr)
     return out, n_iter
@@ -8753,8 +8779,15 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
         # Explicit None checks -- trial_map values are numpy arrays, so
         # `a.get(...) or a.get(...)` raises "truth value ambiguous".
         arr = trial_map.get((p['name'], p['team'], p['pos']))
-        if arr is None:
+        # (team, pos) fallback ONLY where a team has one such player: a skill
+        # player with no sim rows (ETR/DK add) must not borrow a teammate's.
+        if arr is None and p['pos'] in ('DST', 'K'):
             arr = trial_map.get((p['team'], p['pos']))
+        # Sim median ~0 can't be rescaled to a real projection (ETR promotes a
+        # player the sim barely uses): draw from the client's own curve instead.
+        if (arr is not None and len(arr) >= 100 and p.get('dk_pcts_all')
+                and p.get('projection', 0.0) > 2.0 and float(np.median(arr)) <= 1.0):
+            arr = None
         if arr is not None and len(arr) >= 100:
             safe = np.clip(indices, 0, len(arr) - 1)
             # Under a Game-Read scenario the client's `projection` is the

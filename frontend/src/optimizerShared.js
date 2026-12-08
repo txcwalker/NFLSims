@@ -88,8 +88,12 @@ export function buildGameMap(games) {
  *
  * Inputs: pool (buildPlayerPool output), etr (GET /api/etr/projections payload;
  * `matches` keyed `${name}_${team}` -> { mean, ceiling }).
- * Output: a new pool array; matched players carry ETR's numbers, the rest are
- * returned unchanged (`etr: false`) and keep their sim projection.
+ * Output: a new pool array; matched players carry ETR's numbers. A player ETR
+ * omits whose TEAM ETR does cover (`etr.teams`) is ZEROED (`etrOmitted: true`,
+ * every projection field 0; Optimizer.jsx also auto-excludes him) -- Cam's rule
+ * 2026-12-06: ETR leaves out players it doesn't expect to play, so the sim's role
+ * for them (e.g. a bogus RB2 share) must not leak into ETR mode. Players on a team
+ * ETR has no rows for keep their sim projection (`etr: false`).
  *
  * ETR gives a MEAN and a ceiling only. A matched player's whole sim distribution
  * (percentile curve, p25..p95) is multiplied by k = etrMean / simMean, so its mean
@@ -103,10 +107,26 @@ export function buildGameMap(games) {
 export function applyEtrProjections(pool, etr) {
   const matches = etr?.matches || {};
   const r1 = v => (v == null ? v : parseFloat(v.toFixed(1)));
-  return pool.map(p => {
+  const etrTeams = new Set(etr?.teams || []);
+  const scaled = pool.map(p => {
     const m = matches[`${p.name}_${p.team}`];
-    if (!m || m.mean == null) return { ...p, etr: false };
-    const simMean = p.mean;
+    if (!m || m.mean == null) {
+      if (etrTeams.has(p.team)) {
+        const z = a => (Array.isArray(a) ? a.map(() => 0) : a);
+        return {
+          ...p, etr: true, etrOmitted: true, etrMean: 0, etrCeiling: 0, simMean: p.mean,
+          projection: 0, mean: 0, p25: 0, p40: 0, p50: 0, p75: 0, p95: 0,
+          dk_pcts_all: z(p.dk_pcts_all), fd_pcts_all: z(p.fd_pcts_all),
+        };
+      }
+      return { ...p, etr: false };
+    }
+    // Scale by the mean of the CURVE we are rescaling, not the player's reported mean:
+    // for a DST the week_sim_results curve was a two-defense blend (see the (Player,
+    // Team) note in app.py), so dk_points and the curve disagreed (ARI 4.45 vs 7.43)
+    // and k = etrMean / dk_points left the median far from ETR's mean (Proj 9.7 vs 7.3).
+    const curve = Array.isArray(p.dk_pcts_all) && p.dk_pcts_all.length > 1 ? p.dk_pcts_all : null;
+    const simMean = curve ? curve.reduce((a, v) => a + v, 0) / curve.length : p.mean;
     const out = { ...p, etr: true, etrMean: m.mean, etrCeiling: m.ceiling ?? null, simMean };
     if (p.hasPcts && simMean > 1 && p.p50 != null) {
       const k = m.mean / simMean;
@@ -122,6 +142,137 @@ export function applyEtrProjections(pool, etr) {
       out.mean = r1(m.mean);
     }
     return out;
+  });
+  return scaled.concat(etrOnlyPlayers(scaled, etr));
+}
+
+/** ETR is the source of truth for who plays (Cam, 2026-12-06): players the sim has
+ * no one for (wrong starting QB, an IR player ETR says is back...) are ADDED to the
+ * ETR pool from `etr.etr_only` -- ETR's salary, mean and ceiling, nothing from the sim.
+ *
+ * Only teams already in the pool are used, so a smaller DK slate never gets main-slate
+ * players. Each has no sim distribution (`hasPcts` still true, shape borrowed): the
+ * p25/p40/p50/p75 curve is the median ratio-to-mean of the same-position MATCHED
+ * players, p95 is ETR's ceiling. The server gives a player with no sim rows an
+ * independent draw, so he has no correlation with his teammates (a stack with an
+ * injected QB gets no correlation credit). `dk_id` is null: ETR's `id` column is
+ * NOT DK's draftableId (off by one), so a DK upload carries the name for these.
+ * Ownership is ETR's Large Field number. */
+function etrOnlyPlayers(scaled, etr) {
+  const poolTeams = new Set(scaled.map(p => p.team));
+  const have = new Set(scaled.map(p => p.id));
+  const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const shape = {};   // pos -> { p25, p40, p50, p75 } as ratios of the mean
+  for (const pos of ['QB', 'RB', 'WR', 'TE', 'DST']) {
+    const ok = scaled.filter(p => p.pos === pos && p.etr && !p.etrOmitted && p.hasPcts && p.mean > 1 && p.p50 != null);
+    const r = k => med(ok.map(p => p[k] / p.mean));
+    shape[pos] = { p25: r('p25'), p40: r('p40'), p50: r('p50'), p75: r('p75') };
+  }
+  const r1 = v => parseFloat(v.toFixed(1));
+  const out = [];
+  for (const e of etr?.etr_only || []) {
+    const id = `${e.name}_${e.team}`;
+    if (!poolTeams.has(e.team) || have.has(id)) continue;
+    const sh = shape[e.pos] || {};
+    const at = k => (sh[k] != null ? r1(e.mean * sh[k]) : r1(e.mean));
+    const p75 = at('p75');
+    out.push({
+      id, name: e.name, pos: e.pos, team: e.team, salary: e.salary, game: e.game,
+      projection: at('p50'), simProjection: null, simMean: null,
+      p25: at('p25'), p40: at('p40'), p50: at('p50'), p75,
+      p95: r1(Math.max(e.ceiling ?? 0, p75)),
+      mean: r1(e.mean), hasPcts: true,
+      locked: false, excluded: false, ownershipPct: e.own ?? null, optimal_pct: null,
+      dk_pcts_all: null, fd_pcts_all: null, dk_id: null, dk_name: null,
+      etr: true, etrOnly: true, etrMean: e.mean, etrCeiling: e.ceiling ?? null,
+    });
+  }
+  return out;
+}
+
+/** ETR mode for the SHOWDOWN pool.
+ *
+ * Inputs: rows (Showdown pool rows: id, pos, team, simProjection, p85, ceiling,
+ * dk_pcts_all), etr (POST /api/etr/showdown payload; `matches` keyed row.id).
+ * Output: new rows with ETR applied to the sim baseline fields, plus
+ * `etrK` (the factor a Game-Read conditioned distribution must be multiplied by;
+ * null = this row's curve is borrowed, so ignore its own conditioned sim).
+ *
+ * Matched with a usable sim curve (median > 1): the curve is scaled so its mean is
+ * ETR's. Matched without one (DK-only add, or a player the sim barely uses): the
+ * shape of the same-position matched players is borrowed. Omitted by ETR on a
+ * covered team: zeroed (`etrOmitted`). Kickers/DST are only "omitted" when the
+ * file lists that team's K/DST at all -- an export with no kickers must not
+ * delete them. When the file carries ownership (Showdown export), it replaces
+ * our model's: FLEX = Total Own - CPT Own; a hand override still wins. */
+export function applyEtrShowdown(rows, etr) {
+  if (!etr?.available) return rows;
+  const matches = etr.matches || {};
+  const teams = new Set(etr.teams || []);
+  const teamPos = new Set(etr.team_positions || []);
+  const r1 = v => parseFloat(v.toFixed(1));
+  const curveOf = p => (p.dk_pcts_all?.length === 101 ? p.dk_pcts_all : null);
+  const meanOf = c => c.reduce((a, v) => a + v, 0) / c.length;
+  const usable = p => (curveOf(p)?.[50] ?? 0) > 1;
+
+  const byPos = {};   // pos -> normalised (mean 1) curves of matched, usable rows
+  for (const p of rows) {
+    if (!matches[p.id] || !usable(p)) continue;
+    const c = curveOf(p), m = meanOf(c);
+    (byPos[p.pos] ||= []).push(c.map(v => v / m));
+  }
+  const shapeOf = pos => {
+    // Kickers / DST never borrow a skill player's shape.
+    const list = byPos[pos] || (pos === 'K' || pos === 'DST' ? null
+      : Object.entries(byPos).filter(([k]) => k !== 'K' && k !== 'DST').flatMap(([, v]) => v));
+    if (!list?.length) return null;
+    const med = list[0].map((_, i) => {
+      const s = list.map(c => c[i]).sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    });
+    const m = meanOf(med);
+    return med.map(v => v / m);
+  };
+
+  return rows.map(p => {
+    const hit = matches[p.id];
+    if (!hit || hit.mean == null) {
+      const needsOwnRow = p.pos === 'K' || p.pos === 'DST';
+      if (!teams.has(p.team) || (needsOwnRow && !teamPos.has(`${p.team}|${p.pos}`))) {
+        return { ...p, etr: false, etrK: 1 };
+      }
+      return {
+        ...p, etr: true, etrOmitted: true, etrK: 0, etrMean: 0,
+        simProjection: 0, p85: 0, ceiling: 0,
+        // 0.1, not 0: the server reads a 0 ownership as "unknown" and weights it 0.5.
+        ...(etr.has_ownership ? { ownFlexModel: 0.1, ownCptModel: 0.1 } : {}),
+        dk_pcts_all: curveOf(p) ? p.dk_pcts_all.map(() => 0) : null,
+      };
+    }
+    let curve = null, k = null;
+    if (usable(p)) {
+      k = hit.mean / meanOf(curveOf(p));
+      curve = curveOf(p).map(v => v * k);
+    } else {
+      const shape = shapeOf(p.pos);
+      if (shape) curve = shape.map(v => v * hit.mean);
+    }
+    const own = hit.own_total != null && hit.own_cpt != null ? {
+      ownCptModel: Math.max(0.1, r1(hit.own_cpt)),
+      ownFlexModel: Math.max(0.1, r1(hit.own_total - hit.own_cpt)),
+    } : {};
+    const base = { ...p, ...own, etr: true, etrK: k, etrMean: hit.mean, etrCeiling: hit.ceiling ?? null };
+    if (!curve) {
+      return { ...base, simProjection: r1(hit.mean), p85: null, ceiling: hit.ceiling ?? null, dk_pcts_all: null };
+    }
+    return {
+      ...base,
+      simProjection: r1(curve[50]),
+      p85: r1(curve[85]),
+      ceiling: r1(hit.ceiling != null ? Math.max(hit.ceiling, curve[75]) : curve[95]),
+      dk_pcts_all: curve,
+    };
   });
 }
 

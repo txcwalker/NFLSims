@@ -4,6 +4,7 @@ import GameDistribution from '../components/GameDistribution';
 import LineupHistogramModal from '../components/LineupHistogramModal';
 import SlotSwitcher from '../components/SlotSwitcher';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
+import { applyEtrShowdown } from '../optimizerShared';
 
 // ─── Shared visual language (matches Optimizer.jsx) ───────────────────────────
 const TEAM_COLORS = {
@@ -254,7 +255,73 @@ const DEFAULT_SETTINGS = {
   contest: null,           // { dk_contest_id, name, entry_fee, field_size, prize_pool }
 };
 
-export default function ShowdownOptimizer({ allSimResults = {}, games = [], selectedWeek, weeks = [], setSelectedWeek, simVersion = null }) {
+/** ETR mode status strip: which file is applied to this game, and who it added,
+ *  zeroed or could not place. Inputs: etr (POST /api/etr/showdown payload or null
+ *  while loading), pool (rows after ETR), added (DK-only rows ETR brought in),
+ *  onReload. Output: a card. */
+function EtrShowdownBanner({ etr, pool, added, onReload }) {
+  const [open, setOpen] = useState(false);
+  const btn = {
+    background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)', fontSize: '0.74rem',
+    border: '1px solid rgba(255,255,255,0.12)', borderRadius: '6px', padding: '3px 9px', cursor: 'pointer',
+  };
+  const box = { ...cardStyle, marginBottom: '12px', padding: '10px 14px', fontSize: '0.8rem' };
+  const reload = <button onClick={onReload} style={btn} title="Re-read data/etr/ (after adding or replacing a file)">↻ Reload ETR file</button>;
+  if (!etr) return <div style={box}>Loading ETR projections…</div>;
+  if (!etr.available) {
+    return (
+      <div style={{ ...box, border: '1px solid rgba(245,158,11,0.5)' }}>
+        <strong style={{ color: '#f59e0b' }}>ETR projections unavailable.</strong>{' '}
+        {etr.reason} Generating is blocked; the pool shows sim numbers. {reload}
+      </div>
+    );
+  }
+  const when = etr.file_mtime ? new Date(etr.file_mtime * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const omitted = pool.filter(p => p.etrOmitted);
+  const noKickers = !(etr.team_positions || []).some(t => t.endsWith('|K'));
+  const list = (title, items, render) => (items?.length ? (
+    <div style={{ marginTop: '8px' }}>
+      <div style={{ ...labelStyle, marginBottom: '2px' }}>{title} ({items.length})</div>
+      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxHeight: '120px', overflowY: 'auto' }}>
+        {items.map((it, i) => <div key={i}>{render(it)}</div>)}
+      </div>
+    </div>
+  ) : null);
+  return (
+    <div style={box}>
+      <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <strong style={{ color: 'var(--accent-primary)' }}>ETR projections</strong>
+        <span>{etr.file}{when ? ` · saved ${when}` : ''}</span>
+        <span>{Object.keys(etr.matches).length} players matched</span>
+        <button onClick={() => setOpen(o => !o)} style={btn}>{open ? 'Hide' : 'Show'} match details</button>
+        {reload}
+      </div>
+      <div style={{ color: 'var(--text-muted)', marginTop: '4px' }}>
+        Sim distributions are rescaled to ETR's mean, with ETR's ceiling. Salaries are DK's;{' '}
+        {etr.has_ownership ? "ownership is ETR's (your overrides still win)" : 'ownership is our model run on the ETR numbers'};
+        Opt FLEX% / CPT% are still the sim's.
+        {noKickers ? ' This file has no kickers, so they keep the sim line.' : ''}
+      </div>
+      {open && (
+        <>
+          {list('Fuzzy-matched names', etr.fuzzy, f => `${f.etr} → ${f.pool} (${f.score})`)}
+          {list('Added from the DK slate (not in the sim: no sim correlation when scoring)', added,
+            a => `${a.name} (${a.team} ${a.pos}) $${a.salary}`)}
+          {list('Zeroed + excluded (ETR has no row)', omitted, o => `${o.name} (${o.team} ${o.pos})`)}
+          {list('ETR players not on this DK slate (not applied)', etr.unmatched, u => `${u.name} (${u.team} ${u.pos}) ETR ${u.mean}`)}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function ShowdownOptimizer({
+  allSimResults = {}, games = [], selectedWeek, weeks = [], setSelectedWeek, simVersion = null,
+  // 'sim' (default) or 'etr': ETR mode runs the same tool on ETR projections and keeps
+  // its own save slots. Paper entries are tagged with projection_source.
+  projectionSource = 'sim',
+}) {
+  const isEtr = projectionSource === 'etr';
   // Games that have a sim result with player projections (this tool requires it).
   const simmedGames = useMemo(() => {
     return (games || [])
@@ -277,35 +344,52 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   );
   const [edits, setEdits] = useState({});          // { [playerId]: {...patch} }
   const [dkKickers, setDkKickers] = useState([]);  // kicker pool rows from the DK feed
+  const [dkOthers, setDkOthers] = useState([]);    // ETR mode: DK-priced players the sim lacks (pool rows)
+  const [etr, setEtr] = useState(null);            // ETR mode: POST /api/etr/showdown payload
   const [prepData, setPrepData] = useState({});    // { [id]: {ownFlexModel, ownCptModel, projection?, ceiling?, dk_pcts_all?} }
   const [frozenOwn, setFrozenOwn] = useState(null); // { [id]: {flex, cpt} } snapshot, or null
   const ownFrozen = frozenOwn != null;
 
-  const basePool = useMemo(() => [...simPool, ...dkKickers], [simPool, dkKickers]);
+  // ETR mode: the DK-only players ETR projects join the pool.
+  const etrAdds = useMemo(
+    () => (isEtr && etr?.available ? dkOthers.filter(d => etr.matches[d.id]) : []),
+    [isEtr, etr, dkOthers],
+  );
+  const basePool = useMemo(() => [...simPool, ...dkKickers, ...etrAdds], [simPool, dkKickers, etrAdds]);
   // Merge order: base sim row → prep (ownership, opt rates, kicker line) →
   // Game-Read conditioned distribution (if a scenario is active) → edits.
   // `projection` is always derived as simProjection + the manual delta, so
   // the solver objective, CPT Proj and ceiling all follow the scenario.
   const pool = useMemo(
-    () => basePool.map(b => {
-      const { condSim, ...prep } = prepData[b.id] || {};
-      const e = edits[b.id] || {};
-      // eslint-disable-next-line no-unused-vars
-      const { projection: _absProj, projDelta: _d, ...editRest } = e;
-      const merged = { ...b, ...prep, ...editRest };
-      const delta = projDeltaOf({ simProjection: merged.simProjection }, e);
-      if (condSim) {
-        merged.simProjection = condSim.projection;
-        merged.p85 = condSim.p85;
-        merged.ceiling = condSim.ceiling;
-        merged.dk_pcts_all = condSim.dk_pcts_all;
-        merged.conditioned = true;
-      }
-      merged.projDelta = delta;
-      merged.projection = round1(Math.max(0, (merged.simProjection ?? 0) + delta));
-      return merged;
-    }),
-    [basePool, prepData, edits],
+    () => {
+      let rows = basePool.map(b => {
+        const { condSim, ...prep } = prepData[b.id] || {};
+        // eslint-disable-next-line no-unused-vars
+        const { projection: _absProj, projDelta: _d, ...editRest } = edits[b.id] || {};
+        return { ...b, ...prep, ...editRest, condSim };
+      });
+      // ETR rescales the sim baseline (after prep, so kickers' synthetic line is included).
+      if (isEtr) rows = applyEtrShowdown(rows, etr);
+      const out = rows.map(({ condSim, ...merged }) => {
+        const e = edits[merged.id] || {};
+        const delta = projDeltaOf({ simProjection: merged.simProjection }, e);
+        const k = isEtr && etr?.available ? merged.etrK : 1;
+        if (condSim && k != null) {
+          merged.simProjection = round1(condSim.projection * k);
+          merged.p85 = round1(condSim.p85 * k);
+          merged.ceiling = round1(condSim.ceiling * k);
+          merged.dk_pcts_all = k === 1 ? condSim.dk_pcts_all : condSim.dk_pcts_all?.map(v => v * k);
+          merged.conditioned = true;
+        }
+        if (merged.etrOmitted) merged.excluded = e.excluded ?? true;
+        merged.projDelta = delta;
+        merged.projection = round1(Math.max(0, (merged.simProjection ?? 0) + delta));
+        return merged;
+      });
+      // ETR reorders players, so the sim's projection sort no longer holds.
+      return isEtr && etr?.available ? out.sort((a, b) => b.projection - a.projection) : out;
+    },
+    [basePool, prepData, edits, isEtr, etr],
   );
   // Resolved ownership for the payload: hand override → frozen snapshot → model.
   const ownOf = (p) => ({
@@ -358,7 +442,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   const pickGame = (id) => {
     setRawGameId(id); setView('pool'); setExpanded(null);
     setDkStatus(''); setDkExtras([]); setDkContests([]); setContestStatus(''); setContestFilter('');
-    setDkKickers([]); setPrepData({}); setFrozenOwn(null); setEdits({});
+    setDkKickers([]); setDkOthers([]); setEtr(null); setPrepData({}); setFrozenOwn(null); setEdits({});
     setLabRows([{ label: '', cpt: '', flex: ['', '', '', '', ''] }]); setLabOpen(false);
     setGameDist(null); setScenario(null); setCondN(null); setGameReadOpen(false);
     setSavedPaperIds({}); setPaperStatus('');
@@ -369,7 +453,11 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   // POST the whole pool to /showdown_prep → modelled FLEX/CPT ownership for
   // everyone + a synthesized line for each kicker. Mirrors the classic
   // optimizer pre-populating ownership_proj from the weekly sim.
-  const runPrep = async (poolForPrep) => {
+  const runPrep = async (rawPool, etrPayload = etr) => {
+    // ETR mode: the ownership model sees ETR numbers, and omitted players are left out.
+    const poolForPrep = isEtr
+      ? applyEtrShowdown(rawPool, etrPayload).filter(p => !(p.etrOmitted && edits[p.id]?.excluded !== false))
+      : rawPool;
     if (!gameId || !poolForPrep.length) return;
     // Only the newest request may write state: a scenario re-solve takes a
     // few seconds, and a quick re-pick must not be overwritten by the older
@@ -567,10 +655,18 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     if (!activeGame) return;
     setDkStatus('loading');
     setDkExtras([]);
+    // ETR mode: match the file against everyone this game could roster.
+    const fetchEtr = async (rows) => {
+      const res = await ApiService.getEtrShowdown(activeGame.away_team, activeGame.home_team,
+        rows.map(p => ({ name: p.name, team: p.team, pos: p.pos })), selectedWeek);
+      setEtr(res);
+      return res;
+    };
     try {
       const res = await ApiService.getDkShowdownSalaries(activeGame.away_team, activeGame.home_team);
       if (!res || !res.found) {
         setDkStatus(`No live DK Showdown slate found for ${activeGame.away_team} @ ${activeGame.home_team}.`);
+        if (isEtr) await fetchEtr(simPool);
         return;
       }
       const dkByKey = new Map();
@@ -579,7 +675,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
       });
       let matched = 0;
       const patches = {};
-      for (const p of basePool) {
+      for (const p of simPool) {
         const dkKey = p.pos === 'DST' ? `__dst__|${normTeam(p.team)}` : `${normName(p.name)}|${normTeam(p.team)}`;
         // DST from DK is keyed by its own displayName, not "__dst__"; try team match on the defense list.
         let d = dkByKey.get(dkKey);
@@ -614,12 +710,30 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
       setDkKickers(kickers);
 
       // Other DK-priced players not in the sim pool (deep bench ≥ $3k) — just a note.
-      const poolKeys = new Set(basePool.map(p => p.pos === 'DST'
+      const poolKeys = new Set(simPool.map(p => p.pos === 'DST'
         ? `__dst__|${normTeam(p.team)}` : `${normName(p.name)}|${normTeam(p.team)}`));
       const extras = (res.players || [])
         .filter(d => d.pos !== 'K' && !poolKeys.has(`${normName(d.name)}|${normTeam(d.team)}`) && d.salary >= 3000)
         .sort((a, b) => b.salary - a.salary);
       setDkExtras(extras);
+
+      let others = [], etrRes = null;
+      if (isEtr) {
+        others = (res.players || [])
+          .filter(d => ['QB', 'RB', 'WR', 'TE'].includes(d.pos) && !poolKeys.has(`${normName(d.name)}|${normTeam(d.team)}`))
+          .map(d => ({
+            id: `${d.name}_${normTeam(d.team)}`,
+            name: d.name, pos: d.pos, team: normTeam(d.team),
+            salary: d.salary, salaryEstimated: false,
+            projection: 0, simProjection: 0, ceiling: null, p85: null,
+            dk_pcts_all: null, simCptRate: null, simFlexRate: null,
+            ownFlexModel: null, ownCptModel: null, ownFlex: null, ownCpt: null,
+            dkFlexId: d.flex_id ?? null, dkCptId: d.cpt_id ?? null,
+            locked: false, lockedCpt: false, excluded: false,
+          }));
+        setDkOthers(others);
+        etrRes = await fetchEtr([...simPool, ...kickers, ...others]);
+      }
 
       const unmatched = simPool.length - matched;
       setDkStatus(
@@ -629,7 +743,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
       );
       loadContests(res.draft_group_id);
       // Prep runs against the sim pool + the new kicker rows.
-      runPrep([...simPool.map(p => ({ ...p, ...(edits[p.id] || {}) })), ...kickers]);
+      const adds = others.filter(d => etrRes?.matches?.[d.id]);
+      runPrep([...[...simPool, ...adds].map(p => ({ ...p, ...(edits[p.id] || {}) })), ...kickers], etrRes);
     } catch (err) {
       console.error(err);
       setDkStatus('DK salary fetch failed.');
@@ -667,7 +782,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     const key = `${gameId}|${scenario ? scenario.idx?.join(',') : ''}`;
     if (scenarioPrepFor.current === key) return;
     scenarioPrepFor.current = key;
-    runPrep([...simPool.map(p => ({ ...p, ...(edits[p.id] || {}) })), ...dkKickers]);
+    runPrep([...[...simPool, ...etrAdds].map(p => ({ ...p, ...(edits[p.id] || {}) })), ...dkKickers]);
   }, [scenario, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Game Read: the standalone (no player-projection cost) outcome distribution
@@ -691,7 +806,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   // (see useWorkspaceSlots) -- pool edits, settings, lineups, and the Game
   // Read scenario survive a page/tab switch, and up to 3 different takes on
   // the slate (chalk / contrarian / stack) can be kept side by side.
-  const slateKey = gameId ? `showdown_${gameId}` : null;
+  const slateKey = gameId ? `showdown_${isEtr ? 'etr_' : ''}${gameId}` : null;
   const workspaceSnapshot = useMemo(() => ({
     edits, frozenOwn, settings, labRows, lineups, portfolio, notes, resultsMode, view, scenario, lineupFilter,
     poolLineups, poolPortfolio, flowStep,
@@ -727,7 +842,8 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   // Player pool payload shared by ⚡ Optimize and the Lineup Lab. `all` keeps
   // excluded players (the Lab can score any hand pick); Optimize drops them.
   const buildPlayersPayload = (all = false) =>
-    (all ? pool : pool.filter(p => !p.excluded)).map(p => {
+    // Players ETR omits (still excluded) are out of the field too, not just our lineups.
+    (all ? pool.filter(p => !(p.etrOmitted && p.excluded)) : pool.filter(p => !p.excluded)).map(p => {
       const o = ownOf(p);
       return {
         name: p.name, team: p.team, pos: p.pos,
@@ -765,6 +881,9 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
   const salaryCapOf = () => Math.min(DK_SALARY_CAP, Math.max(1, settings.maxSalary || DK_SALARY_CAP));
   const handleGenerate = async () => {
     setError('');
+    if (isEtr && !etr?.available) {
+      setError(etr ? etr.reason : 'ETR projections are still loading.'); return;
+    }
     if (activeCount < 6) { setError('Need at least 6 non-excluded players.'); return; }
     if (buildMinTotal > settings.nLineups) {
       setError(`Build minimums need ${buildMinTotal} lineups but # Lineups is ${settings.nLineups}.`); return;
@@ -880,7 +999,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
 
   // ── Lineup Lab: score hand-built lineups through the same field sim ─────────
   const labOptions = useMemo(
-    () => [...pool].sort((a, b) => (b.salary || 0) - (a.salary || 0)),
+    () => pool.filter(p => !(p.etrOmitted && p.excluded)).sort((a, b) => (b.salary || 0) - (a.salary || 0)),
     [pool],
   );
   const optKey = p => `${p.name}|${p.team}`;
@@ -942,6 +1061,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
     const entry = {
       slate_format: 'showdown',
       source: resultsMode,
+      projection_source: isEtr && etr?.available ? 'etr' : 'sim',
       label: lu.label || null,
       contest_name: paperDefaults.contestName.trim(),
       entry_fee: paperDefaults.entryFee,
@@ -1259,7 +1379,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
         alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>✧ Showdown Optimizer</span>
+          <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>✧ {isEtr ? 'ETR Showdown Optimizer' : 'Showdown Optimizer'}</span>
           {weeks.length > 0 && (
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>Week</span>
@@ -1305,6 +1425,10 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
           No simulated games this week. Run a game in the <strong>Game Explorer</strong> first — the showdown
           optimizer builds its pool from that game's sim distribution.
         </div>
+      )}
+
+      {isEtr && activeGame && (
+        <EtrShowdownBanner etr={etr} pool={pool} added={etrAdds} onReload={() => loadDkSalaries(true)} />
       )}
 
       {activeGame && view === 'pool' && (
@@ -1750,7 +1874,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                 {dkStatus}
               </div>
             )}
-            {dkExtras.length > 0 && (
+            {!isEtr && dkExtras.length > 0 && (
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '6px' }}>
                 DK-priced but not in the sim pool (add manually on DK if you want them):{' '}
                 {dkExtras.map(x => `${x.name} $${x.salary}`).join(' · ')}
@@ -1841,7 +1965,7 @@ export default function ShowdownOptimizer({ allSimResults = {}, games = [], sele
                           {p.simProjection != null && Math.abs((p.projection ?? 0) - p.simProjection) > 0.05 && (
                             <button
                               onClick={() => patchPlayer(p.id, { projDelta: 0, projection: undefined })}
-                              title={`Reset to ${p.conditioned ? 'scenario' : 'sim'} projection (${p.simProjection})`}
+                              title={`Reset to ${p.conditioned ? 'scenario' : p.etr ? 'ETR' : 'sim'} projection (${p.simProjection})`}
                               style={{
                                 border: 'none', cursor: 'pointer', borderRadius: '4px', padding: '2px 4px',
                                 background: 'rgba(255,255,255,0.06)', color: 'var(--text-muted)', fontSize: '0.7rem',

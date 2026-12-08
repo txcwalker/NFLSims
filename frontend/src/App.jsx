@@ -369,6 +369,19 @@ export default function App() {
             setSelectedWeek={setSelectedWeek}
           />
         );
+      case 'showdown_optimizer_etr':
+        return (
+          <ShowdownOptimizer
+            key="showdown_optimizer_etr"
+            projectionSource="etr"
+            simVersion={simStatus?.sims_updated_at ?? null}
+            allSimResults={allSimResults}
+            games={games}
+            weeks={weeks}
+            selectedWeek={selectedWeek}
+            setSelectedWeek={setSelectedWeek}
+          />
+        );
       case 'eval_games':
       case 'eval_thinking':
       case 'eval_players':
@@ -427,7 +440,7 @@ export default function App() {
       display: 'flex',
       flexDirection: 'column',
       minHeight: '100vh',
-      maxWidth: (currentPage === 'optimizer' || currentPage === 'optimizer_etr' || currentPage === 'showdown_optimizer' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
+      maxWidth: (currentPage === 'optimizer' || currentPage === 'optimizer_etr' || currentPage === 'showdown_optimizer' || currentPage === 'showdown_optimizer_etr' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
       margin: '0 auto',
       padding: '20px',
       boxSizing: 'border-box'

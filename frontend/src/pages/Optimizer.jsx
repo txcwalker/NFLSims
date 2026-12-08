@@ -112,14 +112,21 @@ const pruneOverlay = (ov) => {
 // week's file, how many pool players it covered, and the rows worth eyeballing
 // (fuzzy name matches, ETR players the sim pool has no one for, pool players ETR
 // has no row for -- those keep their sim projection).
-function EtrBanner({ etr, week }) {
+function EtrBanner({ etr, week, onReload }) {
   const [open, setOpen] = useState(false);
+  const reloadBtn = (
+    <button onClick={onReload} disabled={!etr} title="Re-read the newest CSV in data/etr/ (use after replacing the file)"
+      style={{ ...pillBtnBase, background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)' }}>
+      ↻ Reload ETR file
+    </button>
+  );
   if (!etr) return <div style={{ ...cardStyle, marginBottom: '10px', fontSize: '0.8rem' }}>Loading ETR projections…</div>;
   if (!etr.available) {
     return (
       <div style={{ ...cardStyle, marginBottom: '10px', fontSize: '0.8rem', borderColor: 'rgba(245,158,11,0.5)' }}>
         <strong style={{ color: '#f59e0b' }}>ETR projections unavailable.</strong>{' '}
-        {etr.reason || 'No file found.'} The pool below is showing the sim projections.
+        {etr.reason || 'No file found.'} The pool below is showing the sim projections.{' '}
+        {reloadBtn}
       </div>
     );
   }
@@ -147,16 +154,19 @@ function EtrBanner({ etr, week }) {
         <button onClick={() => setOpen(o => !o)} style={{ ...pillBtnBase, background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)' }}>
           {open ? 'Hide' : 'Show'} match details
         </button>
+        {reloadBtn}
       </div>
       <div style={{ color: 'var(--text-muted)', marginTop: '4px' }}>
         ETR gives a mean and ceiling only: each player's own sim distribution is rescaled so its mean equals ETR's, and the
-        ceiling objective uses ETR's ceiling. Salary and ownership are unchanged (ETR has no ownership).
+        ceiling objective uses ETR's ceiling. Players ETR leaves out (on a team it covers) are zeroed and excluded; players ETR has and the sim lacks are added.
+        Salary and ownership are unchanged (ETR has no ownership).
       </div>
       {open && (
         <>
           {rows('Fuzzy-matched names', etr.fuzzy, f => `${f.etr} → ${f.pool} (${f.score})`)}
-          {rows('ETR players with no pool match (not applied)', etr.unmatched, u => `${u.name} (${u.team} ${u.pos}) ETR ${u.mean}`)}
-          {rows('Pool players ETR has no row for (keep sim projection)', etr.pool_without_etr,
+          {rows('ETR players ADDED to the pool (the sim has no one: no stack correlation, no DK id on upload)', etr.etr_only,
+            u => `${u.name} (${u.team} ${u.pos}) ETR ${u.mean} · ceiling ${u.ceiling} · $${u.salary}`)}
+          {rows('Pool players ETR has no row for (zeroed + excluded; hidden from the table while the projection threshold is above 0)', etr.pool_without_etr.filter(u => (etr.teams || []).includes(u.team)),
             u => `${u.name} (${u.team} ${u.pos}) sim ${Number(u.sim_mean).toFixed(1)} · $${u.salary}`)}
         </>
       )}
@@ -801,13 +811,16 @@ export default function Optimizer({
 
   // ETR mode: fetch this week's ETR projections, then overlay them on the sim pool
   // (applyEtrProjections). Sim mode: playerPool IS simPool, untouched.
+  // `etrReloadTick` is bumped by the banner's "Reload ETR file" button: the backend
+  // re-reads data/etr/*.csv on every request, so a refetch is all a swapped file needs.
+  const [etrReloadTick, setEtrReloadTick] = useState(0);
   useEffect(() => {
     if (!isEtr) return undefined;
     let cancelled = false;
     setEtr(null);
     ApiService.getEtrProjections(selectedWeek).then(r => { if (!cancelled) setEtr(r); });
     return () => { cancelled = true; };
-  }, [isEtr, selectedWeek, weekProjections]);
+  }, [isEtr, selectedWeek, weekProjections, etrReloadTick]);
   const playerPool = useMemo(
     () => (isEtr && etr?.available ? applyEtrProjections(simPool, etr) : simPool),
     [isEtr, etr, simPool]
@@ -1149,7 +1162,9 @@ export default function Optimizer({
         optimalPct: p.optimal_pct ?? null,
         ownershipPct,
         locked: !!ov.locked,
-        excluded: !!ov.excluded,
+        // ETR mode: a player ETR omits (zeroed in applyEtrProjections) starts excluded;
+        // an explicit toggle on the row (ov.excluded true/false) wins either way.
+        excluded: ov.excluded != null ? !!ov.excluded : !!p.etrOmitted,
         // Sim (pre-shift) percentiles, kept so the "you've projected this
         // player above their sim ceiling" tint stays meaningful after a shift.
         simP50: s50, simP75: s75, simP95: s95,
@@ -1245,7 +1260,8 @@ export default function Optimizer({
 
   // ── Pool mutations -- all write to `overlay`, never to `playerPool`.
   const toggleLock    = (id) => _patchPlayer(id, { locked:   !(overlay.players[id]?.locked) });
-  const toggleExclude = (id) => _patchPlayer(id, { excluded: !(overlay.players[id]?.excluded) });
+  // Flip the EFFECTIVE state (ETR-omitted players start excluded without an overlay entry).
+  const toggleExclude = (id) => _patchPlayer(id, { excluded: !enrichedPool.find(p => p.id === id)?.excluded });
 
   // Manual median edits are stored as `projAdjust` -- an additive delta vs the
   // sim median -- so enrichedPool can slide the player's whole distribution
@@ -1544,7 +1560,7 @@ export default function Optimizer({
       lineups,
       portfolio: result.portfolio || null,
       label: null, pinned: false, submitted: false,
-      projection_source: isEtr ? 'etr' : 'sim',
+      projection_source: isEtr && etr?.available ? 'etr' : 'sim',
       etr_file: isEtr ? (etr?.file ?? null) : undefined,
     };
   };
@@ -1677,7 +1693,7 @@ export default function Optimizer({
             <div className="slate-selector">
               <button className="slate-btn active">Traditional Multi-Game</button>
               <button className="slate-btn" style={{ cursor: 'pointer' }}
-                onClick={() => setCurrentPage && setCurrentPage('showdown_optimizer')}
+                onClick={() => setCurrentPage && setCurrentPage(isEtr ? 'showdown_optimizer_etr' : 'showdown_optimizer')}
                 title="Open the single-game Showdown optimizer">Showdown Single-Game ✧</button>
             </div>
           </div>
@@ -1848,7 +1864,7 @@ export default function Optimizer({
         </div>
       </div>
 
-      {isEtr && <EtrBanner etr={etr} week={selectedWeek} />}
+      {isEtr && <EtrBanner etr={etr} week={selectedWeek} onReload={() => setEtrReloadTick(t => t + 1)} />}
 
       {/* ── Progress text */}
       {optimizeProgress && (

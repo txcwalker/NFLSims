@@ -9,6 +9,17 @@
 
 ---
 
+### [2026-12-07] Handoff from Claude Sonnet 5.5 (ETR Showdown optimizer)
+
+- New Tools > ETR Showdown: the Showdown optimizer on ETR projections, DK only ([ShowdownOptimizer.jsx](frontend/src/pages/ShowdownOptimizer.jsx), [etr_projections.py](src/api/etr_projections.py)). Reads ETR's Showdown export, including its ownership, and follows the new `data/etr/week N/<slate>/` folders.
+- Verified in the browser on week 13 DAL @ SEA with the real export: 29 players matched, 6 added from DK, 3 zeroed; 300-lineup pool and a 20-lineup portfolio built. Not tried: picking a real contest, saving a paper entry, Lineup Lab, Game Read.
+- Fixed the default payout estimate, which paid ~10x the prize pool ([lineup_stats.py](src/api/lineup_stats.py), [test_default_payouts.py](tests/test_default_payouts.py); 691 tests pass). The saved DAL @ SEA portfolio went from about +1,300% to a median -16% EV.
+- Re-settled all paper results (2,521 rows, weeks 1-6; the file had only held week 6).
+- Open: Classic ETR mode still ignores the main-slate file's ownership columns.
+- Not committed.
+
+---
+
 ### [2026-12-06] Handoff from Claude Sonnet 5.5 (ETR Optimizer, DK only)
 
 - New Tools > ETR Optimizer: the Classic optimizer run on ETR projections. [src/api/etr_projections.py](src/api/etr_projections.py) reads the newest CSV in `data/etr/` (now gitignored) and matches it to the week's pool (Week 13: 312 of 393 ETR rows matched exactly, 1 fuzzy, the rest are deep-bench players or different starting QBs than our sims). `applyEtrProjections()` in [frontend/src/optimizerShared.js](frontend/src/optimizerShared.js) rescales each sim distribution so its mean is ETR's and uses ETR's ceiling as p95.

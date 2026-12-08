@@ -69,6 +69,30 @@ def test_load_rows_drops_kickers_and_maps_dst(tmp_path):
         ("Josh Allen", "QB", 22.6, 34.2, "NE"), ("BUF DST", "DST", 7.0, 15.0, "NE")]
 
 
+def test_dk_pos_column_and_teams_list(tmp_path):
+    """The 2026-12-06 export names the column 'DK Pos' (not 'Pos'); payload lists
+    the teams ETR covers so the frontend can zero players ETR omits."""
+    f = tmp_path / "p.csv"
+    f.write_text('"Player","DK Pos","Team","Opp","DK Proj","DK Ceiling"\n'
+                 '"Josh Allen","QB","BUF","@NE","22.6","34.2"\n', encoding="utf-8-sig")
+    assert [r["pos"] for r in E.load_etr_rows(str(f))] == ["QB"]
+    payload = E.build_payload(13, _pool(), [("NE", "BUF")], etr_dir=str(tmp_path))
+    assert payload["teams"] == ["BUF"]
+
+
+def test_etr_only_players_carry_salary_game_and_ownership(tmp_path):
+    """ETR rows with no pool player (salary + mean >= 3) come back in `etr_only`,
+    with the game label oriented by the '@' on Opp (road team first)."""
+    f = tmp_path / "p.csv"
+    f.write_text('"Player","DK Pos","Team","Opp","DK Salary","DK Proj","Large Field","DK Ceiling"\n'
+                 '"Brand New QB","QB","DET","@GB","$4,500","15.5","6.0%","30.1"\n'
+                 '"Brand New QB2","QB","GB","DET","$4,000","14.0","2.0%","28.0"\n'
+                 '"Tiny Guy","WR","DET","@GB","$3,000","0.4","0.0%","2.0"\n', encoding="utf-8-sig")
+    got = E.build_payload(13, _pool(), [("GB", "DET")], etr_dir=str(tmp_path))["etr_only"]
+    assert [(r["name"], r["game"], r["salary"], r["own"]) for r in got] == [
+        ("Brand New QB", "DET@GB", 4500, 6.0), ("Brand New QB2", "DET@GB", 4000, 2.0)]
+
+
 def test_build_payload_without_csv(tmp_path):
     assert E.build_payload(13, _pool(), [], etr_dir=str(tmp_path))["available"] is False
 
@@ -84,3 +108,63 @@ def test_optimizer_store_variants_are_separate_and_whitelisted(tmp_path, monkeyp
     assert S.list_builds(2026, 13) == [] and len(S.list_builds(2026, 13, "etr")) == 1
     with pytest.raises(ValueError):
         S.clean_variant("../x")
+
+
+def _write(path, lines, mtime):
+    """Write a synthetic ETR export and pin its modified time."""
+    path.write_text("\n".join(['"Player","DK Pos","Team","Opp","DK Salary","DK Proj","DK Ceiling"'] + lines) + "\n",
+                    encoding="utf-8-sig")
+    os.utime(path, (mtime, mtime))
+
+
+def test_showdown_file_needs_this_matchup_and_includes_kickers(tmp_path):
+    _write(tmp_path / "old.csv", ['"Josh Allen","QB","BUF","@MIA","","20","30"',
+                                  '"Tua T","QB","MIA","BUF","","15","25"'], 3000)
+    _write(tmp_path / "game.csv", ['"Josh Allen","QB","BUF","@NE","","22","34"',
+                                   '"Drake Maye","QB","NE","BUF","","19","31"',
+                                   '"Some Kicker","K","BUF","@NE","","8","14"'], 1000)
+    pool = [{"name": "Josh Allen", "team": "BUF", "pos": "QB"},
+            {"name": "Some Kicker", "team": "BUF", "pos": "K"}]
+    got = E.build_showdown_payload("BUF", "NE", pool, etr_dir=str(tmp_path))
+    assert got["file"] == "game.csv"  # the newer file is a different matchup
+    assert set(got["matches"]) == {"Josh Allen_BUF", "Some Kicker_BUF"}
+    assert "BUF|K" in got["team_positions"] and "NE|K" not in got["team_positions"]
+    assert E.build_showdown_payload("GB", "DET", pool, etr_dir=str(tmp_path))["available"] is False
+
+
+def test_classic_ignores_a_newer_one_game_export(tmp_path):
+    games = [("NE", "BUF"), ("GB", "DET")]
+    _write(tmp_path / "main.csv", ['"Josh Allen","QB","BUF","@NE","$8,000","22","34"',
+                                   '"Amon-Ra St Brown","WR","DET","GB","$8,000","18","30"'], 1000)
+    _write(tmp_path / "showdown.csv", ['"Amon-Ra St Brown","WR","DET","GB","$11,000","19","31"'], 3000)
+    assert os.path.basename(E.select_csv(str(tmp_path), games, {"BUF", "DET"})) == "main.csv"
+
+
+def test_week_folders_are_searched_and_other_weeks_hidden(tmp_path):
+    for wk, name, mean in (("week 12", "old.csv", "9"), ("week 13", "new.csv", "22")):
+        folder = tmp_path / wk / "main_slate"
+        folder.mkdir(parents=True)
+        _write(folder / name, [f'"Josh Allen","QB","BUF","@NE","$8,000","{mean}","30"',
+                               '"Drake Maye","QB","NE","BUF","$7,000","19","31"'], 3000 if wk == "week 12" else 1000)
+    got = E.build_showdown_payload("BUF", "NE", [{"name": "Josh Allen", "team": "BUF", "pos": "QB"}],
+                                   etr_dir=str(tmp_path), week=13)
+    assert got["file"] == "week 13/main_slate/new.csv"  # the newer week-12 file is hidden
+    assert E.build_showdown_payload("BUF", "NE", [], etr_dir=str(tmp_path), week=14)["available"] is False
+
+
+def test_showdown_export_format_ownership_and_classic_skips_it(tmp_path):
+    """ETR's Showdown export: no DK prefix, no Opp, carries Total/CPT ownership."""
+    sd = tmp_path / "week 13" / "showdown_BUF_NE"
+    sd.mkdir(parents=True)
+    (sd / "sd.csv").write_text(
+        '"Player","Pos","Team","Salary","Proj","Ceiling","Total Own","CPT Own","CPT Salary","CPT Proj","Site","Slate"\n'
+        '"Josh Allen","QB","BUF","$11,000","22.5","34.0","70.0%","25.0%","$16,500","33.8","DK","Monday"\n'
+        '"Patriots","DST","NE","$3,000","6.0","11.0","10.0%","1.0%","$4,500","9.0","DK","Monday"\n', encoding="utf-8-sig")
+    pool = [{"name": "Josh Allen", "team": "BUF", "pos": "QB"}, {"name": "Defense", "team": "NE", "pos": "DST"}]
+    got = E.build_showdown_payload("BUF", "NE", pool, etr_dir=str(tmp_path), week=13)
+    assert got["file"] == "week 13/showdown_BUF_NE/sd.csv" and got["has_ownership"] is True
+    m = got["matches"]["Josh Allen_BUF"]
+    assert (m["mean"], m["ceiling"], m["own_total"], m["own_cpt"]) == (22.5, 34.0, 70.0, 25.0)
+    assert "Defense_NE" in got["matches"]
+    assert E.build_showdown_payload("BUF", "MIA", pool, etr_dir=str(tmp_path), week=13)["available"] is False
+    assert E.select_csv(str(tmp_path), [("BUF", "NE")], {"BUF", "NE"}, 13) is None
