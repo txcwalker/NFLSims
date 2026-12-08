@@ -29,6 +29,18 @@ jobs:
           pip install -r requirements.txt
           pip install -e . --no-deps
 
+      # These six files are gitignored (large, regeneratable, see .gitignore), but
+      # the engine opens them on import / construction. Empty objects are enough:
+      # every player lookup then falls back to the tracked roster files and the
+      # engine's defaults, so CI checks engine mechanics, not DNA values.
+      # CI-only on purpose -- never create these stubs in a real working copy,
+      # where the engine would silently use them as data.
+      - name: Stand in for gitignored DNA files
+        run: |
+          for name in qb rb wr te skill coach; do
+            echo '{}' > "data/dna/${name}_dna.json"
+          done
+
       - name: Run test suite
         run: pytest tests/ -q
 
