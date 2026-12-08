@@ -43,7 +43,7 @@ from src.nfl_sim.scoring import calculate_fantasy_points
 from src.nfl_sim.field_simulator import build_field_sample, score_field_at_iteration, load_archetype_params
 from src.scrapers import dk_classic_slates
 from src.scrapers.dk_scraper import (
-    get_dk_salaries, get_dk_contests, get_dk_contest_payout, get_dk_slates, resolve_dk_salary,
+    get_dk_salaries, get_dk_contests, get_dk_contest_payout, lookup_dk_contest, get_dk_slates, resolve_dk_salary,
     get_dk_showdown_slates, get_dk_showdown_salaries, resolve_main_slate_draft_group_id,
     get_main_slate_pin, load_prelock_salary_snapshot,
 )
@@ -1101,6 +1101,12 @@ def get_dk_contest_payout_endpoint(contest_id: int):
     hitting DK live each time is both rare and gives the freshest entries
     count."""
     return get_dk_contest_payout(contest_id)
+
+@app.get("/api/dk/contest_lookup")
+def get_dk_contest_lookup_endpoint(contest_id: int):
+    """One contest by ID, for contests already full and gone from the lobby
+    (see dk_scraper.lookup_dk_contest())."""
+    return lookup_dk_contest(contest_id)
 
 def _resolve_main_slate_dg_for(week_games_df, year: int, draft_group_id: Optional[int]) -> Optional[int]:
     """draft_group_id if the caller picked one explicitly; otherwise the

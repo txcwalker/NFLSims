@@ -42,3 +42,22 @@ def test_ledger_prunes_old_and_other_groups(tmp_path, monkeypatch):
 def test_missing_ledger_is_empty(tmp_path, monkeypatch):
     monkeypatch.setattr(d, "CONTEST_LEDGER_PATH", str(tmp_path / "nope.json"))
     assert d._closed_contests(7, []) == []
+
+
+def test_lookup_remembers_a_full_contest(tmp_path, monkeypatch):
+    monkeypatch.setattr(d, "CONTEST_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setattr(d, "_fetch_json", lambda url: {"contestDetail": {
+        "name": "Full one", "draftGroupId": 7, "entries": 50, "maximumEntries": 50,
+        "entryFee": 4, "totalPayouts": 200.0, "payoutSummary": []}})
+    got = d.lookup_dk_contest(11)
+    assert got["error"] is None and got["draft_group_id"] == 7
+    assert got["contest"]["closed"] and got["contest"]["max_entries"] == 50
+    assert [c["contest_id"] for c in d._closed_contests(7, [])] == [11]
+
+
+def test_lookup_unknown_contest_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(d, "CONTEST_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setattr(d, "_fetch_json", lambda url: None)
+    got = d.lookup_dk_contest(11)
+    assert got["contest"] is None and got["error"]
+    assert d._load_contest_ledger() == {}

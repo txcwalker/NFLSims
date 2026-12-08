@@ -1193,9 +1193,46 @@ def get_dk_contest_payout(contest_id: int) -> Dict[str, Any]:
 
     return {
         "contest_id": contest_id,
+        "name": cd.get("name"),
+        "draft_group_id": cd.get("draftGroupId"),
+        "prize_pool": cd.get("totalPayouts"),
+        "max_entries_per_user": cd.get("maximumEntriesPerUser"),
         "entries": cd.get("entries"),
         "max_entries": cd.get("maximumEntries"),
         "entry_fee": cd.get("entryFee"),
         "tiers": tiers,
         "error": None if tiers else "no cash payout tiers found",
     }
+
+
+def lookup_dk_contest(contest_id: int) -> Dict[str, Any]:
+    """Looks one contest up by ID and remembers it in the contest ledger.
+
+    Inputs:  contest_id (int) -- from a DK contest link or the "Contest ID"
+             column of a DKEntries CSV.
+    Output:  {"contest": ledger-shaped dict (+ closed=True) | None,
+             "draft_group_id": int | None, "error": str | None}.
+    Purpose: a contest that filled before any lobby pull saw it is in neither
+             the lobby nor the ledger, but DK's contest-detail endpoint still
+             answers for it. Recording it makes get_dk_contests() offer it
+             from then on. Never raises.
+    """
+    detail = get_dk_contest_payout(contest_id)
+    dg = detail.get("draft_group_id")
+    if dg is None or not detail.get("name"):
+        return {"contest": None, "draft_group_id": None,
+                "error": detail.get("error") or "contest not found"}
+    contest = {
+        "contest_id": contest_id,
+        "name": detail["name"],
+        "entry_fee": detail.get("entry_fee"),
+        "prize_pool": detail.get("prize_pool"),
+        "max_entries": detail.get("max_entries"),
+        "current_entries": detail.get("entries"),
+        "max_entries_per_user": detail.get("max_entries_per_user"),
+        "payout_summary": None,
+        "start_time": None,
+        "guaranteed": None,
+    }
+    _update_contest_ledger({dg: [contest]})
+    return {"contest": {**contest, "closed": True}, "draft_group_id": dg, "error": None}

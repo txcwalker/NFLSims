@@ -3,6 +3,7 @@ import { ApiService } from '../api';
 import GameDistribution from '../components/GameDistribution';
 import LineupHistogramModal from '../components/LineupHistogramModal';
 import SlotSwitcher from '../components/SlotSwitcher';
+import ContestIdLookup from '../components/ContestIdLookup';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 import { applyEtrShowdown } from '../optimizerShared';
 
@@ -417,6 +418,7 @@ export default function ShowdownOptimizer({
   const [dkStatus, setDkStatus] = useState(''); // '', 'loading', or a result message
   const [dkExtras, setDkExtras] = useState([]); // DK-priced deep-bench players not in the sim pool
   const [dkContests, setDkContests] = useState([]); // live contests on this game's showdown slate
+  const [dkDraftGroupId, setDkDraftGroupId] = useState(null); // that slate's id
   const [contestStatus, setContestStatus] = useState(''); // '', 'loading', 'ok', 'error'
   const [contestFilter, setContestFilter] = useState(''); // contest-name search box
   const [gameReadOpen, setGameReadOpen] = useState(false);
@@ -441,7 +443,7 @@ export default function ShowdownOptimizer({
 
   const pickGame = (id) => {
     setRawGameId(id); setView('pool'); setExpanded(null);
-    setDkStatus(''); setDkExtras([]); setDkContests([]); setContestStatus(''); setContestFilter('');
+    setDkStatus(''); setDkExtras([]); setDkContests([]); setDkDraftGroupId(null); setContestStatus(''); setContestFilter('');
     setDkKickers([]); setDkOthers([]); setEtr(null); setPrepData({}); setFrozenOwn(null); setEdits({});
     setLabRows([{ label: '', cpt: '', flex: ['', '', '', '', ''] }]); setLabOpen(false);
     setGameDist(null); setScenario(null); setCondN(null); setGameReadOpen(false);
@@ -609,6 +611,7 @@ export default function ShowdownOptimizer({
   // prize pool per contest, no per-contest call needed for the list).
   const loadContests = async (draftGroupId) => {
     if (!draftGroupId) return;
+    setDkDraftGroupId(draftGroupId);
     setContestStatus('loading');
     try {
       const res = await ApiService.getDkContests(draftGroupId);
@@ -622,8 +625,8 @@ export default function ShowdownOptimizer({
   // Apply one picked contest: fill entry fee / field size / paying spots, then
   // fetch its real rank-by-rank payout table for the EV math (falls back to the
   // contest-type-shaped estimate if the contest has no cash tiers yet).
-  const applyContest = async (contestId) => {
-    const c = dkContests.find(x => String(x.contest_id) === String(contestId));
+  const applyContest = async (contestId, found) => {
+    const c = found || dkContests.find(x => String(x.contest_id) === String(contestId));
     if (!c) return;
     setSettings(s => ({
       ...s,
@@ -1471,7 +1474,7 @@ export default function ShowdownOptimizer({
                     <option value="" disabled>
                       {q ? `${matches.length} match${matches.length === 1 ? '' : 'es'}…` : 'Pick a contest to auto-fill…'}
                     </option>
-                    {matches.map(c => (
+                    {[...dkContests.filter(c => String(c.contest_id) === settings.contest?.dk_contest_id && !matches.includes(c)), ...matches].map(c => (
                       <option key={c.contest_id} value={c.contest_id}>
                         {c.closed ? '[filled/locked] ' : ''}{c.name} — ${c.entry_fee}, {Number(c.max_entries || 0).toLocaleString()} max
                       </option>
@@ -1490,6 +1493,11 @@ export default function ShowdownOptimizer({
                 {contestStatus === 'loading' ? 'Loading DK contests…' : 'No live DK contests for this game yet.'}
               </div>
             )}
+
+            <ContestIdLookup draftGroupId={dkDraftGroupId} onFound={c => {
+              setDkContests(list => [...list.filter(x => String(x.contest_id) !== String(c.contest_id)), c]);
+              applyContest(String(c.contest_id), c);
+            }} />
 
             <label style={labelStyle}>Type</label>
             <select style={inputStyle} value={settings.contestType}

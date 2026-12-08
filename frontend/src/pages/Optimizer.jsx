@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { ApiService } from '../api';
 import { fmtSpreadNum } from '../bettingLines';
 import SlotSwitcher from '../components/SlotSwitcher';
+import ContestIdLookup from '../components/ContestIdLookup';
 import ClassicLineupAnalysis from '../components/ClassicLineupAnalysis';
 import {
   TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, labelStyle, sectionTitleStyle, pillBtnBase,
@@ -305,7 +306,7 @@ function GameBar({ games, allSimResults, gameExclusions, onToggleGame }) {
 // Full contest list for the selected slate is already in memory (one lobby
 // fetch covers every contest on it -- see dk_scraper.py), so filtering by
 // name is a free client-side operation, not a new network call per keystroke.
-function ContestPicker({ dkContests, setSettings }) {
+function ContestPicker({ dkContests, setDkContests, draftGroupId, setSettings }) {
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [payoutStatus, setPayoutStatus] = useState(''); // '', 'loading', 'ok', 'error'
@@ -316,8 +317,12 @@ function ContestPicker({ dkContests, setSettings }) {
     // before closed), plus the biggest filled/locked ones so they stay reachable without a search.
     : [...dkContests.filter(c => !c.closed).slice(0, 100), ...dkContests.filter(c => c.closed).slice(0, 30)];
 
-  const applyContest = async (contestId) => {
-    const c = dkContests.find(c => String(c.contest_id) === contestId);
+  // The picked contest stays listed even if it falls outside the default slice.
+  const picked = dkContests.find(c => String(c.contest_id) === selectedId);
+  const options = picked && !matches.includes(picked) ? [picked, ...matches] : matches;
+
+  const applyContest = async (contestId, found) => {
+    const c = found || dkContests.find(c => String(c.contest_id) === contestId);
     if (!c) return;
     setSelectedId(contestId);
     setSettings(s => ({
@@ -376,7 +381,7 @@ function ContestPicker({ dkContests, setSettings }) {
         <option value="" disabled>
           {filter.trim() ? `${matches.length} match${matches.length === 1 ? '' : 'es'}...` : 'Select a live contest to auto-fill...'}
         </option>
-        {matches.map(c => (
+        {options.map(c => (
           <option key={c.contest_id} value={c.contest_id}>
             {c.closed ? '[filled/locked] ' : ''}{c.name} — ${c.entry_fee} entry, ${Number(c.prize_pool).toLocaleString()} pool
           </option>
@@ -388,6 +393,10 @@ function ContestPicker({ dkContests, setSettings }) {
         {payoutStatus === 'error' && 'Contest Size / Entry Fee filled. No cash payout table found for this contest — Payout Positions defaults to the estimate below; edit if you know the real figure.'}
         {payoutStatus === '' && 'Fills Contest Size / Entry Fee / Payout Positions from DraftKings\' live data.'}
       </div>
+      <ContestIdLookup draftGroupId={draftGroupId} onFound={c => {
+        setDkContests(list => [...list.filter(x => String(x.contest_id) !== String(c.contest_id)), c]);
+        applyContest(String(c.contest_id), c);
+      }} />
     </div>
   );
 }
@@ -513,7 +522,7 @@ function FlexMixSliders({ settings, setSettings }) {
   );
 }
 
-function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeams, setExcludedTeams, excludedGames, setExcludedGames, dkContests = [], step = 1, poolCount = 0 }) {
+function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeams, setExcludedTeams, excludedGames, setExcludedGames, dkContests = [], setDkContests, draftGroupId, step = 1, poolCount = 0 }) {
   const objective = settings.objective ?? naturalObjective();
   return (
     <div style={{
@@ -657,8 +666,9 @@ function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeam
       <div>
         <div style={sectionTitleStyle}>Contest Numbers</div>
 
-        {settings.platform === 'DK' && dkContests.length > 0 && (
-          <ContestPicker dkContests={dkContests} setSettings={setSettings} />
+        {settings.platform === 'DK' && (
+          <ContestPicker dkContests={dkContests} setDkContests={setDkContests}
+            draftGroupId={draftGroupId} setSettings={setSettings} />
         )}
 
         {settings.payoutStructure && (
@@ -2009,6 +2019,8 @@ export default function Optimizer({
           excludedTeams={excludedTeams} setExcludedTeams={setExcludedTeams}
           excludedGames={excludedGames} setExcludedGames={setExcludedGames}
           dkContests={dkContests}
+          setDkContests={setDkContests}
+          draftGroupId={selectedDraftGroupId}
           step={flowStep}
           poolCount={poolLineups.length}
         />

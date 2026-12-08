@@ -525,6 +525,12 @@ export const ApiService = {
     return safeFetch(`${API_BASE}/dk/contests${q}`, {}, fallback);
   },
 
+  // One contest by ID -- full contests the lobby no longer lists.
+  async lookupDkContest(contestId) {
+    return safeFetch(`${API_BASE}/dk/contest_lookup?contest_id=${contestId}`, {},
+      { contest: null, draft_group_id: null, error: 'API unreachable' });
+  },
+
   async getDkContestPayout(contestId) {
     const fallback = { contest_id: contestId, entries: null, max_entries: null, entry_fee: null, tiers: [], error: 'unreachable' };
     return safeFetch(`${API_BASE}/dk/contest_payout?contest_id=${contestId}`, {}, fallback);
