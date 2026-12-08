@@ -157,10 +157,18 @@ def apply_sheet_to_traits(traits, rows, skill_dna, week=None):
     zeroed = []
     for key, name in list(traits_keys.items()):
         p = traits[name]
-        if key not in row_by_key and (_f(p.get("target_share"), 0) > 0
-                                      or _f(p.get("carry_share"), 0) > 0):
-            zero_player_shares(p)
-            zeroed.append(name)
+        if key not in row_by_key:
+            # Not on this sheet = not on the roster this week. Mark OUT even when
+            # shares are already 0: QBs carry 0 shares, so a share-only test left
+            # departed QBs (TB's Jake Browning, 2026-10-13) 'active', and
+            # game_engine._get_starter_static's most-career-attempts fallback
+            # then picked them over the real starter.
+            if p.get("status") != "out":
+                p["status"] = "out"
+                p.pop("starter_override", None)
+            if _f(p.get("target_share"), 0) > 0 or _f(p.get("carry_share"), 0) > 0:
+                zero_player_shares(p)
+                zeroed.append(name)
 
     updated, created = [], []
     for key, row in row_by_key.items():

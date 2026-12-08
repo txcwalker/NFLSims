@@ -213,13 +213,32 @@ OPEN_FIELD_CALIBRATION_OFFSET = 0.0
 #   inputs for the actual 2026 starters already sit in a sane -3.2..+6.1 range
 #   (roster projections applied), so no input clip -- some QBs really are that
 #   bad. Backtrack: 1.0.
+#   2026-10-27: set back to 1.0. A 2025 per-QB backtest (272 games, N=200, 21
+#   matched starters) found no gain over gain=0 in matching real QB completion %
+#   (r 0.43/0.46/0.43 at gain 0/1.0/1.4; centered RMSE 2.62/2.63/2.87), and real
+#   CPOE carries only ~0.3 of a QB's deviation into the next season (stayers and
+#   movers alike), so amplifying it mostly amplifies noise.
 # PASS_DEF_COMPLETION_SCALE: the completion model had ZERO defensive input --
 #   a WR completed at the same rate vs any secondary. This subtracts
 #   scale * (opponent's raw pass_def_z) from the catch prob. NOTE pass_def_z is
 #   the pass-RUSH composite, not coverage -- this proxies "teams that rush well
 #   disrupt the pass game" (real r ~0.4-0.5), an explicit stopgap until a real
 #   coverage / EPA-allowed feature exists. Backtrack: 0.0.
-QB_CPOE_COMPLETION_GAIN = 1.4
+QB_CPOE_COMPLETION_GAIN = 1.0
+
+# QB_CPOE_CAP (Cam, 2026-10-28): a QB's CPOE is clamped to this range wherever the engine reads it
+# (zone tables, sack/INT gate input), so a tiny-sample or hot-streak value cannot run outside what
+# real full seasons produce. The STORED value stays the true blend (sheets / traits JSON show the
+# raw number); only the sim-read copy is capped. Range = median over 2021-2025 of each season's
+# lowest / highest QB CPOE among QBs with 8+ starts (lows -9.64 -7.02 -3.90 -10.86 -5.72; highs
+# 6.64 5.62 5.38 7.52 10.78; nflfastR cpoe, start = 15+ attempts).
+QB_CPOE_CAP = (-7.02, 6.64)
+
+
+def _cap_cpoe(value):
+    """Input: a QB CPOE value (float, completion-% points). Output: the value clamped to
+    QB_CPOE_CAP (float). Purpose: one place for the cap so every read site agrees."""
+    return min(max(float(value), QB_CPOE_CAP[0]), QB_CPOE_CAP[1])
 
 # PACE_MODE_DEFAULT: team pace/no-huddle switch ('off' | 'pace' | 'nh' | 'both'); the env var
 # NFL_SIM_PACE_MODE overrides it. 'pace' (huddle tempo only) is the default: Week 5 test improved
@@ -806,9 +825,9 @@ class NFLGameEngine:
                     flat_cpoe = player_data.get('cpoe', dna_fallback.get('cpoe', 0.0))
                     splits = player_data.get('splits', {})
                     self.precomputed_qb_cpoe[player_name] = {
-                        'goalline': splits.get('goalline', {}).get('cpoe', flat_cpoe),
-                        'redzone': splits.get('redzone', {}).get('cpoe', flat_cpoe),
-                        'primary': splits.get('primary', {}).get('cpoe', flat_cpoe),
+                        'goalline': _cap_cpoe(splits.get('goalline', {}).get('cpoe', flat_cpoe)),
+                        'redzone': _cap_cpoe(splits.get('redzone', {}).get('cpoe', flat_cpoe)),
+                        'primary': _cap_cpoe(splits.get('primary', {}).get('cpoe', flat_cpoe)),
                     }
                 else:
                     dna_fallback = self.dna['skill'].get(player_name, {})
@@ -869,7 +888,7 @@ class NFLGameEngine:
                 'def_pressure_rate': t.get('def_pressure_rate', 0.15),
                 'def_sack_rate': t.get('def_sack_rate', 0.06),
                 'sack_rate_allowed': t.get('sack_rate_allowed', 0.06),
-                'qb_cpoe': qb_roster.get('cpoe', self.dna['qb'].get(qb, {}).get('cpoe', 0.0)),
+                'qb_cpoe': _cap_cpoe(qb_roster.get('cpoe', self.dna['qb'].get(qb, {}).get('cpoe', 0.0))),
                 # Phase 7e fix: genuine last-4-games rate, persisted raw
                 # (unblended) by refresh_weekly_dna_v_0_1_0.py's
                 # refresh_team_defense(). Falls back to the season-level
@@ -2965,6 +2984,29 @@ class NFLGameEngine:
         self.last_play_target_name = play_target
         self.last_play_rusher_name = play_rusher
         self.last_play_is_normal_play = normal_play
+
+        # Goal-to-go: runs last, after every branch above (first down, possession
+        # change, kickoff, penalty, sack) has finished writing `distance`.
+        self._cap_distance_to_goal()
+
+    def _cap_distance_to_goal(self):
+        """Enforce distance-to-go <= yards-to-goal-line ("1st and goal").
+
+        Inputs : self.distance, self.yardline_100 (int32 arrays, length N; mutated in place).
+        Outputs: self.distance, capped at max(yardline_100, 1) for every lane.
+        Purpose: first downs, kickoffs and possession changes all reset `distance` to 10
+        without looking at field position, so a team first-downing to the 3 was "1st and 10
+        at the 3" -- and after a 2-yard gain "2nd and 8 at the 1". Play selection, the
+        completion/air-yards/YAC/rush models and the 4th-down decision all read `distance`
+        and were trained on real data where it is always capped, so goal-line snaps were
+        off-distribution (sim passed 55% at the 1 vs 29% real). Called once at the end of
+        simulate_play_step -- one call site instead of patching each `= 10` -- so the
+        invariant holds at the start of every play. max(.., 1) keeps a lane that is exactly
+        on the goal line (yardline 0, TD already scored and awaiting kickoff) at distance 1
+        instead of 0. Sacks and offensive penalties move distance and yardline together, so
+        a lane they push back past the cap is unaffected. Found 2026-10-23, see
+        docs/eda_outputs/touchdown_lengths/README.md."""
+        np.minimum(self.distance, np.maximum(self.yardline_100, 1), out=self.distance)
 
     def _sample_pace_runoff(self, mask):
         """

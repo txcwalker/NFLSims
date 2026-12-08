@@ -72,7 +72,8 @@ def run_pilot_season(year=2023, start_week=1, end_week=4, iterations=500):
     rm = RosterManager()
     
     # 1. LOAD FULL SEASON SCHEDULE
-    sched = nfl.import_schedules([year])
+    from src.data_pipeline.nflverse_schedule import import_schedules
+    sched = import_schedules([year])
     
     for week in range(start_week, end_week + 1):
         print(f"\n{'='*50}")

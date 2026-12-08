@@ -397,6 +397,38 @@ export const ApiService = {
     return res.json();
   },
 
+  // DK injury report (2026-11-05, pages/InjuryReport.jsx). Same rule as
+  // refreshVegasLines: no safeFetch -- a silent mock fallback would show a fake
+  // report. getInjuryReport -> {report: {...}|null, run: {state, phase, done, total, error}};
+  // runInjuryReport starts the ~2 min background run (poll getInjuryReport for progress).
+  async getInjuryReport() {
+    const res = await fetch(`${API_BASE}/injury_report`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  // DK rosters vs ours + stale sims for the current week (GET /api/roster_check).
+  async getRosterCheck() {
+    const res = await fetch(`${API_BASE}/roster_check`);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
+  async runInjuryReport() {
+    const res = await fetch(`${API_BASE}/injury_report/refresh`, { method: 'POST' });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+
   async getWeekProjections(week, draftGroupId) {
     const fallback = {
       week: week,
@@ -447,6 +479,21 @@ export const ApiService = {
     return safeFetch(`${API_BASE}/eval/tournament_pool?week=${week}&year=${year}`, {}, fallback);
   },
 
+  // Contest payout structures (src/evaluation/contest_structure.py): every
+  // contest with a saved DK payout table for the week, pre-lock (capacity)
+  // and post-lock (real entries) stats + money-per-payout-window tables.
+  async getContestStructures(week, year = 2026) {
+    const fallback = { week, slates: [], available_weeks: [], history: {}, error: 'Could not reach the API.' };
+    return safeFetch(`${API_BASE}/eval/contest_structures?week=${week}&year=${year}`, {}, fallback);
+  },
+
+  // Sim-based rake-payer shares per contest (src/evaluation/rake_payers.py).
+  // week=0 -> every computed week (across-stakes view).
+  async getRakePayers(week = 0, year = 2026) {
+    const fallback = { week, computed: false, contests: [] };
+    return safeFetch(`${API_BASE}/eval/rake_payers?week=${week}&year=${year}`, {}, fallback);
+  },
+
   // Button-triggered (Cash Lineups page player pool) -- re-solves the
   // consensus builds with `excluded` players removed and `locked` players
   // ([{name, team}, ...] each) forced into every build, and persists both
@@ -476,6 +523,12 @@ export const ApiService = {
     const fallback = { is_live: false, draft_group_id: null, fetched_at: null, contests: [] };
     const q = draftGroupId ? `?draft_group_id=${draftGroupId}` : '';
     return safeFetch(`${API_BASE}/dk/contests${q}`, {}, fallback);
+  },
+
+  // One contest by ID -- full contests the lobby no longer lists.
+  async lookupDkContest(contestId) {
+    return safeFetch(`${API_BASE}/dk/contest_lookup?contest_id=${contestId}`, {},
+      { contest: null, draft_group_id: null, error: 'API unreachable' });
   },
 
   async getDkContestPayout(contestId) {
@@ -735,6 +788,18 @@ export const ApiService = {
   // Game Lines evaluation (2026-09-25) -- sim vs. Vegas (open + close) vs.
   // actual for spreads/totals/winners. Computed live by the API from the sim
   // parquets + data/eval/{year}/line_history.csv; see src/evaluation/.
+  // "What the sims are thinking": per-game unit attribution + engine input-sensitivity
+  // tornado (src/evaluation/sim_thinking.py). null on any failure.
+  async getSimThinking(year = 2026, week = null) {
+    try {
+      const q = new URLSearchParams(week ? { year, week } : { year });
+      const res = await fetch(`${API_BASE}/sim_thinking?${q}`);
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  },
+
   async getGameLinesEval(year = 2026) {
     try {
       const res = await fetch(`${API_BASE}/eval/game_lines?${new URLSearchParams({ year })}`);
@@ -982,13 +1047,39 @@ export const ApiService = {
     }
   },
 
+  // ETR (Establish The Run) projections joined to the week's pool -- see
+  // src/api/etr_projections.py. { available:false } when there is no CSV or the
+  // backend is down, so the ETR optimizer can say so instead of erroring.
+  async getEtrProjections(week) {
+    try {
+      const res = await fetch(`${API_BASE}/etr/projections?week=${week}`);
+      return res.ok ? await res.json() : { available: false, reason: `ETR endpoint returned ${res.status}` };
+    } catch {
+      return { available: false, reason: 'Backend unreachable.' };
+    }
+  },
+
+  // ETR projections for one Showdown game, matched to the posted pool.
+  // players: [{ name, team, pos }].
+  async getEtrShowdown(awayTeam, homeTeam, players, week) {
+    try {
+      const res = await fetch(`${API_BASE}/etr/showdown`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ away_team: awayTeam, home_team: homeTeam, players, week }),
+      });
+      return res.ok ? await res.json() : { available: false, reason: `ETR endpoint returned ${res.status}` };
+    } catch {
+      return { available: false, reason: 'Backend unreachable.' };
+    }
+  },
+
   // ── Optimizer weekly working-state persistence (see optimizer_store.py).
   // Light-touch on purpose: one attempt, no retry loop, no sandbox-mode flip.
   // "backend down" and "nothing saved yet" both resolve to {} so the Optimizer
   // just starts clean; a failed autosave simply retries on the next change.
-  async getOptimizerState(week, season = 2026) {
+  async getOptimizerState(week, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/state?week=${week}&season=${season}`, {
+      const res = await fetch(`${API_BASE}/optimizer/state?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, {
         headers: { 'Content-Type': 'application/json' },
       });
       return res.ok ? await res.json() : {};
@@ -997,9 +1088,9 @@ export const ApiService = {
     }
   },
 
-  async putOptimizerState(week, state, season = 2026) {
+  async putOptimizerState(week, state, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/state?week=${week}&season=${season}`, {
+      const res = await fetch(`${API_BASE}/optimizer/state?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(state),
@@ -1011,9 +1102,9 @@ export const ApiService = {
   },
 
   // ── Saved builds (one immutable record per Optimize run).
-  async listOptimizerBuilds(week, season = 2026) {
+  async listOptimizerBuilds(week, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/builds?week=${week}&season=${season}`, {
+      const res = await fetch(`${API_BASE}/optimizer/builds?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, {
         headers: { 'Content-Type': 'application/json' },
       });
       return res.ok ? await res.json() : [];
@@ -1021,9 +1112,9 @@ export const ApiService = {
       return [];
     }
   },
-  async getOptimizerBuild(week, buildId, season = 2026) {
+  async getOptimizerBuild(week, buildId, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/builds/${buildId}?week=${week}&season=${season}`, {
+      const res = await fetch(`${API_BASE}/optimizer/builds/${buildId}?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, {
         headers: { 'Content-Type': 'application/json' },
       });
       return res.ok ? await res.json() : null;
@@ -1031,9 +1122,9 @@ export const ApiService = {
       return null;
     }
   },
-  async createOptimizerBuild(week, build, season = 2026) {
+  async createOptimizerBuild(week, build, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/builds?week=${week}&season=${season}`, {
+      const res = await fetch(`${API_BASE}/optimizer/builds?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(build),
       });
       return res.ok ? await res.json() : null;
@@ -1041,9 +1132,9 @@ export const ApiService = {
       return null;
     }
   },
-  async patchOptimizerBuild(week, buildId, patch, season = 2026) {
+  async patchOptimizerBuild(week, buildId, patch, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/builds/${buildId}?week=${week}&season=${season}`, {
+      const res = await fetch(`${API_BASE}/optimizer/builds/${buildId}?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
       });
       return res.ok ? await res.json() : null;
@@ -1051,9 +1142,9 @@ export const ApiService = {
       return null;
     }
   },
-  async deleteOptimizerBuild(week, buildId, season = 2026) {
+  async deleteOptimizerBuild(week, buildId, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/builds/${buildId}?week=${week}&season=${season}`, { method: 'DELETE' });
+      const res = await fetch(`${API_BASE}/optimizer/builds/${buildId}?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, { method: 'DELETE' });
       return res.ok;
     } catch {
       return false;
@@ -1089,9 +1180,9 @@ export const ApiService = {
       return null;
     }
   },
-  async pruneOptimizerBuilds(week, season = 2026) {
+  async pruneOptimizerBuilds(week, season = 2026, variant = '') {
     try {
-      const res = await fetch(`${API_BASE}/optimizer/prune?week=${week}&season=${season}`, { method: 'POST' });
+      const res = await fetch(`${API_BASE}/optimizer/prune?week=${week}&season=${season}${variant ? `&variant=${variant}` : ''}`, { method: 'POST' });
       return res.ok ? await res.json() : { removed: [] };
     } catch {
       return { removed: [] };

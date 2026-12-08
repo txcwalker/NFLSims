@@ -79,7 +79,7 @@ def audit_team(team, week_rows, season_rows, week):
         s = season.get(match_key(r["player_name"]), {})
         slot = (r.get("roster_slot") or "active").strip().lower()
         stat = (r.get("dfs_status") or "active").strip().lower()
-        he = "Y" if (r.get("hand_edit") or "").strip().upper() == "TRUE" else ""
+        he = "Y" if (r.get("hand_edit") or "").strip().upper() in ("TRUE", "LOCK") else ""
         vals = " ".join(f"{_f(r.get(c)):6.3f}" for c in SHARE_FIELDS)
         cmp_ = f"{_f(s.get('target_share')):.3f}->{_f(r.get('target_share')):.3f} / " \
                f"{_f(s.get('carry_share')):.3f}->{_f(r.get('carry_share')):.3f}"

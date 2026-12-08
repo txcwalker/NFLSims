@@ -4,10 +4,18 @@ import { fmtSpread, probToAmericanML, fmtML } from './shared';
 // Works unmodified for both a full season's worth of weeks (Rest of Season)
 // and a single-week map (Current Season, {weeks: {"<currentWeek>": [...]}})
 // -- the week selector just has one option in the latter case.
+//
+// Rest of Season's JSON also carries `current_week` and `frozen_weeks`: the tab
+// opens on the current week, and weeks before it are frozen snapshots of the
+// sims as they stood before those games were played (see
+// scripts/simulation_runners/generate_matchup_win_probabilities_2026.py).
 function MatchupsTab({ matchups }) {
   const weeks = Object.keys(matchups?.weeks || {}).sort((a, b) => Number(a) - Number(b));
-  const [week, setWeek] = useState(weeks[0] || '1');
-  useEffect(() => { if (weeks.length && !weeks.includes(week)) setWeek(weeks[0]); }, [weeks]);
+  const frozen = new Set((matchups?.frozen_weeks || []).map(String));
+  const cur = matchups?.current_week != null ? String(matchups.current_week) : null;
+  const pickDefault = () => (cur && weeks.includes(cur) ? cur : weeks[0] || '1');
+  const [week, setWeek] = useState(pickDefault);
+  useEffect(() => { if (weeks.length && !weeks.includes(week)) setWeek(pickDefault()); }, [matchups]); // eslint-disable-line react-hooks/exhaustive-deps
   const games = matchups?.weeks?.[week] || [];
 
   return (
@@ -15,8 +23,13 @@ function MatchupsTab({ matchups }) {
       <div className="form-group" style={{ maxWidth: '200px', marginBottom: '20px' }}>
         <label className="form-label">Week</label>
         <select className="form-select" value={week} onChange={e => setWeek(e.target.value)}>
-          {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}
+          {weeks.map(w => <option key={w} value={w}>Week {w}{w === cur ? ' (current)' : frozen.has(w) ? ' (frozen)' : ''}</option>)}
         </select>
+        {frozen.has(week) && (
+          <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '6px', width: '320px' }}>
+            Frozen: the sims as they stood before this week was played.
+          </div>
+        )}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '10px' }}>
         {games.map(g => {

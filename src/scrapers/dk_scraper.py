@@ -26,9 +26,12 @@ import json
 import os
 import re
 import time
+from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+
+from src.data_pipeline.week_availability import name_key, unavailable_players, week_for_matchup
 
 LOBBY_URL = "https://www.draftkings.com/lobby/getcontests?sport=NFL"
 DRAFTABLES_URL = "https://api.draftkings.com/draftgroups/v1/draftgroups/{draft_group_id}/draftables"
@@ -58,6 +61,12 @@ ALIAS_FILE_PATH = os.path.join(BASE_DIR, "data", "dna", "dk_name_aliases.json")
 SHOWDOWN_IGNORE_PATH = os.path.join(BASE_DIR, "data", "overrides", "2026", "dk_showdown_ignored_players.json")
 
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+# Every contest any lobby pull has shown, kept after DK drops it from the lobby
+# (fill / lock) so the Optimizer's contest picker can still offer it. See
+# _update_contest_ledger(). Small, regenerates itself, gitignored.
+CONTEST_LEDGER_PATH = os.path.join(BASE_DIR, "data", "dk_contest_ledger.json")
+CONTEST_LEDGER_KEEP_DAYS = 28
 
 # In-process cache, split in two because the two DK calls have different
 # scopes: the lobby (contests + slate list) is one fetch that covers every
@@ -260,12 +269,21 @@ def _apply_internal_names(players: Dict[Tuple[str, str], Dict[str, Any]], teams:
                     matched_keys.add(dk_key)
 
 
-def _find_main_slate_draft_group_id(contests: List[Dict[str, Any]]) -> Optional[int]:
+def _find_main_slate_draft_group_id(
+    contests: List[Dict[str, Any]], draft_groups: Optional[Dict[int, Dict[str, Any]]] = None
+) -> Optional[int]:
     """The NFL 'Main Slate' Classic draft group -- DK's flagship Sunday
     contests (Millionaire, etc). Identified as the Classic (non-Showdown,
     non-Snake, non-preseason) draft group appearing in the most contests,
     since side-slates (single-game Showdown, 3-player Snake) are a small
-    fraction of the Main Slate's contest count."""
+    fraction of the Main Slate's contest count.
+
+    `draft_groups` ({dg: lobby DraftGroups row}, 2026-11-24): DK names every
+    smaller Classic slate with a suffix ("(Thu)", "(Afternoon)", "(Wed-Mon)")
+    and leaves the main slate's empty. Contest count alone is not safe on a
+    holiday week (Thanksgiving: 1,242 contests vs the real main slate's 1,515,
+    five days out), so unsuffixed groups win when one starts within 7 days of
+    the earliest Classic slate (a far-future unsuffixed slate does not count)."""
     classic = [
         c for c in contests
         if c.get("gameType") == "Classic" and "Preseason" not in c.get("n", "")
@@ -279,6 +297,19 @@ def _find_main_slate_draft_group_id(contests: List[Dict[str, Any]]) -> Optional[
             counts[dg] = counts.get(dg, 0) + 1
     if not counts:
         return None
+    starts = {}
+    for dg in counts:
+        try:
+            starts[dg] = date.fromisoformat(((draft_groups or {})[dg].get("StartDateEst") or "")[:10])
+        except (KeyError, ValueError):
+            continue
+    if starts:
+        first = min(starts.values())
+        plain = [dg for dg, day in starts.items()
+                 if (day - first).days <= 7
+                 and not (draft_groups[dg].get("ContestStartTimeSuffix") or "").strip()]
+        if plain:
+            return max(plain, key=counts.get)
     return max(counts, key=counts.get)
 
 
@@ -339,7 +370,6 @@ def _bye_teams_for_week(year: int, week: int) -> Tuple[set, bool]:
     Never raises; a missing/unreadable schedule returns (set(), True), i.e. the
     guard is skipped rather than guessing."""
     import csv
-    from datetime import date
     path = os.path.join(BASE_DIR, "data", "external", f"schedule_{year}.csv")
     try:
         with open(path, newline="") as f:
@@ -499,13 +529,15 @@ def _label_slate(game_type: Optional[str], dg_contests: List[Dict[str, Any]], is
     return f"{label}{suffix}"
 
 
-def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optional[int]) -> List[Dict[str, Any]]:
+def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optional[int],
+                  draft_groups: Optional[Dict[int, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     slates = []
     for dg in dg_ids:
         dg_contests = [c for c in contests if c.get("dg") == dg]
         if not dg_contests:
             continue
         is_default = dg == default_dg
+        meta = (draft_groups or {}).get(dg) or {}
         slates.append({
             "draft_group_id": dg,
             "game_type": dg_contests[0].get("gameType"),
@@ -513,9 +545,75 @@ def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optio
             "contest_count": len(dg_contests),
             "total_entries": sum(c.get("nt") or 0 for c in dg_contests),
             "is_default": is_default,
+            # DK's own slate name/size/start, from the lobby's DraftGroups rows
+            # (2026-11-24) -- used to label and week-match smaller Classic slates.
+            "suffix": (meta.get("ContestStartTimeSuffix") or "").strip(),
+            "game_count": meta.get("GameCount"),
+            "start_est": meta.get("StartDateEst"),
         })
     slates.sort(key=lambda s: (not s["is_default"], -s["contest_count"]))
     return slates
+
+
+def _load_contest_ledger() -> Dict[str, Dict[str, Any]]:
+    """Reads the contest ledger: {str(draft_group_id): {str(contest_id): contest
+    dict + "last_seen" (epoch s)}}. Missing/corrupt file -> {} (fail-soft)."""
+    try:
+        with open(CONTEST_LEDGER_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _update_contest_ledger(contests_by_dg: Dict[int, List[Dict[str, Any]]]) -> None:
+    """Merges the contests seen in this lobby pull into the on-disk ledger.
+
+    Inputs:  contests_by_dg -- {draft_group_id: [contest dict, ...]} straight
+             from _extract_contests().
+    Output:  none; rewrites CONTEST_LEDGER_PATH atomically. Never raises.
+    Purpose: DK drops a contest from the lobby the moment it fills or locks,
+             which made it vanish from the Optimizer's contest picker even
+             though DK's contest-detail endpoint (and so the real payout
+             table) keeps answering for it. Remembering every contest each
+             lobby pull has ever shown lets get_dk_contests() keep offering
+             the ones that left. Entries are refreshed in place while the
+             contest is live and pruned CONTEST_LEDGER_KEEP_DAYS after the
+             last sighting, which keeps the file small (~0.4 MB per draft
+             group)."""
+    try:
+        now = time.time()
+        cutoff = now - CONTEST_LEDGER_KEEP_DAYS * 86400
+        ledger = _load_contest_ledger()
+        for dg, contests in contests_by_dg.items():
+            slot = ledger.setdefault(str(dg), {})
+            for c in contests:
+                if c.get("contest_id") is not None:
+                    slot[str(c["contest_id"])] = {**c, "last_seen": now}
+        for dg in list(ledger):
+            ledger[dg] = {cid: c for cid, c in ledger[dg].items() if c.get("last_seen", 0) >= cutoff}
+            if not ledger[dg]:
+                del ledger[dg]
+        os.makedirs(os.path.dirname(CONTEST_LEDGER_PATH), exist_ok=True)
+        tmp = CONTEST_LEDGER_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(ledger, f, separators=(",", ":"))
+        os.replace(tmp, CONTEST_LEDGER_PATH)
+    except Exception as e:
+        print(f"DK scraper: contest ledger update failed: {e}")
+
+
+def _closed_contests(draft_group_id: int, live: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Ledger contests for this draft group that the live lobby no longer
+    lists (filled or locked), flagged closed=True, biggest first. `last_seen`
+    is dropped; current_entries is the last count DK showed (stale)."""
+    live_ids = {str(c.get("contest_id")) for c in live}
+    out = []
+    for cid, c in _load_contest_ledger().get(str(draft_group_id), {}).items():
+        if cid in live_ids:
+            continue
+        out.append({**{k: v for k, v in c.items() if k != "last_seen"}, "closed": True})
+    out.sort(key=lambda c: c.get("current_entries") or 0, reverse=True)
+    return out
 
 
 def _refresh_lobby() -> None:
@@ -527,10 +625,12 @@ def _refresh_lobby() -> None:
     if lobby is None:
         return
     contests = lobby.get("Contests", [])
-    default_dg = _find_main_slate_draft_group_id(contests)
+    draft_groups = {g.get("DraftGroupId"): g for g in lobby.get("DraftGroups") or []}
+    default_dg = _find_main_slate_draft_group_id(contests, draft_groups)
     dg_ids = {c.get("dg") for c in contests if c.get("dg") is not None}
     contests_by_dg = {dg: _extract_contests(contests, dg) for dg in dg_ids}
-    slates = _build_slates(contests, dg_ids, default_dg)
+    slates = _build_slates(contests, dg_ids, default_dg, draft_groups)
+    _update_contest_ledger(contests_by_dg)
 
     _lobby_cache.update({
         "fetched_at": time.time(),
@@ -702,14 +802,15 @@ def get_dk_salaries(draft_group_id: Optional[int] = None, force_refresh: bool = 
     }
 
 
-_PRELOCK_CACHE: Dict[Tuple[int, int], Dict[str, Any]] = {}  # (year, week) -> get_dk_salaries()-shaped dict, or None
+_PRELOCK_CACHE: Dict[Tuple[int, int, str], Dict[str, Any]] = {}  # (year, week, folder) -> get_dk_salaries()-shaped dict, or None
 
 
-def load_prelock_salary_snapshot(year: int, week: int) -> Optional[Dict[str, Any]]:
+def load_prelock_salary_snapshot(year: int, week: int, folder: str = "main_slate") -> Optional[Dict[str, Any]]:
     """Same shape as get_dk_salaries() (so resolve_dk_salary() takes it as a
     drop-in substitute), built from
-    data/dfs_ownership/<year>/week_<NN>/main_slate/salaries_prelock.csv
-    instead of a live fetch.
+    data/dfs_ownership/<year>/week_<NN>/<folder>/salaries_prelock.csv
+    instead of a live fetch. `folder` is "main_slate", or "classic_<name
+    group>" for a smaller Classic slate.
 
     Why this needs to exist at all (2026-09-16): a closed/settled week's
     draft_group_id is NOT a stable historical record -- DK reuses/repoints
@@ -736,9 +837,9 @@ def load_prelock_salary_snapshot(year: int, week: int) -> Optional[Dict[str, Any
     """
     import csv
 
-    key = (int(year), int(week))
+    key = (int(year), int(week), folder)
     path = os.path.join(BASE_DIR, "data", "dfs_ownership", str(int(year)), f"week_{int(week):02d}",
-                        "main_slate", "salaries_prelock.csv")
+                        folder, "salaries_prelock.csv")
     if not os.path.exists(path):
         _PRELOCK_CACHE.pop(key, None)
         return None
@@ -973,9 +1074,22 @@ def get_dk_showdown_salaries(
     if entry is None:
         return {**empty, "draft_group_id": dg}
     ignored = _load_showdown_ignored()
+    # 2026-11-12: also drop anyone the WEEK SHEET (the sim's own truth, fed by the
+    # sticky ledger + injury report sync) says is out / cut / on IR, so the pool
+    # can never price a player the sim does not play. DST rows ("Saints") never
+    # match a player row, so they pass through.
+    unavailable: set = set()
+    teams = sorted(entry["teams"])
+    if len(teams) == 2:
+        wk = week_for_matchup(teams[0], teams[1], BASE_DIR)
+        if wk is not None:
+            unavailable = unavailable_players(wk, teams, BASE_DIR)
 
     def _kept(p: Dict[str, Any]) -> bool:
-        return (re.sub(r"[^a-z]", "", str(p.get("name", "")).lower()), str(p.get("team", "")).upper()) not in ignored
+        team = str(p.get("team", "")).upper()
+        if (name_key(p.get("name", "")), team) in unavailable:
+            return False
+        return (re.sub(r"[^a-z]", "", str(p.get("name", "")).lower()), team) not in ignored
 
     return {
         "found": True,
@@ -1007,11 +1121,14 @@ def get_dk_contests(draft_group_id: Optional[int] = None, force_refresh: bool = 
     """
     _maybe_refresh_lobby(force_refresh)
     dg = draft_group_id if draft_group_id is not None else _lobby_cache["default_draft_group_id"]
+    live = _lobby_cache["contests_by_dg"].get(dg, []) if dg is not None else []
     return {
         "draft_group_id": dg,
         "fetched_at": _lobby_cache["fetched_at"],
         "is_live": _lobby_cache["fetched_at"] is not None,
-        "contests": _lobby_cache["contests_by_dg"].get(dg, []) if dg is not None else [],
+        # Live contests first, then ones that left the lobby (closed=True) --
+        # callers that only want live ones filter on `not c.get("closed")`.
+        "contests": live + (_closed_contests(dg, live) if dg is not None else []),
     }
 
 
@@ -1076,9 +1193,46 @@ def get_dk_contest_payout(contest_id: int) -> Dict[str, Any]:
 
     return {
         "contest_id": contest_id,
+        "name": cd.get("name"),
+        "draft_group_id": cd.get("draftGroupId"),
+        "prize_pool": cd.get("totalPayouts"),
+        "max_entries_per_user": cd.get("maximumEntriesPerUser"),
         "entries": cd.get("entries"),
         "max_entries": cd.get("maximumEntries"),
         "entry_fee": cd.get("entryFee"),
         "tiers": tiers,
         "error": None if tiers else "no cash payout tiers found",
     }
+
+
+def lookup_dk_contest(contest_id: int) -> Dict[str, Any]:
+    """Looks one contest up by ID and remembers it in the contest ledger.
+
+    Inputs:  contest_id (int) -- from a DK contest link or the "Contest ID"
+             column of a DKEntries CSV.
+    Output:  {"contest": ledger-shaped dict (+ closed=True) | None,
+             "draft_group_id": int | None, "error": str | None}.
+    Purpose: a contest that filled before any lobby pull saw it is in neither
+             the lobby nor the ledger, but DK's contest-detail endpoint still
+             answers for it. Recording it makes get_dk_contests() offer it
+             from then on. Never raises.
+    """
+    detail = get_dk_contest_payout(contest_id)
+    dg = detail.get("draft_group_id")
+    if dg is None or not detail.get("name"):
+        return {"contest": None, "draft_group_id": None,
+                "error": detail.get("error") or "contest not found"}
+    contest = {
+        "contest_id": contest_id,
+        "name": detail["name"],
+        "entry_fee": detail.get("entry_fee"),
+        "prize_pool": detail.get("prize_pool"),
+        "max_entries": detail.get("max_entries"),
+        "current_entries": detail.get("entries"),
+        "max_entries_per_user": detail.get("max_entries_per_user"),
+        "payout_summary": None,
+        "start_time": None,
+        "guaranteed": None,
+    }
+    _update_contest_ledger({dg: [contest]})
+    return {"contest": {**contest, "closed": True}, "draft_group_id": dg, "error": None}

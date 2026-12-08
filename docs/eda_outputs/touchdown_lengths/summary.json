@@ -1,0 +1,96 @@
+{
+  "baseline_total": {
+    "window": "2021-2025",
+    "tds": 6447,
+    "one_yd": 1001,
+    "one_yd_pct": 15.53,
+    "median_len": 7.0,
+    "mean_len": 14.2
+  },
+  "by_season": [
+    {
+      "season": 2021,
+      "tds": 1345,
+      "one_yd": 220,
+      "one_yd_pct": 16.36,
+      "median_len": 7.0,
+      "mean_len": 13.74
+    },
+    {
+      "season": 2022,
+      "tds": 1237,
+      "one_yd": 191,
+      "one_yd_pct": 15.44,
+      "median_len": 7.0,
+      "mean_len": 14.21
+    },
+    {
+      "season": 2023,
+      "tds": 1224,
+      "one_yd": 193,
+      "one_yd_pct": 15.77,
+      "median_len": 8.0,
+      "mean_len": 14.5
+    },
+    {
+      "season": 2024,
+      "tds": 1320,
+      "one_yd": 205,
+      "one_yd_pct": 15.53,
+      "median_len": 7.0,
+      "mean_len": 14.35
+    },
+    {
+      "season": 2025,
+      "tds": 1321,
+      "one_yd": 192,
+      "one_yd_pct": 14.53,
+      "median_len": 8.0,
+      "mean_len": 14.23
+    },
+    {
+      "season": 2026,
+      "tds": 466,
+      "one_yd": 79,
+      "one_yd_pct": 16.95,
+      "median_len": 7.0,
+      "mean_len": 12.67
+    }
+  ],
+  "current_season_weeks_through": 7,
+  "length_percentiles_2021_2025": {
+    "10": 1.0,
+    "25": 3.0,
+    "50": 7.0,
+    "75": 19.0,
+    "90": 38.400000000000546
+  },
+  "share_of_tds_by_bucket_pct": {
+    "1": 15.53,
+    "2-3": 14.61,
+    "4-9": 26.11,
+    "10-19": 19.65,
+    "20-39": 14.53,
+    "40+": 9.57
+  },
+  "dispersion_team_seasons": {
+    "team_seasons": 160,
+    "observed_var": 0.004399,
+    "chance_var_mean": 0.003474,
+    "p_value_obs_ge_chance": 0.0115
+  },
+  "teams_offense_binom_p_lt_0.05": [],
+  "teams_defense_binom_p_lt_0.05": [
+    "PHI",
+    "WAS",
+    "CLE",
+    "DEN"
+  ],
+  "teams_offense_median_len_mw_p_lt_0.05": [
+    "LA",
+    "KC",
+    "SEA",
+    "NO"
+  ],
+  "n_teams_tested": 32
+}

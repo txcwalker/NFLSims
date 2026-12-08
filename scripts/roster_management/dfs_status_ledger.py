@@ -82,7 +82,10 @@ def record_toggle(ledger, team, player_name, week, status, season_row=None):
     Output: none (ledger mutated).
     Purpose: one entry per (player, week) -- re-toggling within the same
     week replaces that week's entry instead of stacking. Entries for LATER
-    weeks are left alone: they were explicit decisions made for those weeks."""
+    weeks are left alone: they were explicit decisions made for those weeks.
+    EXCEPT the injury sync's own ("auto") entries at later weeks, which are
+    dropped (2026-11-24): its auto "active" at week+1 would silently undo a
+    manual "out" that is meant to last until further notice."""
     key = match_key(player_name)
     team_book = ledger.setdefault(team, {})
     rec = team_book.setdefault(key, {"player_name": player_name, "entries": []})
@@ -92,8 +95,9 @@ def record_toggle(ledger, team, player_name, week, status, season_row=None):
         sig = reserve_signature(season_row, int(week))
         if sig:
             entry["reserve_sig"] = sig
-    rec["entries"] = sorted([e for e in rec["entries"] if int(e["week"]) != int(week)] + [entry],
-                            key=lambda e: int(e["week"]))
+    kept = [e for e in rec["entries"]
+            if int(e["week"]) != int(week) and not (e.get("auto") and int(e["week"]) > int(week))]
+    rec["entries"] = sorted(kept + [entry], key=lambda e: int(e["week"]))
 
 
 def statuses_for_week(ledger, team, week, season_rows):

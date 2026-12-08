@@ -58,7 +58,10 @@ def test_flat_values_match_direct_window_blend():
     # ratio anchor = 50% preseason; min volume 3 targets per game
     clog = {1: .75, 2: .75, 3: .75, 4: .75, 6: 2 / 3}
     cvol = {1: 4, 2: 4, 3: 4, 4: 4, 6: 3}
-    cdirect = wb.window_blend(clog, cvol, set(range(1, 7)), set(clog), 6, 0.60, "flat", False, 3, "mean")
+    # 4+ games played -> unearned slot weight (week 6 has 3 targets, < 2x the 3-target minimum) falls back to
+    # his OWN pooled 2026 catch rate (14 catches / 19 targets), never preseason (Cam 2026-10-07 / 10-28)
+    cdirect = wb.window_blend(clog, cvol, set(range(1, 7)), set(clog), 6, 0.60, "flat", False, 3, "mean",
+                              fill_value=14 / 19)
     assert got["catch_rate"] == pytest.approx(cdirect)  # no preseason anchor (Cam 2026-10-07)
 
 
@@ -129,3 +132,22 @@ def test_preseason_still_fills_for_a_player_with_few_games():
     w2["preseason_projection"]["catch_rate"] = 0.90
     high = wa.player_flat_values(w2, pbp, ctx, tt, 2)["catch_rate"]
     assert high > low
+
+
+# ---- 2026-10-28: two-store schemes + NGS fields ---------------------------------------------------
+
+def test_season_store_switches_to_season_only_after_week_four():
+    assert wa.season_store_scheme(4) == "flat" and wa.season_store_scheme(5) == "season_only"
+    assert wa.season_store_zone_window(4) == wa.ZONE_WINDOW and wa.season_store_zone_window(5) == 99
+
+
+def test_ngs_fields_follow_the_same_window_recipe():
+    import pandas as pd
+    pbp = _pbp()
+    ctx = wa.build_context(pbp)
+    recv = pd.DataFrame({"player_gsis_id": ["w1"] * 5, "week": [1, 2, 3, 4, 6],
+                         "avg_separation": [3.0, 3.0, 3.0, 3.0, 3.0], "targets": [6, 6, 6, 6, 6]})
+    traits = {"player_id": "w1", "pos": "WR", "preseason_projection": {"avg_separation_yds": 9.9}}
+    got = wa.player_ngs_values(traits, None, recv, ctx, completed_week=6)
+    assert got == {"avg_separation_yds": pytest.approx(3.0)}      # his own 2026 data, preseason has no say
+    assert wa.player_ngs_values({"pos": "WR"}, None, recv, ctx, 6) == {}   # no player id -> nothing

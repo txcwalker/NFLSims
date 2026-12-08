@@ -10,9 +10,15 @@ standings export already carries every one of your lineups (EntryName
 
 Usage (after dropping the settled standings CSVs into the slate folder):
 
-    venv\\Scripts\\python.exe scripts/dfs_ownership/import_real_entries.py --year 2026 --week 3
-    ... --contests firstdown screenpass     # default: the two contests Cam actually enters
-    ... --slate main_slate                  # default
+    venv\\Scripts\\python.exe scripts/dfs_ownership/import_real_entries.py --year 2026   # every week/slate/contest
+    ... --week 5                            # one week (or several: --week 4 5)
+    ... --slate main_slate showdown_TB_DAL  # limit slates
+    ... --contests firstdown screenpass     # limit contest stems
+
+(2026-10-13: scans EVERY standings CSV for your username(s) in
+data/dfs_ownership/config.json -- main + showdown slates, any contest -- not a
+hardcoded main-slate firstdown/screenpass list. A contest you aren't in simply
+matches zero rows. Payouts: this week's saved DK table when one exists.)
 
 Then rerun score_paper_entries.py --year 2026 (NO --week: it rewrites the
 whole results parquet from scratch).
@@ -40,7 +46,7 @@ import pandas as pd
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 from src.scrapers.dk_scraper import normalize_player_name  # noqa: E402
 from src.api import paper_store  # noqa: E402
-from src.api.sim_replay_store import load_my_usernames, _is_mine  # noqa: E402
+from src.api.sim_replay_store import load_my_usernames, _is_mine, saved_payout_table  # noqa: E402
 from scripts.dfs_ownership.standings_parser import (  # noqa: E402
     parse_filename, slot_re_for, resolve_lineup_name,
 )
@@ -56,7 +62,10 @@ def _salary_lookup(folder: str) -> dict:
     Outputs: dict keyed by normalize_player_name(name); used to attach
              team/pos to the bare names in a DK Lineup string (which gives
              neither). Last snapshot wins if a name repeats."""
-    df = pd.read_csv(os.path.join(folder, "salaries_prelock.csv"))
+    path = os.path.join(folder, "salaries_prelock.csv")
+    if not os.path.exists(path):  # several slates never got a snapshot; team/pos stay blank (grading keys on name)
+        return {}
+    df = pd.read_csv(path)
     return {normalize_player_name(r["name"]): (r["team"], r["pos"]) for _, r in df.iterrows()}
 
 
@@ -83,6 +92,11 @@ def _reference_payout(year: int, contest_name: str, entry_fee: float, skip_week:
                             "contest_type": e.get("contest_type") or "top_heavy", "_from_week": wk}
                 break
     return best
+
+
+def _is_classic(slate_id: str) -> bool:
+    """main_slate, or a smaller Classic slate's classic_<name> folder."""
+    return slate_id == "main_slate" or slate_id.startswith("classic_")
 
 
 def _patch_entry(year: int, week: int, slate_id: str, entry_id: str, patch: dict) -> None:
@@ -121,17 +135,28 @@ def import_contest(year: int, week: int, slate_id: str, csv_path: str, existing_
     meta = parse_filename(os.path.splitext(os.path.basename(csv_path))[0])
     usernames = {u.lower() for u in load_my_usernames()}
     sal = _salary_lookup(folder)
-    slot_re = slot_re_for("classic" if slate_id == "main_slate" else "showdown")
+    slot_re = slot_re_for("classic" if _is_classic(slate_id) else "showdown")
 
     df = pd.read_csv(csv_path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
     cols = {c.strip().lstrip("﻿").lower(): c for c in df.columns}
     mine = df[df[cols["entryname"]].apply(lambda n: _is_mine(n, usernames))]
 
-    ref = _reference_payout(year, meta["contest_name"], meta["entry_fee"], week)
-    if ref is None:
-        print(f"  {meta['contest_name']}: no real payout table in any other week -- generic curve will be used")
+    # This week's own saved DK table (snapshot_contest_payouts.py) beats any
+    # proxy; the grader prefers it at grading time anyway, so a proxy is only
+    # attached when none was saved.
+    ref = None
+    saved = saved_payout_table(folder, os.path.splitext(os.path.basename(csv_path))[0], int(len(df)))
+    if saved:
+        ref = {"payout_tiers": saved, "paying_positions": max(t["rank_end"] for t in saved),
+               "prize_pool": round(sum(t["payout"] * (t["rank_end"] - t["rank_start"] + 1) for t in saved), 2),
+               "contest_type": "top_heavy", "_from_week": week}
+        print(f"  {meta['contest_name']}: saved week-{week} DK payout table")
     else:
-        print(f"  {meta['contest_name']}: payout table copied from week {ref['_from_week']}")
+        ref = _reference_payout(year, meta["contest_name"], meta["entry_fee"], week)
+        if ref is None:
+            print(f"  {meta['contest_name']}: no payout table anywhere -- entry will be UNPRICED")
+        else:
+            print(f"  {meta['contest_name']}: no saved table, PROXY copied from week {ref['_from_week']}")
 
     # Real-account entries for this fee that aren't yet tied to a DK entry id
     # (see the link-instead-of-duplicate step below).
@@ -173,7 +198,7 @@ def import_contest(year: int, week: int, slate_id: str, csv_path: str, existing_
             continue
 
         entry = {
-            "slate_format": "classic" if slate_id == "main_slate" else "showdown",
+            "slate_format": "classic" if _is_classic(slate_id) else "showdown",
             "source": "real_import",
             "label": f"Real {meta['contest_name']} (DK entry {dk_id})",
             "contest_name": meta["contest_name"],
@@ -198,21 +223,29 @@ def import_contest(year: int, week: int, slate_id: str, csv_path: str, existing_
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--year", type=int, required=True)
-    ap.add_argument("--week", type=int, required=True)
-    ap.add_argument("--slate", default="main_slate")
-    ap.add_argument("--contests", nargs="+", default=["firstdown", "screenpass"],
-                    help="contest stems to import (default: the ones actually entered)")
+    ap.add_argument("--week", type=int, nargs="+", help="week(s) to import (default: every week folder found)")
+    ap.add_argument("--slate", nargs="+", help="slate folder(s), e.g. main_slate showdown_TB_DAL (default: all)")
+    ap.add_argument("--contests", nargs="+", help="only these contest stems (default: every contest your username is in)")
     args = ap.parse_args()
 
-    folder = os.path.join(ARCHIVE, str(args.year), f"week_{args.week:02d}", args.slate)
-    existing_ids = {str(e.get("dk_entry_id")) for e in paper_store.list_entries(args.year, args.week, args.slate)
-                    if e.get("dk_entry_id")}
+    year_dir = os.path.join(ARCHIVE, str(args.year))
+    weeks = args.week or sorted(int(d.split("_")[1]) for d in os.listdir(year_dir) if d.startswith("week_"))
     total = 0
-    for csv_path in sorted(glob.glob(os.path.join(folder, "*.csv"))):
-        meta = parse_filename(os.path.splitext(os.path.basename(csv_path))[0])
-        if meta and meta["contest_name"] in args.contests:
-            total += import_contest(args.year, args.week, args.slate, csv_path, existing_ids)
-    print(f"Imported {total} real entr{'y' if total == 1 else 'ies'} into {os.path.relpath(folder, BASE)}/paper_entries.json")
+    for week in weeks:
+        wk_dir = os.path.join(year_dir, f"week_{week:02d}")
+        for slate in sorted(os.listdir(wk_dir)):
+            folder = os.path.join(wk_dir, slate)
+            if not os.path.isdir(folder) or (args.slate and slate not in args.slate):
+                continue
+            existing_ids = {str(e.get("dk_entry_id")) for e in paper_store.list_entries(args.year, week, slate)
+                            if e.get("dk_entry_id")}
+            for csv_path in sorted(glob.glob(os.path.join(folder, "*.csv"))):
+                meta = parse_filename(os.path.splitext(os.path.basename(csv_path))[0])
+                if not meta or (args.contests and meta["contest_name"] not in args.contests):
+                    continue
+                print(f"week {week} {slate}/{os.path.basename(csv_path)}")
+                total += import_contest(args.year, week, slate, csv_path, existing_ids)
+    print(f"Imported/linked {total} real entr{'y' if total == 1 else 'ies'} for {args.year}")
 
 
 if __name__ == "__main__":

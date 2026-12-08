@@ -1,0 +1,116 @@
+[
+ {
+  "check": "A null",
+  "name": "margin 1v2",
+  "ok": true,
+  "detail": "diff -0.346 pts, z=-1.80"
+ },
+ {
+  "check": "A null",
+  "name": "margin 1v3",
+  "ok": true,
+  "detail": "diff -0.018 pts, z=-0.09"
+ },
+ {
+  "check": "A null",
+  "name": "total 1v2",
+  "ok": true,
+  "detail": "diff -0.424 pts, z=-2.43"
+ },
+ {
+  "check": "A null",
+  "name": "total 1v3",
+  "ok": false,
+  "detail": "diff -0.519 pts, z=-2.97"
+ },
+ {
+  "check": "A null",
+  "name": "seed-to-seed SD vs theory",
+  "ok": true,
+  "detail": "empirical 0.195 vs theoretical SE 0.136"
+ },
+ {
+  "check": "B dead",
+  "name": "unread trench fields (hurry_rate_allowed, stuff_rate)",
+  "ok": true,
+  "detail": "per-iteration arrays identical"
+ },
+ {
+  "check": "B dead",
+  "name": "documented-dead coach levers (screen_rate, no_huddle_rate)",
+  "ok": true,
+  "detail": "per-iteration arrays identical"
+ },
+ {
+  "check": "C symmetry",
+  "name": "QB cpoe k=-1",
+  "ok": true,
+  "detail": "home -4.40 vs away -4.64 (SE 0.27, z=+0.89)"
+ },
+ {
+  "check": "C symmetry",
+  "name": "QB cpoe k=+1",
+  "ok": true,
+  "detail": "home +4.21 vs away +4.39 (SE 0.27, z=-0.66)"
+ },
+ {
+  "check": "C symmetry",
+  "name": "Bundle OL pass-block quality k=-1",
+  "ok": true,
+  "detail": "home -1.41 vs away -1.75 (SE 0.28, z=+1.22)"
+ },
+ {
+  "check": "C symmetry",
+  "name": "Bundle OL pass-block quality k=+1",
+  "ok": true,
+  "detail": "home +1.82 vs away +1.54 (SE 0.27, z=+1.07)"
+ },
+ {
+  "check": "C symmetry",
+  "name": "WR1 catch_rate k=-1",
+  "ok": true,
+  "detail": "home -1.38 vs away -1.60 (SE 0.27, z=+0.79)"
+ },
+ {
+  "check": "C symmetry",
+  "name": "WR1 catch_rate k=+1",
+  "ok": true,
+  "detail": "home +2.09 vs away +1.66 (SE 0.27, z=+1.61)"
+ },
+ {
+  "check": "D repeat",
+  "name": "QB cpoe k=-1",
+  "ok": true,
+  "detail": "seed1000 -4.40 vs seed2000 -4.69 (z=+1.08)"
+ },
+ {
+  "check": "D repeat",
+  "name": "QB cpoe k=+1",
+  "ok": true,
+  "detail": "seed1000 +4.21 vs seed2000 +4.13 (z=+0.30)"
+ },
+ {
+  "check": "E dose",
+  "name": "QB cpoe monotone over -2..+2 sigma",
+  "ok": true,
+  "detail": "-2s -9.94, -1s -4.40, +1s +4.21, +2s +7.93"
+ },
+ {
+  "check": "E dose",
+  "name": "QB cpoe linearity (+2s / +1s should be ~2)",
+  "ok": true,
+  "detail": "ratio 1.88; lower side 2.26"
+ },
+ {
+  "check": "F restore",
+  "name": "engine constants unchanged after runs (no dial runs here: patch-restore path checked below)",
+  "ok": true,
+  "detail": "unchanged"
+ },
+ {
+  "check": "F restore",
+  "name": "constants unchanged after a dial run",
+  "ok": true,
+  "detail": "restored"
+ }
+]

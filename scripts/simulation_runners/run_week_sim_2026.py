@@ -49,6 +49,7 @@ from src.nfl_sim.batch import BatchSimulator  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sim_run_status import (run_marker, atomic_to_parquet,  # noqa: E402
                             has_kicked_off, SIM_RUN_AT_COL)
+from attribution_chain import launch_attribution  # noqa: E402  (2026-10-28: chains "What the Sims Think")
 
 SIM_YEAR = 2026
 ROSTERS_DIR = os.path.join("data", "current_rosters", "dfs")
@@ -58,14 +59,19 @@ SCHEDULE_PATH = os.path.join("data", "external", f"schedule_{SIM_YEAR}.csv")
 DEFAULT_ITERATIONS = 10000
 
 
-def simulate_week(week, iterations=DEFAULT_ITERATIONS, force=False):
+def simulate_week(week, iterations=DEFAULT_ITERATIONS, force=False, attribution=True):
     """Inputs: week (int), iterations (int per game), force (bool -- re-sim
     games that already kicked off; default False keeps their locked rows).
     Output: (games_df, players_df), also written to the dfs_week_{week}_*.parquet caches.
     Wrapped in sim_run_status.run_marker (2026-09-23) so the site can show
-    "sims running" and auto-refresh the moment the new run lands."""
+    "sims running" and auto-refresh the moment the new run lands.
+    2026-10-28: once the sims have landed (marker closed, so the site is not kept waiting), the per-game unit
+    attribution behind Evaluation > What the Sims Think is recomputed in a detached background process
+    (attribution_chain.py; ~4 min/game). attribution=False / NFL_SIM_ATTRIBUTION=0 / --no-attribution skips it."""
     with run_marker(week, iterations=iterations):
-        return _simulate_week(week, iterations, force)
+        result = _simulate_week(week, iterations, force)
+    launch_attribution(week, enabled=attribution)
+    return result
 
 
 def _simulate_week(week, iterations, force=False):
@@ -149,4 +155,4 @@ if __name__ == "__main__":
     wk = int(sys.argv[1])
     pos = [a for a in sys.argv[2:] if not a.startswith("--")]
     iters = int(pos[0]) if pos else DEFAULT_ITERATIONS
-    simulate_week(wk, iterations=iters, force="--force" in sys.argv)
+    simulate_week(wk, iterations=iters, force="--force" in sys.argv, attribution="--no-attribution" not in sys.argv)

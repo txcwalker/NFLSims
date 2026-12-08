@@ -274,7 +274,9 @@ def train_classic(df: pd.DataFrame, feature_cols: list[str], dry_run: bool) -> N
     print("\n" + "=" * 60)
     print("CLASSIC MAIN-SLATE MODEL (total ownership)")
     print("=" * 60)
-    sub = df[df["slate_format"] == "classic"].copy()
+    # Main slates only: smaller Classic slates (classic_<name>/) have a
+    # very different ownership shape and are left out of this model.
+    sub = df[(df["slate_format"] == "classic") & ~df["slate_id"].str.startswith("classic_")].copy()
     if sub.empty:
         print("  No classic rows -- skipped.")
         return

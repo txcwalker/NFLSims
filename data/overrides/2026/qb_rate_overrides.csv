@@ -1,6 +1,32 @@
 team,player_name,field,value,effective_week,end_week,note
-NYG,Jameis Winston,cpoe,-4.0,5,,"live 4-game blend -9.5 -> sim completion 50%; engine multiplies CPOE x1.4 (QB_CPOE_COMPLETION_GAIN) and was tuned for -3.2..+6.1. Still bottom of the league. Cam 2026-10-08"
-MIA,Malik Willis,cpoe,-4.0,5,,"live 4-game blend -9.1 -> sim completion 41% vs real 56%. Cam 2026-10-08"
-MIA,Malik Willis,avg_air_yards_per_att,8.0,5,,"live 9.75 (4 games) vs preseason 7.09; midpoint-ish. Cam 2026-10-08"
+NYG,Jameis Winston,cpoe,-4.0,5,,live 4-game blend -9.5 -> sim completion 50%; engine multiplies CPOE x1.4 (QB_CPOE_COMPLETION_GAIN) and was tuned for -3.2..+6.1. Still bottom of the league. Cam 2026-10-08
+MIA,Malik Willis,cpoe,-4.0,5,,live 4-game blend -9.1 -> sim completion 41% vs real 56%. Cam 2026-10-08
+MIA,Malik Willis,avg_air_yards_per_att,8.0,5,,live 9.75 (4 games) vs preseason 7.09; midpoint-ish. Cam 2026-10-08
 TB,Jalon Daniels,cpoe,-4.0,5,,"UDFA rookie, 27 career attempts; +1.2 was a placeholder. Cam: likely among the worst starters in the league. Short aay (4.2), sack .091, scramble .167 left as-is"
 CHI,Tyson Bagent,cpoe,0.0,5,,"live +14.3 / preseason +18.5 rest on 6 career attempts (vol 6); set to neutral. CLAUDE'S CALL, not yet confirmed by Cam"
+PHI,Tanner McKee,cpoe,0.0,6,,"live +12.8 rests on a handful of attempts; set neutral for 1 game (week 6 only, Hurts out). CLAUDE'S CALL, not confirmed by Cam. 2026-10-17 | 2026-10-20: Hurts out for the year, McKee now the ongoing starter -> end_week removed (still Claude's call)"
+BAL,Tyler Huntley,cpoe,2.2,6,,Cam 2026-10-17: starter while Lamar is out; preseason 7.74/.0957/0 were career values
+BAL,Tyler Huntley,sack_rate,0.08,6,,Cam 2026-10-17: starter while Lamar is out; preseason 7.74/.0957/0 were career values
+BAL,Tyler Huntley,scramble_rate,0.045,6,,Cam 2026-10-17: starter while Lamar is out; preseason 7.74/.0957/0 were career values
+BAL,Tyler Huntley,avg_time_to_throw_sec,2.72,6,,Cam 2026-10-17: a little fast at 2.63
+TB,Baker Mayfield,cpoe,0.3184,7,7,Returns from thumb IR wk7. Pooled first 3 games (wk1-3; 109 att) from 2026 PBP. Cam 2026-10-24
+TB,Baker Mayfield,avg_air_yards_per_att,8.875,7,7,Pooled wk1-3. Cam 2026-10-24
+TB,Baker Mayfield,sack_rate,0.1066,7,7,Pooled wk1-3 (13 sacks / 122 dropbacks). Cam 2026-10-24
+TB,Baker Mayfield,scramble_rate,0.0763,7,7,Pooled wk1-3 (9 / 118). Cam 2026-10-24
+CAR,Bryce Young,cpoe,2.42,8,8,"Cam 2026-10-29: mean of game cpoe wks 2,3,4,6 (+11.6/-2.7/+9.0/-8.2); excludes wk7 TB (-15.7, one weird game was dragging the L4 window to -3.4). Wk8 only."
+BAL,Joe Fagnano,cpoe,-4.0,9,9,"Cam 2026-11-05: wk9 starter (UDFA rookie 3rd string). Worst-starter cpoe; wk8 real cpoe -16.4 on 24 att, aay 4.3, 4 sacks/29 db; short quick game as the OC schemes to his strengths. Wk9 only; Brissett next. | 2026-11-05 revised -5.0 -> -4.0 to tie the other worst starters (Cam)"
+BAL,Joe Fagnano,sack_rate,0.11,9,9,"Cam 2026-11-05: wk9 starter (UDFA rookie 3rd string). Worst-starter cpoe; wk8 real cpoe -16.4 on 24 att, aay 4.3, 4 sacks/29 db; short quick game as the OC schemes to his strengths. Wk9 only; Brissett next."
+BAL,Joe Fagnano,scramble_rate,0.035,9,9,"Cam 2026-11-05: wk9 starter (UDFA rookie 3rd string). Worst-starter cpoe; wk8 real cpoe -16.4 on 24 att, aay 4.3, 4 sacks/29 db; short quick game as the OC schemes to his strengths. Wk9 only; Brissett next."
+BAL,Joe Fagnano,avg_air_yards_per_att,5.0,9,9,"Cam 2026-11-05: wk9 starter (UDFA rookie 3rd string). Worst-starter cpoe; wk8 real cpoe -16.4 on 24 att, aay 4.3, 4 sacks/29 db; short quick game as the OC schemes to his strengths. Wk9 only; Brissett next."
+BAL,Joe Fagnano,avg_time_to_throw_sec,2.55,9,9,"Cam 2026-11-05: wk9 starter (UDFA rookie 3rd string). Worst-starter cpoe; wk8 real cpoe -16.4 on 24 att, aay 4.3, 4 sacks/29 db; short quick game as the OC schemes to his strengths. Wk9 only; Brissett next."
+PHI,Joe Milton,cpoe,0.0,9,9,"Cam 2026-11-08: Week 9 starter (Hurts IR). Claude's call, NOT confirmed by Cam: his DAL sample is a handful of attempts (+9.6 cpoe, 0 sacks, 0 scrambles); set league-neutral. Wk9 only."
+PHI,Joe Milton,sack_rate,0.07,9,9,Claude's call: 0 sacks on a tiny DAL sample; slightly above league-average for a first-time starter. Wk9 only.
+PHI,Joe Milton,scramble_rate,0.06,9,9,"Claude's call: mobile QB (Tennessee), tiny NFL sample showed 0. Wk9 only."
+PHI,Joe Milton,avg_air_yards_per_att,8.5,9,9,Claude's call: DAL sample 9.9 on a handful of throws; pulled toward the league mean. Wk9 only.
+PHI,Joe Milton,avg_time_to_throw_sec,2.9,9,9,Claude's call: DAL sample 3.63; pulled toward the league mean. Wk9 only.
+ATL,Michael Penix,cpoe,-4.0,10,10,Claude call 2026-11-15 (Cam: week-10 outliers): live blend -7.9 is outside the engine tuned range -3.2..+6.1 and gave 54% completion / KC +14 vs Vegas KC -3; applies Cam worst-starter floor -4.0. Wk10 only.
+IND,Daniel Jones,cpoe,-4.0,10,10,Claude call 2026-11-15: live blend -6.6 outside tuned range; applies Cam worst-starter floor -4.0. Wk10 only.
+NE,Tommy DeVito,cpoe,0.0,12,,Cam 2026-11-24: set neutral (Cam: probably worse than neutral). Blend value +6.07 was inflated
+ATL,Andy Dalton,cpoe,-4.0,14,14,Cam 2026-12-08: blend -5.1 is outside engine range; worst-starter floor. Week 14 only.
+NO,Spencer Rattler,cpoe,-4.0,14,14,Cam 2026-12-08: blend -7.2 is outside engine range; worst-starter floor. Week 14 only.
+PIT,Mason Rudolph,cpoe,-1.6,14,14,Cam 2026-12-08: blend +5.2 too high for him; season sheet value. Week 14 only.

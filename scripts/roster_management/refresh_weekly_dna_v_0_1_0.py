@@ -21,7 +21,7 @@ static career total_attempts/total_targets. NOT run automatically (no
 scheduled task set up yet, per 2026-07-22 decision) -- run by hand after
 each week's games complete.
 
-Usage: python refresh_weekly_dna_v_0_1_0.py <year> <completed_week> [--blend-mode legacy|window]
+Usage: python refresh_weekly_dna_v_0_1_0.py <year> <completed_week> [--blend-mode legacy|window|two-store]
   e.g. `python refresh_weekly_dna_v_0_1_0.py 2026 3` after week 3 finishes,
   writes projections for week 4 (game_number = completed_week + 1).
 
@@ -34,11 +34,23 @@ Usage: python refresh_weekly_dna_v_0_1_0.py <year> <completed_week> [--blend-mod
   completed_week >= 4 (earlier weeks mostly fall back to preseason). Preseason
   inputs are untouched (preseason_projection stays frozen) so switching back is
   just rerunning in legacy mode.
+
+  `two-store` (added 2026-10-28, Cam's design): writes TWO rosters trees from one PBP/NGS pull.
+    data/current_rosters/dfs_base/  DFS store    -- 20% season + 20% each of the last 4 games, volume-weighted
+                                                    (preseason has zero influence from 4 games on). The week
+                                                    sheets are built from this tree and compiled into
+                                                    data/current_rosters/dfs/.
+    data/current_rosters/           season store -- the same recipe through completed_week 4, then plain
+                                                    season-to-date (red/goal-line shares pool every game).
+  Window rules cover the PBP fields AND the NGS fields (time to throw, separation). Team-level trench
+  stats (trench_dna.json) are still ONE shared file, blended with the DFS recipe -- a second team store
+  is the next slice.
 """
 import sys
 import os
 import json
 import glob
+import shutil
 import pandas as pd
 import nfl_data_py as nfl
 
@@ -56,6 +68,7 @@ from src.data_pipeline.trench_composite_stats_v_0_1_0 import compute_trench_comp
 from export_live_week_overrides_v_0_1_0 import export_live_week
 
 ROSTERS_DIR = "data/current_rosters"
+DFS_BASE_DIR = "data/current_rosters/dfs_base"   # two-store mode: the DFS blend, input to the week sheets
 DNA_DIR = "data/dna"
 STARTER_FLIP_POSITIONS = ["QB", "RB"]
 STARTER_FLIP_LOOKBACK_WEEKS = 2
@@ -98,7 +111,8 @@ def load_rookie_projections(year):
 
 
 def blend_one_player(traits, pbp, team_totals, team_zone_totals, ngs_pass_df, ngs_recv_df,
-                      completed_week, game_number, rookie_projections, window_ctx=None):
+                      completed_week, game_number, rookie_projections, window_ctx=None,
+                      scheme=window_apply.FLAT_SCHEME, zone_window=window_apply.ZONE_WINDOW):
     """window_ctx: window_blend_apply.build_context() output when --blend-mode
     window is on (veterans only); None = legacy blend, unchanged."""
     pos = traits["pos"]
@@ -156,7 +170,8 @@ def blend_one_player(traits, pbp, team_totals, team_zone_totals, ngs_pass_df, ng
     if window_ctx is not None and not is_rookie:
         # Window mode: override the legacy flat values BEFORE they are written, so
         # splits.primary (which mirrors `blended` below) follows too.
-        blended.update(window_apply.player_flat_values(traits, pbp, window_ctx, team_totals, completed_week))
+        blended.update(window_apply.player_flat_values(traits, pbp, window_ctx, team_totals, completed_week, scheme=scheme))
+        blended.update(window_apply.player_ngs_values(traits, ngs_pass_df, ngs_recv_df, window_ctx, completed_week, scheme=scheme))
     for field, value in blended.items():
         if value is not None:
             traits[field] = round(value, 4) if isinstance(value, float) else value
@@ -205,7 +220,8 @@ def blend_one_player(traits, pbp, team_totals, team_zone_totals, ngs_pass_df, ng
             if value is not None:
                 traits["splits"].setdefault(zone, {})[field] = round(value, 4) if isinstance(value, float) else value
         if window_ctx is not None and not is_rookie:
-            zone_win = window_apply.player_zone_values(traits, window_ctx, team_zone_totals, completed_week).get(zone, {})
+            zone_win = window_apply.player_zone_values(traits, window_ctx, team_zone_totals, completed_week,
+                                                       window=zone_window).get(zone, {})
             for field, value in zone_win.items():
                 traits["splits"].setdefault(zone, {})[field] = round(value, 4)
             if window_apply.games_played(traits, window_ctx, completed_week) >= 4:
@@ -333,8 +349,8 @@ def refresh_team_defense(team, year, pbp, completed_week, game_number, trench_dn
 
 
 def refresh(year, completed_week, blend_mode="legacy"):
-    if blend_mode not in ("legacy", "window"):
-        raise SystemExit(f"--blend-mode must be 'legacy' or 'window', got {blend_mode!r}")
+    if blend_mode not in ("legacy", "window", "two-store"):
+        raise SystemExit(f"--blend-mode must be 'legacy', 'window' or 'two-store', got {blend_mode!r}")
     game_number = completed_week + 1
     rookie_projections = load_rookie_projections(year)
 
@@ -395,37 +411,58 @@ def refresh(year, completed_week, blend_mode="legacy"):
         trench_composites_season, trench_composites_l4 = {}, {}
 
     window_ctx = None
-    if blend_mode == "window":
+    if blend_mode in ("window", "two-store"):
         if completed_week < 4:
             print(f"WARNING: --blend-mode window with only {completed_week} completed week(s) -- most slots fall back to preseason.")
         window_ctx = window_apply.build_context(pbp) if len(pbp) else None
-        print(f"Blend mode: window (5-input last-4 + season)")
+        print(f"Blend mode: {blend_mode} (5-input last-4 + season, volume-weighted)")
 
     trench_path = os.path.join(DNA_DIR, "trench_dna.json")
     trench_dna = json.load(open(trench_path))
 
-    roster_files = glob.glob(os.path.join(ROSTERS_DIR, f"*_traits_{year}.json"))
+    # (label, rosters dir, window scheme, zone window, also refresh the shared team stats?)
+    if blend_mode == "two-store":
+        os.makedirs(DFS_BASE_DIR, exist_ok=True)
+        for src in glob.glob(os.path.join(ROSTERS_DIR, f"*_traits_{year}.json")):
+            dst = os.path.join(DFS_BASE_DIR, os.path.basename(src))
+            if not os.path.exists(dst):          # bootstrap: same frozen preseason_projection, re-blended below
+                shutil.copyfile(src, dst)
+        stores = [
+            ("dfs", DFS_BASE_DIR, window_apply.FLAT_SCHEME, window_apply.ZONE_WINDOW, True),
+            ("season", ROSTERS_DIR, window_apply.season_store_scheme(completed_week),
+             window_apply.season_store_zone_window(completed_week), False),
+        ]
+    else:
+        stores = [("single", ROSTERS_DIR, window_apply.FLAT_SCHEME, window_apply.ZONE_WINDOW, True)]
+
+    roster_files = []
     before_counts = {}
-    for path in roster_files:
-        data = json.load(open(path))
-        team = data["team"]
-        before_counts[team] = set(data["traits"].keys())
+    for label, rdir, scheme, zone_window, do_team in stores:
+        files = glob.glob(os.path.join(rdir, f"*_traits_{year}.json"))
+        roster_files.extend(files)
+        print(f"Store '{label}': {len(files)} team files in {rdir}, scheme={scheme}")
+        for path in files:
+            data = json.load(open(path))
+            team = data["team"]
+            before_counts[path] = set(data["traits"].keys())
 
-        for name, traits in data["traits"].items():
-            traits["_name"] = name  # transient, stripped before write
-            blend_one_player(traits, pbp, team_totals, team_zone_totals, ngs_pass, ngs_recv,
-                              completed_week, game_number, rookie_projections, window_ctx)
+            for name, traits in data["traits"].items():
+                traits["_name"] = name  # transient, stripped before write
+                blend_one_player(traits, pbp, team_totals, team_zone_totals, ngs_pass, ngs_recv,
+                                  completed_week, game_number, rookie_projections, window_ctx,
+                                  scheme=scheme, zone_window=zone_window)
 
-        detect_starter_flips(data["traits"], pbp, completed_week)
-        refresh_team_defense(team, year, pbp, completed_week, game_number, trench_dna,
-                              trench_composites_season, trench_composites_l4, window_ctx)
+            detect_starter_flips(data["traits"], pbp, completed_week)
+            if do_team:
+                refresh_team_defense(team, year, pbp, completed_week, game_number, trench_dna,
+                                      trench_composites_season, trench_composites_l4, window_ctx)
 
-        for traits in data["traits"].values():
-            traits.pop("_name", None)
+            for traits in data["traits"].values():
+                traits.pop("_name", None)
 
-        data["max_week"] = completed_week
-        with open(path, "w") as f:
-            json.dump(data, f, indent=4)
+            data["max_week"] = completed_week
+            with open(path, "w") as f:
+                json.dump(data, f, indent=4)
 
     with open(trench_path, "w") as f:
         json.dump(trench_dna, f, indent=2)
@@ -434,15 +471,13 @@ def refresh(year, completed_week, blend_mode="legacy"):
     dropped = []
     for path in roster_files:
         data = json.load(open(path))
-        team = data["team"]
-        after = set(data["traits"].keys())
-        missing = before_counts[team] - after
+        missing = before_counts[path] - set(data["traits"].keys())
         if missing:
-            dropped.append((team, missing))
+            dropped.append((data["team"], missing))
     if dropped:
         raise SystemExit(f"REFRESH SANITY CHECK FAILED -- players disappeared: {dropped}")
 
-    print(f"Refreshed {len(roster_files)} team files for {year}, week {completed_week} -> projecting week {game_number}.")
+    print(f"Refreshed {len(roster_files)} team files ({len(stores)} store(s)) for {year}, week {completed_week} -> projecting week {game_number}.")
 
     export_live_week(year, game_number)
 
@@ -455,7 +490,7 @@ def main():
         blend_mode = args[i + 1] if i + 1 < len(args) else ""
         del args[i:i + 2]
     if len(args) != 2:
-        print("Usage: python refresh_weekly_dna_v_0_1_0.py <year> <completed_week> [--blend-mode legacy|window]")
+        print("Usage: python refresh_weekly_dna_v_0_1_0.py <year> <completed_week> [--blend-mode legacy|window|two-store]")
         sys.exit(1)
     year, completed_week = int(args[0]), int(args[1])
     refresh(year, completed_week, blend_mode)

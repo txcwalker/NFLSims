@@ -2,10 +2,11 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { ApiService } from '../api';
 import { fmtSpreadNum } from '../bettingLines';
 import SlotSwitcher from '../components/SlotSwitcher';
+import ContestIdLookup from '../components/ContestIdLookup';
 import ClassicLineupAnalysis from '../components/ClassicLineupAnalysis';
 import {
   TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, labelStyle, sectionTitleStyle, pillBtnBase,
-  buildPlayerPool, exportSummaryCSV, exportDkUploadCSV, slimLineup,
+  buildPlayerPool, applyEtrProjections, exportSummaryCSV, exportDkUploadCSV, slimLineup,
 } from '../optimizerShared';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 
@@ -57,7 +58,7 @@ const OBJECTIVE_MODES = [
 /** Default objective for a contest type -- what the dropdown resets to when
  *  the contest type changes, and what an older saved workspace (no
  *  `objective` field) resolves to. Input: contestType (str). Output: mode (str). */
-const naturalObjective = (contestType) => (contestType === 'cash' ? 'median' : 'blend');
+const naturalObjective = () => 'ceiling'; // 3-step flow (2026-10-22): contest type no longer picks the objective
 
 /** Solver-objective points for one enriched pool player.
  *  Inputs: p (enrichedPool row -- percentiles already shifted by any manual
@@ -106,6 +107,73 @@ const pruneOverlay = (ov) => {
   }
   return { ...ov, players };
 };
+
+// ─── ETR banner ───────────────────────────────────────────────────────────────
+// Shown only in ETR mode: which ETR file is loaded, whether it looks like THIS
+// week's file, how many pool players it covered, and the rows worth eyeballing
+// (fuzzy name matches, ETR players the sim pool has no one for, pool players ETR
+// has no row for -- those keep their sim projection).
+function EtrBanner({ etr, week, onReload }) {
+  const [open, setOpen] = useState(false);
+  const reloadBtn = (
+    <button onClick={onReload} disabled={!etr} title="Re-read the newest CSV in data/etr/ (use after replacing the file)"
+      style={{ ...pillBtnBase, background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)' }}>
+      ↻ Reload ETR file
+    </button>
+  );
+  if (!etr) return <div style={{ ...cardStyle, marginBottom: '10px', fontSize: '0.8rem' }}>Loading ETR projections…</div>;
+  if (!etr.available) {
+    return (
+      <div style={{ ...cardStyle, marginBottom: '10px', fontSize: '0.8rem', borderColor: 'rgba(245,158,11,0.5)' }}>
+        <strong style={{ color: '#f59e0b' }}>ETR projections unavailable.</strong>{' '}
+        {etr.reason || 'No file found.'} The pool below is showing the sim projections.{' '}
+        {reloadBtn}
+      </div>
+    );
+  }
+  const share = etr.week_check?.share ?? 0;
+  const stale = share < 0.8;
+  const nMatched = Object.keys(etr.matches || {}).length;
+  const when = etr.file_mtime ? new Date(etr.file_mtime * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  const rows = (title, items, render) => items?.length ? (
+    <div style={{ marginTop: '8px' }}>
+      <div style={{ ...labelStyle, marginBottom: '2px' }}>{title} ({items.length})</div>
+      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', maxHeight: '120px', overflowY: 'auto' }}>
+        {items.map((it, i) => <div key={i}>{render(it)}</div>)}
+      </div>
+    </div>
+  ) : null;
+  return (
+    <div style={{ ...cardStyle, marginBottom: '10px', fontSize: '0.8rem', borderColor: stale ? 'rgba(245,158,11,0.5)' : undefined }}>
+      <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <strong style={{ color: 'var(--accent-primary)' }}>ETR projections</strong>
+        <span>{etr.file}{when ? ` · saved ${when}` : ''}</span>
+        <span>{nMatched} pool players matched</span>
+        <span style={{ color: stale ? '#f59e0b' : 'var(--text-muted)' }}>
+          {Math.round(share * 100)}% of ETR rows are Week {week} games{stale ? " — this looks like the wrong week's file!" : ''}
+        </span>
+        <button onClick={() => setOpen(o => !o)} style={{ ...pillBtnBase, background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)' }}>
+          {open ? 'Hide' : 'Show'} match details
+        </button>
+        {reloadBtn}
+      </div>
+      <div style={{ color: 'var(--text-muted)', marginTop: '4px' }}>
+        ETR gives a mean and ceiling only: each player's own sim distribution is rescaled so its mean equals ETR's, and the
+        ceiling objective uses ETR's ceiling. Players ETR leaves out (on a team it covers) are zeroed and excluded; players ETR has and the sim lacks are added.
+        Salary and ownership are unchanged (ETR has no ownership).
+      </div>
+      {open && (
+        <>
+          {rows('Fuzzy-matched names', etr.fuzzy, f => `${f.etr} → ${f.pool} (${f.score})`)}
+          {rows('ETR players ADDED to the pool (the sim has no one: no stack correlation, no DK id on upload)', etr.etr_only,
+            u => `${u.name} (${u.team} ${u.pos}) ETR ${u.mean} · ceiling ${u.ceiling} · $${u.salary}`)}
+          {rows('Pool players ETR has no row for (zeroed + excluded; hidden from the table while the projection threshold is above 0)', etr.pool_without_etr.filter(u => (etr.teams || []).includes(u.team)),
+            u => `${u.name} (${u.team} ${u.pos}) sim ${Number(u.sim_mean).toFixed(1)} · $${u.salary}`)}
+        </>
+      )}
+    </div>
+  );
+}
 
 // ─── Game Bar ─────────────────────────────────────────────────────────────────
 function GameBar({ games, allSimResults, gameExclusions, onToggleGame }) {
@@ -238,17 +306,23 @@ function GameBar({ games, allSimResults, gameExclusions, onToggleGame }) {
 // Full contest list for the selected slate is already in memory (one lobby
 // fetch covers every contest on it -- see dk_scraper.py), so filtering by
 // name is a free client-side operation, not a new network call per keystroke.
-function ContestPicker({ dkContests, setSettings }) {
+function ContestPicker({ dkContests, setDkContests, draftGroupId, setSettings }) {
   const [filter, setFilter] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [payoutStatus, setPayoutStatus] = useState(''); // '', 'loading', 'ok', 'error'
 
   const matches = filter.trim()
     ? dkContests.filter(c => c.name && c.name.toLowerCase().includes(filter.trim().toLowerCase()))
-    : dkContests.slice(0, 100); // unfiltered default view: biggest contests first (dkContests is pre-sorted by entries)
+    // unfiltered default view: biggest live contests first (dkContests is pre-sorted by entries, live
+    // before closed), plus the biggest filled/locked ones so they stay reachable without a search.
+    : [...dkContests.filter(c => !c.closed).slice(0, 100), ...dkContests.filter(c => c.closed).slice(0, 30)];
 
-  const applyContest = async (contestId) => {
-    const c = dkContests.find(c => String(c.contest_id) === contestId);
+  // The picked contest stays listed even if it falls outside the default slice.
+  const picked = dkContests.find(c => String(c.contest_id) === selectedId);
+  const options = picked && !matches.includes(picked) ? [picked, ...matches] : matches;
+
+  const applyContest = async (contestId, found) => {
+    const c = found || dkContests.find(c => String(c.contest_id) === contestId);
     if (!c) return;
     setSelectedId(contestId);
     setSettings(s => ({
@@ -307,9 +381,9 @@ function ContestPicker({ dkContests, setSettings }) {
         <option value="" disabled>
           {filter.trim() ? `${matches.length} match${matches.length === 1 ? '' : 'es'}...` : 'Select a live contest to auto-fill...'}
         </option>
-        {matches.map(c => (
+        {options.map(c => (
           <option key={c.contest_id} value={c.contest_id}>
-            {c.name} — ${c.entry_fee} entry, ${Number(c.prize_pool).toLocaleString()} pool
+            {c.closed ? '[filled/locked] ' : ''}{c.name} — ${c.entry_fee} entry, ${Number(c.prize_pool).toLocaleString()} pool
           </option>
         ))}
       </select>
@@ -319,6 +393,10 @@ function ContestPicker({ dkContests, setSettings }) {
         {payoutStatus === 'error' && 'Contest Size / Entry Fee filled. No cash payout table found for this contest — Payout Positions defaults to the estimate below; edit if you know the real figure.'}
         {payoutStatus === '' && 'Fills Contest Size / Entry Fee / Payout Positions from DraftKings\' live data.'}
       </div>
+      <ContestIdLookup draftGroupId={draftGroupId} onFound={c => {
+        setDkContests(list => [...list.filter(x => String(x.contest_id) !== String(c.contest_id)), c]);
+        applyContest(String(c.contest_id), c);
+      }} />
     </div>
   );
 }
@@ -337,25 +415,70 @@ const MAX_EXPOSURE_KEYS = [
  * can be capped tighter than a deep WR pool without also choking off
  * legitimate RB/WR rotation. Each slider is independent (10-100%, same
  * range/step the old global slider used). */
-function MaxExposureSliders({ settings, setSettings }) {
+function MaxExposureSliders({ settings, setSettings, keys = MAX_EXPOSURE_KEYS, defaultPct = 40,
+  title = 'Max Exposure by Position',
+  tip = 'Cap on how often any one player at this position can appear across the generated lineups.' }) {
   return (
     <div style={{ marginBottom: '4px' }}>
-      <label style={labelStyle} title="Cap on how often any one player at this position can appear across the generated lineups.">
-        Max Exposure by Position
+      <label style={labelStyle} title={tip}>
+        {title}
       </label>
-      {MAX_EXPOSURE_KEYS.map(([key, label, color]) => (
+      {keys.map(([key, label, color]) => (
         <div key={key} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
           <span style={{ width: '30px', fontSize: '0.74rem', fontWeight: 700, color }}>{label}</span>
           <input type="range" min={10} max={100} step={5}
-            value={settings[key] ?? 40}
+            value={settings[key] ?? defaultPct}
             onChange={e => setSettings(s => ({ ...s, [key]: parseInt(e.target.value) }))}
             style={{ flex: 1 }}
           />
           <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--accent-primary)', minWidth: '34px', textAlign: 'right' }}>
-            {settings[key] ?? 40}%
+            {settings[key] ?? defaultPct}%
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+// Step-1 (pool) version of the per-position caps: loose on purpose (80% default,
+// the old single "Pool max exposure" value) -- the tight limits are applied in step 3.
+// A saved build that only has the old poolMaxExposure keeps that value for every position.
+const POOL_EXPOSURE_KEYS = [
+  ['poolMaxExposureQB', 'QB', POS_COLORS.QB],
+  ['poolMaxExposureRB', 'RB', POS_COLORS.RB],
+  ['poolMaxExposureWR', 'WR', POS_COLORS.WR],
+  ['poolMaxExposureTE', 'TE', POS_COLORS.TE],
+  ['poolMaxExposureDST', 'DST', POS_COLORS.DST],
+];
+const poolExposureFor = (settings, key) => (settings[key] ?? settings.poolMaxExposure ?? 80);
+
+// Forced QB stack (settings.qbStack -> /api/optimize's qb_stack_min). Value =
+// minimum number of same-team RB/WR/TE paired with the lineup's QB.
+const STACK_OPTIONS = [
+  [0, 'Off', 'No stack rule -- solver stacks only if the score draws favor it'],
+  [1, 'Skinny', 'QB + at least 1 same-team RB/WR/TE'],
+  [2, 'Double', 'QB + at least 2 same-team RB/WR/TE'],
+  [3, 'Onslaught', 'QB + at least 3 same-team RB/WR/TE'],
+];
+
+function QbStackButtons({ settings, setSettings }) {
+  const current = settings.qbStack || 0;
+  return (
+    <div style={{ marginBottom: '10px' }}>
+      <label style={labelStyle}>Force QB Stack</label>
+      <div style={{ display: 'flex', gap: '4px' }}>
+        {STACK_OPTIONS.map(([val, label, tip]) => (
+          <button key={val} title={tip}
+            onClick={() => setSettings(s => ({ ...s, qbStack: val }))}
+            style={{
+              flex: 1, padding: '5px 2px', fontSize: '0.72rem', cursor: 'pointer', borderRadius: '4px',
+              transition: 'none', // global button `transition: all` made a click sweep leave neighbors half-lit
+              border: `1px solid ${current === val ? 'var(--accent-primary)' : 'var(--border-color, #444)'}`,
+              background: current === val ? 'var(--accent-primary)' : 'transparent',
+              color: current === val ? '#fff' : 'var(--text-muted)',
+            }}>{label}</button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -399,9 +522,8 @@ function FlexMixSliders({ settings, setSettings }) {
   );
 }
 
-function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeams, setExcludedTeams, excludedGames, setExcludedGames, dkContests = [] }) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const objective = settings.objective ?? naturalObjective(settings.contestType);
+function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeams, setExcludedTeams, excludedGames, setExcludedGames, dkContests = [], setDkContests, draftGroupId, step = 1, poolCount = 0 }) {
+  const objective = settings.objective ?? naturalObjective();
   return (
     <div style={{
       ...cardStyle,
@@ -411,57 +533,18 @@ function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeam
       gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
       gap: '16px 24px',
     }}>
-      {/* ── Contest Settings ── */}
+      {step === 1 && (<>
+      {/* ── Step 1: Solver objective ── */}
       <div>
-        <div style={sectionTitleStyle}>Contest Settings</div>
-
-        {/* Platform (DK/FD) now lives in the page's top Control Bar --
-            it's an earlier, page-level choice (which slate/pool loads at
-            all), not a per-optimize-run setting buried in here. */}
-
-        <button
-          onClick={() => setAdvancedOpen(o => !o)}
-          style={{
-            ...pillBtnBase, width: '100%', textAlign: 'left',
-            background: 'rgba(255,255,255,0.04)', color: 'var(--text-muted)',
-            borderColor: 'rgba(255,255,255,0.1)', padding: '6px 10px', cursor: 'pointer',
-          }}
-        >
-          Advanced Settings {advancedOpen ? '▲' : '▼'}
-        </button>
-
-        {advancedOpen && (
-          <>
-            <label style={{ ...labelStyle, marginTop: '10px' }}>Contest Type</label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px' }}>
-              {[
-                { value: 'cash', label: 'Cash (50/50)' },
-                { value: 'flat', label: 'Flat GPP' },
-                { value: 'top_heavy', label: 'Top-Heavy GPP' },
-                { value: 'extreme_top_heavy', label: 'Extreme Top-Heavy' },
-              ].map(opt => (
-                <label key={opt.value} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', color: settings.contestType === opt.value ? 'var(--text-white)' : 'var(--text-muted)' }}>
-                  <input type="radio" name="contestType" value={opt.value}
-                    checked={settings.contestType === opt.value}
-                    // Changing contest type resets the objective to that
-                    // type's natural default, so a Median left over from a
-                    // cash build can't silently ride into a GPP build.
-                    onChange={() => setSettings(s => ({ ...s, contestType: opt.value, objective: naturalObjective(opt.value) }))}
-                    style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
-                  />
-                  {opt.label}
-                </label>
-              ))}
-            </div>
-
+        <div style={sectionTitleStyle}>Step 1 · Generate pool</div>
             <label style={labelStyle}
-              title="What the solver maximises per player. Separate from contest type, which still drives payouts/EV and lineup variety. Resets to the contest type's default when you change contest type.">
+              title="What the solver maximises per player. Separate from contest type, which still drives payouts/EV and lineup variety.">
               Solver Objective
             </label>
             <select style={{ ...inputStyle, marginBottom: '3px' }} value={objective}
               onChange={e => setSettings(s => ({ ...s, objective: e.target.value }))}>
               {OBJECTIVE_MODES.map(([v, l]) => (
-                <option key={v} value={v}>{l}{v === naturalObjective(settings.contestType) ? ' (default)' : ''}</option>
+                <option key={v} value={v}>{l}{v === naturalObjective() ? ' (default)' : ''}</option>
               ))}
             </select>
             <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
@@ -472,77 +555,41 @@ function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeam
               {objective === 'median' && 'Sim P50 -- no ceiling tilt.'}
               {objective === 'ceiling' && 'Pure 95th percentile -- maximum boom.'}
             </div>
-          </>
-        )}
       </div>
 
-      {/* ── Contest Numbers ── */}
+      {/* ── Step 1: pool settings ── */}
       <div>
-        <div style={sectionTitleStyle}>Contest Numbers</div>
+        <div style={sectionTitleStyle}>Pool Settings</div>
 
-        {settings.platform === 'DK' && dkContests.length > 0 && (
-          <ContestPicker dkContests={dkContests} setSettings={setSettings} />
-        )}
-
-        {settings.payoutStructure && (
-          <div style={{ fontSize: '0.7rem', color: 'var(--accent-primary)', marginBottom: '8px' }}>
-            ✓ Using this contest's real payout table ({settings.payoutStructure.length} tiers). Editing a field below reverts to the estimated curve.
-          </div>
-        )}
-
-        {!advancedOpen && (
-          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-            Contest Size ${settings.contestSize.toLocaleString()} · Entry Fee ${settings.entryFee} · {settings.payingPositions.toLocaleString()} paid — open Advanced Settings to edit.
-          </div>
-        )}
-
-        {advancedOpen && [
-          { key: 'contestSize', label: 'Contest Size', type: 'int' },
-          { key: 'entryFee', label: 'Entry Fee ($)', type: 'float' },
-          { key: 'payingPositions', label: 'Payout Positions', type: 'int' },
-        ].map(({ key, label, type }) => (
-          <div key={key} style={{ marginBottom: '8px' }}>
-            <label style={labelStyle}>{label}</label>
-            <input type="number" style={inputStyle}
-              value={settings[key]}
-              onChange={e => setSettings(s => ({
-                ...s,
-                [key]: type === 'float' ? parseFloat(e.target.value) || 0 : parseInt(e.target.value) || 0,
-                // A hand-edited number no longer matches the fetched contest's
-                // real tiers, so drop back to the contest-type-shaped estimate
-                // rather than silently feeding the solver a mismatched table.
-                payoutStructure: null,
-              }))}
-            />
-          </div>
-        ))}
-      </div>
-
-      {/* ── Lineup Settings ── */}
-      <div>
-        <div style={sectionTitleStyle}>Lineup Settings</div>
-
-        <label style={labelStyle}># Lineups (1–1000)</label>
-        <input type="number" min={1} max={1000} style={{ ...inputStyle, marginBottom: '8px' }}
+        <label style={labelStyle}># Lineups in pool (1–3000)</label>
+        <input type="number" min={1} max={3000} style={{ ...inputStyle, marginBottom: '8px' }}
           value={settings.nLineups}
-          onChange={e => setSettings(s => ({ ...s, nLineups: Math.min(1000, Math.max(1, parseInt(e.target.value) || 1)) }))}
+          onChange={e => setSettings(s => ({ ...s, nLineups: Math.min(3000, Math.max(1, parseInt(e.target.value) || 1)) }))}
         />
 
-        <label style={labelStyle}>Min Unique Players</label>
-        <input type="number" min={1} max={8} style={{ ...inputStyle, marginBottom: '8px' }}
-          value={settings.minUnique}
-          onChange={e => setSettings(s => ({ ...s, minUnique: Math.min(8, Math.max(1, parseInt(e.target.value) || 1)) }))}
-        />
-
-        <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', textTransform: 'none', letterSpacing: 0, marginBottom: '10px' }}>
-          <input type="checkbox" checked={settings.includeDstUnique}
-            onChange={() => setSettings(s => ({ ...s, includeDstUnique: !s.includeDstUnique }))}
-            style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer', width: '14px', height: '14px' }}
-          />
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Include DST in Unique Count</span>
+        <label style={labelStyle}
+          title="How much each lineup's solve is shaken by correlated random draws before optimizing. 0 = the same lineups over and over; higher = more varied cores.">
+          Randomness — {(settings.randomness ?? 1).toFixed(2)}
         </label>
+        <input type="range" min={0} max={2} step={0.05} value={settings.randomness ?? 1}
+          style={{ width: '100%', marginBottom: '8px' }}
+          onChange={e => setSettings(s => ({ ...s, randomness: +e.target.value }))} />
 
-        <MaxExposureSliders settings={settings} setSettings={setSettings} />
+        <label style={labelStyle}
+          title="Pool-level only. Loose on purpose: a tight pool is slow and repetitive. The real limits are applied in step 3.">
+          Pool min unique
+        </label>
+        <input type="number" min={1} max={8} style={{ ...inputStyle, marginBottom: '8px' }}
+          value={settings.poolMinUnique ?? 1}
+          onChange={e => setSettings(s => ({ ...s, poolMinUnique: Math.min(8, Math.max(1, parseInt(e.target.value) || 1)) }))}
+        />
+
+        <MaxExposureSliders settings={{ ...settings, ...Object.fromEntries(POOL_EXPOSURE_KEYS.map(([k]) => [k, poolExposureFor(settings, k)])) }}
+          setSettings={setSettings} keys={POOL_EXPOSURE_KEYS} defaultPct={80}
+          title="Pool max exposure by position"
+          tip="Most any one player at this position may appear across the POOL. Loose on purpose -- your tighter portfolio caps apply in step 3." />
+
+        <QbStackButtons settings={settings} setSettings={setSettings} />
 
         <FlexMixSliders settings={settings} setSettings={setSettings} />
       </div>
@@ -585,6 +632,117 @@ function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeam
           </button>
         )}
       </div>
+      </>)}
+
+      {step === 2 && (<>
+      {/* ── Step 2: contest ── */}
+      <div>
+        <div style={sectionTitleStyle}>Step 2 · Contest</div>
+            <label style={{ ...labelStyle, marginTop: '10px' }}>Contest Type</label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px' }}>
+              {[
+                { value: 'cash', label: 'Cash (50/50)' },
+                { value: 'flat', label: 'Flat GPP' },
+                { value: 'top_heavy', label: 'Top-Heavy GPP' },
+                { value: 'extreme_top_heavy', label: 'Extreme Top-Heavy' },
+              ].map(opt => (
+                <label key={opt.value} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.8rem', color: settings.contestType === opt.value ? 'var(--text-white)' : 'var(--text-muted)' }}>
+                  <input type="radio" name="contestType" value={opt.value}
+                    checked={settings.contestType === opt.value}
+                    // Changing contest type resets the objective to that
+                    // type's natural default, so a Median left over from a
+                    // cash build can't silently ride into a GPP build.
+                    onChange={() => setSettings(s => ({ ...s, contestType: opt.value }))}
+                    style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                  />
+                  {opt.label}
+                </label>
+              ))}
+            </div>
+
+      </div>
+
+      {/* ── Contest Numbers ── */}
+      <div>
+        <div style={sectionTitleStyle}>Contest Numbers</div>
+
+        {settings.platform === 'DK' && (
+          <ContestPicker dkContests={dkContests} setDkContests={setDkContests}
+            draftGroupId={draftGroupId} setSettings={setSettings} />
+        )}
+
+        {settings.payoutStructure && (
+          <div style={{ fontSize: '0.7rem', color: 'var(--accent-primary)', marginBottom: '8px' }}>
+            ✓ Using this contest's real payout table ({settings.payoutStructure.length} tiers). Editing a field below reverts to the estimated curve.
+          </div>
+        )}
+
+        {[
+          { key: 'contestSize', label: 'Contest Size', type: 'int' },
+          { key: 'entryFee', label: 'Entry Fee ($)', type: 'float' },
+          { key: 'payingPositions', label: 'Payout Positions', type: 'int' },
+        ].map(({ key, label, type }) => (
+          <div key={key} style={{ marginBottom: '8px' }}>
+            <label style={labelStyle}>{label}</label>
+            <input type="number" style={inputStyle}
+              value={settings[key]}
+              onChange={e => setSettings(s => ({
+                ...s,
+                [key]: type === 'float' ? parseFloat(e.target.value) || 0 : parseInt(e.target.value) || 0,
+                // A hand-edited number no longer matches the fetched contest's
+                // real tiers, so drop back to the contest-type-shaped estimate
+                // rather than silently feeding the solver a mismatched table.
+                payoutStructure: null,
+              }))}
+            />
+          </div>
+        ))}
+      </div>
+
+      </>)}
+
+      {step === 3 && (
+      <div>
+        <div style={sectionTitleStyle}>Step 3 · Build &amp; grade portfolio</div>
+        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: '8px' }}>
+          {poolCount} pool lineups · ${settings.entryFee} entry · {settings.contestSize.toLocaleString()} field
+        </div>
+
+        <label style={labelStyle}>Lineups to enter</label>
+        <input type="number" min={1} max={Math.max(1, poolCount)} style={{ ...inputStyle, marginBottom: '8px' }}
+          value={settings.portfolioSize ?? 20}
+          onChange={e => setSettings(s => ({ ...s, portfolioSize: Math.max(1, parseInt(e.target.value) || 1) }))}
+        />
+
+        <label style={labelStyle}
+          title="What the portfolio is built to maximise. Top 1% / Top 0.1% / ITM pick each lineup for the NEW iterations it adds (so lineups that win together aren't both picked); EV is plain highest expected value.">
+          Maximise
+        </label>
+        <select style={{ ...inputStyle, marginBottom: '8px' }} value={settings.portfolioObjective ?? 'top1'}
+          onChange={e => setSettings(s => ({ ...s, portfolioObjective: e.target.value }))}>
+          <option value="top1">Chance of a Top 1% finish</option>
+          <option value="top01">Chance of a Top 0.1% finish</option>
+          <option value="itm">Chance of cashing (ITM)</option>
+          <option value="ev">Expected value (ROI)</option>
+        </select>
+
+        <label style={labelStyle}>Min Unique Players</label>
+        <input type="number" min={1} max={8} style={{ ...inputStyle, marginBottom: '8px' }}
+          value={settings.minUnique}
+          onChange={e => setSettings(s => ({ ...s, minUnique: Math.min(8, Math.max(1, parseInt(e.target.value) || 1)) }))}
+        />
+
+        <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', textTransform: 'none', letterSpacing: 0, marginBottom: '10px' }}>
+          <input type="checkbox" checked={settings.includeDstUnique}
+            onChange={() => setSettings(s => ({ ...s, includeDstUnique: !s.includeDstUnique }))}
+            style={{ accentColor: 'var(--accent-primary)', cursor: 'pointer', width: '14px', height: '14px' }}
+          />
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Include DST in Unique Count</span>
+        </label>
+
+        <MaxExposureSliders settings={settings} setSettings={setSettings} />
+      </div>
+      )}
     </div>
   );
 }
@@ -606,10 +764,21 @@ export default function Optimizer({
   dkSlates = [],
   selectedDraftGroupId = null,
   setSelectedDraftGroupId = () => {},
+  slateLoad = { status: 'ready', secondary: false, blocked: false, info: null },
+  // 'sim' (default) or 'etr': ETR mode swaps the projections for ETR's (mean + ceiling),
+  // DK only, and keeps its own saved state/builds/save slots (store variant 'etr').
+  projectionSource = 'sim',
 }) {
+  const isEtr = projectionSource === 'etr';
+  const VARIANT = isEtr ? 'etr' : '';
+  const [etr, setEtr] = useState(null);
   const [view, setView] = useState('pool');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [resultsMode, setResultsMode] = useState('optimize'); // 'optimize' | 'lab'
+  const [resultsMode, setResultsMode] = useState('optimize'); // 'pool' (step 1) | 'optimize' (step 3 portfolio) | 'lab'
+  const [flowStep, setFlowStep] = useState(1);        // 1 generate pool · 2 pick contest · 3 build + grade portfolio
+  const [poolLineups, setPoolLineups] = useState([]);   // step-1 output (no contest metrics)
+  const [poolPortfolio, setPoolPortfolio] = useState(null);
+  const [flowNotes, setFlowNotes] = useState([]);
   const [labOpen, setLabOpen] = useState(false);
   const emptyLabRow = () => ({ label: '', qb: '', rb: ['', ''], wr: ['', '', ''], te: '', flex: '', dst: '' });
   const [labRows, setLabRows] = useState([emptyLabRow()]);
@@ -639,16 +808,33 @@ export default function Optimizer({
   // whenever the week's projections / sims / games change. All of the user's
   // manual work lives in `overlay` below and is re-applied on top in
   // `enrichedPool`, so a mid-week sim refresh no longer wipes it.
-  const [playerPool, setPlayerPool] = useState(() =>
+  const [simPool, setSimPool] = useState(() =>
     buildPlayerPool(weekProjections, allSimResults, games, slateTeams)
   );
 
   useEffect(() => {
     const wpList = Array.isArray(weekProjections) ? weekProjections : (weekProjections?.players || []);
     if (wpList.length > 0 || Object.keys(allSimResults || {}).length > 0) {
-      setPlayerPool(buildPlayerPool(weekProjections, allSimResults, games, slateTeams));
+      setSimPool(buildPlayerPool(weekProjections, allSimResults, games, slateTeams));
     }
   }, [weekProjections, allSimResults, games, slateTeams]);
+
+  // ETR mode: fetch this week's ETR projections, then overlay them on the sim pool
+  // (applyEtrProjections). Sim mode: playerPool IS simPool, untouched.
+  // `etrReloadTick` is bumped by the banner's "Reload ETR file" button: the backend
+  // re-reads data/etr/*.csv on every request, so a refetch is all a swapped file needs.
+  const [etrReloadTick, setEtrReloadTick] = useState(0);
+  useEffect(() => {
+    if (!isEtr) return undefined;
+    let cancelled = false;
+    setEtr(null);
+    ApiService.getEtrProjections(selectedWeek).then(r => { if (!cancelled) setEtr(r); });
+    return () => { cancelled = true; };
+  }, [isEtr, selectedWeek, weekProjections, etrReloadTick]);
+  const playerPool = useMemo(
+    () => (isEtr && etr?.available ? applyEtrProjections(simPool, etr) : simPool),
+    [isEtr, etr, simPool]
+  );
 
   // ── Overlay: the user's manual layer on top of the sim pool.
   //   players[id] = { projAdjust?, projAbsolute?, ownershipPct?, ownershipFrozenValue?, locked?, excluded? }
@@ -711,7 +897,11 @@ export default function Optimizer({
     // full by lock (see handleOptimize's payload build), so contestSize
     // doubles as the entry count fed to the backend's EV math.
     payoutStructure: null, // real rank-by-rank tiers from a picked live contest; null = use the contest-type-shaped estimate
-    nLineups: 20, minUnique: 2,
+    nLineups: 500,            // step 1: pool size (the portfolio is picked out of this)
+    minUnique: 2,             // step 3: min differing players between any two ENTERED lineups
+    objective: 'ceiling',     // solver objective -- ceiling by default as of the 3-step flow
+    randomness: 1.0, poolMinUnique: 1, poolMaxExposure: 80,   // step 1: loose pool limits
+    portfolioSize: 20, portfolioObjective: 'top1',            // step 3
     includeDstUnique: false,
     projThreshold: 0,
     // Approximate target mix for which position fills FLEX across the
@@ -720,6 +910,8 @@ export default function Optimizer({
     // pre-slider behavior (the solver just picks FLEX on score) for anyone
     // who never touches these.
     flexRB: 0, flexWR: 0, flexTE: 0, flexAny: 100,
+    // Forced QB stack: 0 off / 1 skinny / 2 double / 3 onslaught.
+    qbStack: 0,
     // Per-position exposure caps (see /api/optimize's max_exposure_by_pos),
     // replacing the old single global Max Exposure % slider. 40 matches that
     // slider's old default, so a fresh session behaves the same until these
@@ -736,6 +928,11 @@ export default function Optimizer({
   // dropped out of the mix's denominator entirely, so whichever slider you'd
   // just touched became the *entire* total, always reading back 100%.)
   const [settings, setSettings] = useState(() => ({ ...defaultSettings, ...(optimizerSettings || {}) }));
+
+  // ETR mode is DraftKings-only (no FanDuel work for now): pin the platform.
+  useEffect(() => {
+    if (isEtr && settings.platform !== 'DK') setSettings(s => ({ ...s, platform: 'DK' }));
+  }, [isEtr, settings.platform]);
 
   // ── Filters
   const [playerSearch, setPlayerSearch] = useState('');
@@ -825,14 +1022,14 @@ export default function Optimizer({
     // (not pinned / labeled / submitted) when moving on to a new week.
     const leaving = prevWeekRef.current;
     if (leaving && leaving !== selectedWeek) {
-      ApiService.pruneOptimizerBuilds(leaving, OPTIMIZER_SEASON).then(r => {
+      ApiService.pruneOptimizerBuilds(leaving, OPTIMIZER_SEASON, VARIANT).then(r => {
         const n = (r.removed || []).length;
         if (n && !cancelled) setBuildToast(`Pruned ${n} throwaway autosave${n > 1 ? 's' : ''} from Week ${leaving}`);
       });
     }
     prevWeekRef.current = selectedWeek;
 
-    ApiService.getOptimizerState(selectedWeek, OPTIMIZER_SEASON).then(st => {
+    ApiService.getOptimizerState(selectedWeek, OPTIMIZER_SEASON, VARIANT).then(st => {
       if (cancelled) return;
       const nextOverlay = st && st.overlay ? st.overlay : emptyOverlay();
       const nextAutosave = st && st.prefs && st.prefs.autosaveBuilds != null ? !!st.prefs.autosaveBuilds : true;
@@ -847,7 +1044,7 @@ export default function Optimizer({
       setTimeout(() => { if (!cancelled) hydratingRef.current = false; }, 0);
       setWeekHydrated(true);
     });
-    ApiService.listOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON).then(bs => {
+    ApiService.listOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON, VARIANT).then(bs => {
       if (cancelled) return;
       setBuilds(bs);
       setSelectedBuildIds(new Set());
@@ -872,7 +1069,7 @@ export default function Optimizer({
         slate, settings, prefs,
         overlay: pruneOverlay(overlay),
       };
-      const ok = await ApiService.putOptimizerState(selectedWeek, state, OPTIMIZER_SEASON);
+      const ok = await ApiService.putOptimizerState(selectedWeek, state, OPTIMIZER_SEASON, VARIANT);
       if (ok) { savedBaselineRef.current = serial; setSaveStatus('saved'); }
       else setSaveStatus('error');
     }, 1500);
@@ -903,10 +1100,11 @@ export default function Optimizer({
   // settings/overlay on mount -- the slot system (more specific: per-slate,
   // not just per-week) intentionally hydrates second and wins.
   const classicSlateKey = weekHydrated
-    ? `classic_${settings.platform}_${selectedDraftGroupId ?? 'default'}` : null;
+    ? `classic_${isEtr ? 'etr_' : ''}${settings.platform}_${selectedDraftGroupId ?? 'default'}` : null;
   const classicWorkspaceSnapshot = useMemo(() => ({
     settings, overlay, lineups: optimizerLineups, portfolio: portfolioStats, labRows, resultsMode, view,
-  }), [settings, overlay, optimizerLineups, portfolioStats, labRows, resultsMode, view]);
+    poolLineups, poolPortfolio, flowStep,
+  }), [settings, overlay, optimizerLineups, portfolioStats, labRows, resultsMode, view, poolLineups, poolPortfolio, flowStep]);
   const onHydrateClassicWorkspace = (data) => {
     // Reset to defaults (not a same-key merge) when the slot has nothing
     // saved for that field -- an empty Slot 2 must actually look empty, not
@@ -921,6 +1119,10 @@ export default function Optimizer({
     setResultsMode(data.resultsMode || 'optimize');
     setView((data.lineups || []).length ? (data.view || 'pool') : 'pool');
     setRestoredBuild(null);
+    setLastResult(null);
+    setPoolLineups(data.poolLineups || []);
+    setPoolPortfolio(data.poolPortfolio || null);
+    setFlowStep(data.poolLineups?.length ? (data.flowStep || 1) : 1);
   };
   const classicWorkspace = useWorkspaceSlots(classicSlateKey, selectedWeek, OPTIMIZER_SEASON, classicWorkspaceSnapshot, onHydrateClassicWorkspace);
 
@@ -970,7 +1172,9 @@ export default function Optimizer({
         optimalPct: p.optimal_pct ?? null,
         ownershipPct,
         locked: !!ov.locked,
-        excluded: !!ov.excluded,
+        // ETR mode: a player ETR omits (zeroed in applyEtrProjections) starts excluded;
+        // an explicit toggle on the row (ov.excluded true/false) wins either way.
+        excluded: ov.excluded != null ? !!ov.excluded : !!p.etrOmitted,
         // Sim (pre-shift) percentiles, kept so the "you've projected this
         // player above their sim ceiling" tint stays meaningful after a shift.
         simP50: s50, simP75: s75, simP95: s95,
@@ -1066,7 +1270,8 @@ export default function Optimizer({
 
   // ── Pool mutations -- all write to `overlay`, never to `playerPool`.
   const toggleLock    = (id) => _patchPlayer(id, { locked:   !(overlay.players[id]?.locked) });
-  const toggleExclude = (id) => _patchPlayer(id, { excluded: !(overlay.players[id]?.excluded) });
+  // Flip the EFFECTIVE state (ETR-omitted players start excluded without an overlay entry).
+  const toggleExclude = (id) => _patchPlayer(id, { excluded: !enrichedPool.find(p => p.id === id)?.excluded });
 
   // Manual median edits are stored as `projAdjust` -- an additive delta vs the
   // sim median -- so enrichedPool can slide the player's whole distribution
@@ -1126,33 +1331,93 @@ export default function Optimizer({
     }));
   };
 
-  const handleOptimize = async () => {
+  // ── Three-step flow ──────────────────────────────────────────────────────────
+  // Step 1 (handleGenerate): lineups only -- no contest, no field sim.
+  // Step 3 (handlePortfolio): the step-1 pool goes back as `manual_lineups`
+  // with the picked contest; the backend scores every pool lineup against the
+  // field, picks `portfolioSize` of them for `portfolioObjective`, and grades
+  // the picked set (portfolio.grade).
+  const handleGenerate = async () => {
     setIsOptimizing(true);
-    setOptimizeProgress('');
-    if (settings.nLineups > 50) setOptimizeProgress(`Generating lineup 0 of ${settings.nLineups}…`);
+    setOptimizeProgress(settings.nLineups > 200 ? `Generating ${settings.nLineups} lineups…` : '');
+    const poolExp = (pos) => poolExposureFor(settings, `poolMaxExposure${pos}`) / 100;
+    try {
+      const result = await ApiService.optimizeLineups({
+        stage: 'generate',
+        players: buildOptimizerPlayersPayload(),
+        n_lineups: settings.nLineups,
+        randomness: settings.randomness ?? 1,
+        salary_cap: salaryCap,
+        contest_type: settings.contestType,
+        contest_size: settings.contestSize,
+        min_unique_players: settings.poolMinUnique ?? 1,
+        include_dst_in_unique: settings.includeDstUnique,
+        max_exposure_by_pos: { QB: poolExp('QB'), RB: poolExp('RB'), WR: poolExp('WR'), TE: poolExp('TE'), DST: poolExp('DST') },
+        entry_fee: settings.entryFee,
+        total_entries: settings.contestSize,
+        paying_positions: settings.payingPositions,
+        week: selectedWeek,
+        draft_group_id: selectedDraftGroupId,
+        flex_position_weights: {
+          RB: settings.flexRB || 0, WR: settings.flexWR || 0,
+          TE: settings.flexTE || 0, ANY: settings.flexAny || 0,
+        },
+        qb_stack_min: settings.qbStack || 0,
+      });
+      if (!result || result.mode !== 'generate') {
+        setFlowNotes(['Pool generation failed — is the backend running?']);
+        return;
+      }
+      setPoolLineups(result.lineups || []);
+      setPoolPortfolio(result.portfolio || null);
+      setOptimizerLineups(result.lineups || []);
+      setPortfolioStats(result.portfolio || null);
+      setFlowNotes(result.notes || []);
+      setResultsMode('pool');
+      setView('results');
+      setRestoredBuild(null);
+    } catch (err) {
+      console.error('Generate error:', err);
+      setFlowNotes([String(err.message || err)]);
+    } finally {
+      setIsOptimizing(false);
+      setOptimizeProgress('');
+    }
+  };
 
-    // Two separate projection values go to the backend:
-    //   projection     = P50/median — used by the field simulation & EV evaluation.
-    //                    Both our lineup AND the field are scored on this scale so
-    //                    comparisons are apples-to-apples. This fixes the -98% EV bug
-    //                    where sending gppProjection here inflated the field cutoff.
-    //                    p.p50 here is already the manually-shifted median (see
-    //                    enrichedPool / projAdjust), so overrides flow through.
-    //   gpp_projection = the Solver Objective value (GPP blend by default for GPP
-    //                    types; mean / 95% ceiling on request) — used ONLY by the
-    //                    ILP objective. null for 'median' (backend uses projection).
-    //                    Also computed off the shifted percentiles.
+  // Re-open the step-1 pool page.
+  const viewPool = () => {
+    setOptimizerLineups(poolLineups);
+    setPortfolioStats(poolPortfolio);
+    setFlowNotes([]);
+    setResultsMode('pool');
+    setView('results');
+  };
+
+  const handlePortfolio = async () => {
+    if (!poolLineups.length) { setFlowNotes(['Generate a pool first (step 1).']); return; }
+    setIsOptimizing(true);
+    setOptimizeProgress('Scoring the pool against the contest…');
+    const k = (p) => `${p.name}|${p.team}`;
+    const manual = poolLineups.map((lu, i) => {
+      const by = (slot) => lu.players.filter(p => p.slot === slot);
+      return {
+        qb: k(by('QB')[0]), rb: by('RB').map(k), wr: by('WR').map(k),
+        te: k(by('TE')[0]), flex: k(by('FLEX')[0]), dst: k(by('DST')[0]),
+        label: `Pool ${i + 1}`,
+      };
+    });
     const payload = {
+      stage: 'portfolio',
       players: buildOptimizerPlayersPayload(),
-      n_lineups: settings.nLineups,
+      manual_lineups: manual,
+      portfolio_size: settings.portfolioSize ?? 20,
+      portfolio_objective: settings.portfolioObjective ?? 'top1',
       salary_cap: salaryCap,
       contest_type: settings.contestType,
       contest_size: settings.contestSize,
       min_unique_players: settings.minUnique,
       include_dst_in_unique: settings.includeDstUnique,
-      // Per-position caps (Settings → Max Exposure by Position) -- replaces
-      // the old single global max_exposure scalar; the backend still has a
-      // default for that field, but the classic optimizer always sends this.
       max_exposure_by_pos: {
         QB: (settings.maxExposureQB ?? 40) / 100,
         RB: (settings.maxExposureRB ?? 40) / 100,
@@ -1162,30 +1427,23 @@ export default function Optimizer({
       },
       entry_fee: settings.entryFee,
       // An NFL DK/FD contest is assumed full by game lock, so contest size
-      // doubles as the entry count for the backend's EV math -- no separate
-      // "total entries" input to keep in sync.
+      // doubles as the entry count for the backend's EV math.
       total_entries: settings.contestSize,
       paying_positions: settings.payingPositions,
-      // Real rank-by-rank tiers from a picked live contest, when we have
-      // them -- otherwise omitted so the backend falls back to its
-      // contest-type-shaped estimate (_get_default_payout_structure).
       payout_structure: settings.payoutStructure || undefined,
-      // Lets the backend find this week's cached archetype-composed field
-      // sample (see field_simulator.py) instead of falling back to a
-      // uniform-random field.
       week: selectedWeek,
-      // Approximate FLEX-position target mix (Settings → FLEX Position Mix).
-      // Raw slider values; the backend normalizes them itself.
-      flex_position_weights: {
-        RB: settings.flexRB || 0, WR: settings.flexWR || 0,
-        TE: settings.flexTE || 0, ANY: settings.flexAny || 0,
-      },
+      draft_group_id: selectedDraftGroupId,
     };
 
     try {
       const result = await ApiService.optimizeLineups(payload);
+      if (!result || result.mode !== 'manual') {
+        setFlowNotes(['Backend rejected the request or is unreachable — check the console / that it\'s running.']);
+        return;
+      }
       setOptimizerLineups(result.lineups || []);
       setPortfolioStats(result.portfolio || null);
+      setFlowNotes(result.notes || []);
       setResultsMode('optimize');
       setView('results');
       setLastResult(result);
@@ -1199,7 +1457,8 @@ export default function Optimizer({
         await saveBuild(result, hash, slate, 'autosave');
       }
     } catch (err) {
-      console.error('Optimizer error:', err);
+      console.error('Portfolio error:', err);
+      setFlowNotes([String(err.message || err)]);
     } finally {
       setIsOptimizing(false);
       setOptimizeProgress('');
@@ -1243,6 +1502,7 @@ export default function Optimizer({
         paying_positions: settings.payingPositions,
         payout_structure: settings.payoutStructure || undefined,
         week: selectedWeek,
+        draft_group_id: selectedDraftGroupId,
         manual_lineups: rows.map(r => ({
           qb: r.qb, rb: r.rb, wr: r.wr, te: r.te, flex: r.flex, dst: r.dst,
           label: r.label?.trim() || `Lab lineup ${r.i + 1}`,
@@ -1310,15 +1570,17 @@ export default function Optimizer({
       lineups,
       portfolio: result.portfolio || null,
       label: null, pinned: false, submitted: false,
+      projection_source: isEtr && etr?.available ? 'etr' : 'sim',
+      etr_file: isEtr ? (etr?.file ?? null) : undefined,
     };
   };
 
   const saveBuild = async (result, hash, slate, source) => {
     const build = assembleBuild(result, hash, slate, source);
-    const saved = await ApiService.createOptimizerBuild(selectedWeek, build, OPTIMIZER_SEASON);
+    const saved = await ApiService.createOptimizerBuild(selectedWeek, build, OPTIMIZER_SEASON, VARIANT);
     if (saved) {
       lastBuildHashRef.current = hash;
-      const bs = await ApiService.listOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON);
+      const bs = await ApiService.listOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON, VARIANT);
       setBuilds(bs);
     }
     return saved;
@@ -1342,7 +1604,7 @@ export default function Optimizer({
   };
 
   const patchBuildRow = async (buildId, patch) => {
-    const saved = await ApiService.patchOptimizerBuild(selectedWeek, buildId, patch, OPTIMIZER_SEASON);
+    const saved = await ApiService.patchOptimizerBuild(selectedWeek, buildId, patch, OPTIMIZER_SEASON, VARIANT);
     if (saved) {
       setBuilds(bs => bs.map(b => b.build_id === buildId
         ? { ...b, label: saved.label, pinned: !!saved.pinned, submitted: !!saved.submitted, account_id: saved.account_id ?? null }
@@ -1351,7 +1613,7 @@ export default function Optimizer({
   };
 
   const deleteBuildRows = async (ids) => {
-    for (const id of ids) await ApiService.deleteOptimizerBuild(selectedWeek, id, OPTIMIZER_SEASON);
+    for (const id of ids) await ApiService.deleteOptimizerBuild(selectedWeek, id, OPTIMIZER_SEASON, VARIANT);
     setBuilds(bs => bs.filter(b => !ids.includes(b.build_id)));
     setSelectedBuildIds(new Set());
   };
@@ -1361,7 +1623,7 @@ export default function Optimizer({
   // slimmed for storage (see assembleBuild) but keep dk_id, so DK export still
   // works off a restored build as long as that ID hasn't gone stale.
   const restoreBuildLineups = async (buildId) => {
-    const b = await ApiService.getOptimizerBuild(selectedWeek, buildId, OPTIMIZER_SEASON);
+    const b = await ApiService.getOptimizerBuild(selectedWeek, buildId, OPTIMIZER_SEASON, VARIANT);
     if (!b) return;
     if (!window.confirm(`Load this build's ${b.lineups?.length || 0} lineup(s) into view? This replaces the lineups currently shown here (and will overwrite the active save slot once autosave runs).`)) return;
     setOptimizerLineups(b.lineups || []);
@@ -1381,17 +1643,18 @@ export default function Optimizer({
     if (!window.confirm("Load this build's settings and projection adjustments into your working state? Your current settings/overlay will be replaced.")) return;
     if (b.overlay) setOverlay(b.overlay);
     if (b.settings) setSettings(s => ({ ...s, ...b.settings }));
-    if (b.slate && b.slate.draft_group_id && b.slate.draft_group_id !== selectedDraftGroupId) {
+    if (b.slate && b.slate.draft_group_id && b.slate.draft_group_id !== selectedDraftGroupId
+        && dkSlates.some(s => s.draft_group_id === b.slate.draft_group_id)) {
       setSelectedDraftGroupId(b.slate.draft_group_id);
     }
     setBuildToast('Checkpoint restored — the debounced save will persist it as your working state');
   };
 
   const pruneBuildsNow = async () => {
-    const r = await ApiService.pruneOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON);
+    const r = await ApiService.pruneOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON, VARIANT);
     const n = (r.removed || []).length;
     setBuildToast(n ? `Pruned ${n} throwaway autosave${n > 1 ? 's' : ''}` : 'Nothing to prune');
-    const bs = await ApiService.listOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON);
+    const bs = await ApiService.listOptimizerBuilds(selectedWeek, OPTIMIZER_SEASON, VARIANT);
     setBuilds(bs);
   };
 
@@ -1400,6 +1663,19 @@ export default function Optimizer({
     const t = setTimeout(() => setBuildToast(''), 4000);
     return () => clearTimeout(t);
   }, [buildToast]);
+
+  // Line under the DK Slate picker: load state, or what to trust on a smaller slate.
+  const slateNote = slateLoad.status === 'loading' && slateLoad.blocked
+    ? { text: 'Loading this slate’s prices and ownership (first load can take a minute)…' }
+    : slateLoad.status === 'error' && slateLoad.blocked
+      ? { warn: true, text: 'Couldn’t load this slate. Check that the backend is running, then pick it again.' }
+      : slateLoad.status === 'unpriced' && slateLoad.blocked
+        ? { warn: true, text: 'DraftKings isn’t returning prices for this slate.' }
+        : slateLoad.info?.secondary
+          ? (slateLoad.info.short
+            ? { warn: true, text: `Short slate (${slateLoad.info.n_games} games): ownership is an untested estimate, and contest EV and Top 1% aren’t reliable here.` }
+            : { text: 'Ownership model was built on main slates only, so treat it as untested here.' })
+          : null;
 
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER
@@ -1427,7 +1703,7 @@ export default function Optimizer({
             <div className="slate-selector">
               <button className="slate-btn active">Traditional Multi-Game</button>
               <button className="slate-btn" style={{ cursor: 'pointer' }}
-                onClick={() => setCurrentPage && setCurrentPage('showdown_optimizer')}
+                onClick={() => setCurrentPage && setCurrentPage(isEtr ? 'showdown_optimizer_etr' : 'showdown_optimizer')}
                 title="Open the single-game Showdown optimizer">Showdown Single-Game ✧</button>
             </div>
           </div>
@@ -1452,7 +1728,7 @@ export default function Optimizer({
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Platform:</span>
           <div style={{ display: 'flex', gap: '6px' }}>
-            {['DK', 'FD'].map(plat => (
+            {(isEtr ? ['DK'] : ['DK', 'FD']).map(plat => (
               <button key={plat}
                 onClick={() => setSettings(s => ({ ...s, platform: plat }))}
                 style={{
@@ -1471,9 +1747,9 @@ export default function Optimizer({
       {/* ── Page Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
         <div>
-          <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>⚡ DFS Optimizer</h1>
+          <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>{isEtr ? '⚡ ETR Optimizer' : '⚡ DFS Optimizer'}</h1>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-            Multi-Game Slate · DraftKings Traditional
+            Multi-Game Slate · DraftKings Traditional{isEtr ? ' · ETR projections' : ''}
           </p>
           {dkSlates.length > 0 && (
             <div style={{ marginTop: '8px', maxWidth: '260px' }}>
@@ -1484,14 +1760,14 @@ export default function Optimizer({
                 onChange={e => setSelectedDraftGroupId(e.target.value ? Number(e.target.value) : null)}
               >
                 {dkSlates.map(s => (
-                  <option key={s.draft_group_id} value={s.draft_group_id} disabled={!s.is_default}>
-                    {s.label}{s.contest_count != null ? ` (${s.contest_count} contest${s.contest_count === 1 ? '' : 's'})` : ''}{s.is_default ? '' : ' — not yet supported'}
+                  <option key={s.draft_group_id} value={s.draft_group_id}>
+                    {s.label}{s.contest_count != null ? ` (${s.contest_count} contest${s.contest_count === 1 ? '' : 's'})` : ''}
                   </option>
                 ))}
               </select>
-              {dkSlates.length > 1 && (
-                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '3px' }}>
-                  Only Main Slate is wired up today — other live slates are visible but disabled until player-pool projections support them.
+              {slateNote && (
+                <div style={{ fontSize: '0.7rem', color: slateNote.warn ? '#f59e0b' : 'var(--text-muted)', marginTop: '3px' }}>
+                  {slateNote.text}
                 </div>
               )}
             </div>
@@ -1543,16 +1819,49 @@ export default function Optimizer({
           >
             ✍️ Lineup Lab
           </button>
+          {/* Three-step flow: pick a step (opens its settings), then run it. */}
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {[[1, 'Generate'], [2, 'Contest'], [3, 'Portfolio']].map(([n, label]) => {
+              const locked = n > 1 && poolLineups.length === 0;
+              return (
+                <button key={n} disabled={locked}
+                  onClick={() => { setFlowStep(n); setSettingsOpen(true); }}
+                  title={locked ? 'Generate a pool first' : undefined}
+                  style={{
+                    padding: '8px 12px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 700,
+                    cursor: locked ? 'not-allowed' : 'pointer', opacity: locked ? 0.4 : 1,
+                    border: `1px solid ${flowStep === n ? 'rgba(0,242,254,0.5)' : 'rgba(255,255,255,0.12)'}`,
+                    background: flowStep === n ? 'rgba(0,242,254,0.16)' : 'rgba(255,255,255,0.05)',
+                    color: flowStep === n ? 'var(--accent-primary)' : 'var(--text-muted)',
+                  }}>{n} · {label}</button>
+              );
+            })}
+          </div>
           <button
             className="btn-primary"
-            disabled={isOptimizing}
-            onClick={handleOptimize}
+            disabled={isOptimizing || slateLoad.blocked}
+            onClick={flowStep === 1 ? handleGenerate : flowStep === 2 ? () => setFlowStep(3) : handlePortfolio}
             style={{ fontSize: '0.9rem', padding: '8px 20px', letterSpacing: '0.02em' }}
           >
             {isOptimizing ? (
-              <><span className="spinner" style={{ width: '16px', height: '16px', borderWidth: '2px' }} /> Optimizing…</>
-            ) : '⚡ Optimize'}
+              <><span className="spinner" style={{ width: '16px', height: '16px', borderWidth: '2px' }} /> Working…</>
+            ) : flowStep === 1 ? (poolLineups.length ? '⚡ Regenerate pool' : '⚡ Generate pool')
+              : flowStep === 2 ? 'Next: Portfolio →' : '📊 Build & grade portfolio'}
           </button>
+          {flowStep === 1 && poolLineups.length > 0 && !isOptimizing && (
+            <button onClick={() => { setFlowStep(2); setSettingsOpen(true); }} style={{
+              padding: '8px 14px', background: 'rgba(0,242,254,0.1)', color: 'var(--accent-primary)',
+              border: '1px solid rgba(0,242,254,0.25)', borderRadius: '8px', cursor: 'pointer',
+              fontWeight: 600, fontSize: '0.85rem',
+            }}>Next: Contest →</button>
+          )}
+          {poolLineups.length > 0 && !(view === 'results' && resultsMode === 'pool') && (
+            <button onClick={viewPool} style={{
+              padding: '8px 14px', background: 'rgba(255,255,255,0.06)', color: 'var(--text-white)',
+              border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', cursor: 'pointer',
+              fontWeight: 600, fontSize: '0.85rem',
+            }}>📋 Pool ({poolLineups.length})</button>
+          )}
           {optimizerLineups && optimizerLineups.length > 0 && view !== 'results' && (
             <button onClick={() => setView('results')} style={{
               padding: '8px 14px', background: 'rgba(34,197,94,0.1)', color: '#22c55e',
@@ -1564,6 +1873,8 @@ export default function Optimizer({
           )}
         </div>
       </div>
+
+      {isEtr && <EtrBanner etr={etr} week={selectedWeek} onReload={() => setEtrReloadTick(t => t + 1)} />}
 
       {/* ── Progress text */}
       {optimizeProgress && (
@@ -1649,6 +1960,7 @@ export default function Optimizer({
                           <td style={{ padding: '4px 6px', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
                             {relStamp(b.created_at)}
                             <span style={{ marginLeft: '5px', fontSize: '0.62rem', color: 'var(--text-muted)' }}>{b.source === 'manual' ? 'saved' : 'auto'}</span>
+                            {b.slate_label && <div style={{ fontSize: '0.62rem', color: '#f59e0b' }}>{b.slate_label}</div>}
                           </td>
                           <td style={{ padding: '4px 6px' }}>
                             <input
@@ -1707,6 +2019,10 @@ export default function Optimizer({
           excludedTeams={excludedTeams} setExcludedTeams={setExcludedTeams}
           excludedGames={excludedGames} setExcludedGames={setExcludedGames}
           dkContests={dkContests}
+          setDkContests={setDkContests}
+          draftGroupId={selectedDraftGroupId}
+          step={flowStep}
+          poolCount={poolLineups.length}
         />
       )}
 
@@ -1714,7 +2030,7 @@ export default function Optimizer({
       {mainSlateGames.length > 0 && (
         <div style={{ marginBottom: '14px' }}>
           <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '6px' }}>
-            Main Slate Games — Click to Exclude
+            {slateLoad.secondary ? 'Slate' : 'Main Slate'} Games — Click to Exclude
           </div>
           <GameBar
             games={mainSlateGames}
@@ -1865,7 +2181,7 @@ export default function Optimizer({
                   style={{ padding: '6px 10px', borderRadius: '7px', border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)', cursor: 'pointer', fontSize: '0.78rem' }}>
                   + add lineup
                 </button>
-                <button onClick={scoreLab} disabled={isOptimizing}
+                <button onClick={scoreLab} disabled={isOptimizing || slateLoad.blocked}
                   style={{ padding: '6px 16px', borderRadius: '7px', border: '1px solid rgba(0,242,254,0.3)', background: 'rgba(0,242,254,0.14)', color: 'var(--accent-primary)', fontWeight: 700, cursor: isOptimizing ? 'wait' : 'pointer', fontSize: '0.8rem' }}>
                   {isOptimizing ? 'Scoring…' : 'Score lineup(s) →'}
                 </button>
@@ -2074,6 +2390,9 @@ export default function Optimizer({
       ) : (
         /* ════ Results View ════ */
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {flowNotes.map((n, i) => (
+            <div key={i} style={{ ...cardStyle, borderColor: 'rgba(245,158,11,0.3)', fontSize: '0.82rem', color: '#f59e0b' }}>ℹ {n}</div>
+          ))}
 
           <ClassicLineupAnalysis
             lineups={optimizerLineups}

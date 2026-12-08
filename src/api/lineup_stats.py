@@ -12,10 +12,40 @@ Pure functions -- no FastAPI/app-global dependencies, just numpy.
 import numpy as np
 
 
+# Min cash as a share of the AVERAGE paid prize. At a 15% rake and ~24% of the
+# field paid, 0.5 works out to ~1.8x the entry fee, close to a typical DK min cash.
+MIN_CASH_SHARE = 0.5
+
+
 def get_default_payout_structure(contest_type: str, prize_pool: float, paying_positions: int, total_entries: int) -> list:
-    """Generate a default payout structure based on contest type."""
+    """Estimated payout table, used when no real DK table is available.
+
+    Inputs:
+        contest_type     -- 'extreme_top_heavy' | 'top_heavy' | 'flat' | 'cash' |
+                            anything else (generic).
+        prize_pool       -- total dollars to hand out (float).
+        paying_positions -- how many finishing ranks are paid (int).
+        total_entries    -- field size (int); only 'cash' uses it.
+    Output:
+        [{'rank_start', 'rank_end', 'payout'}] -- contiguous from rank 1,
+        payouts never rising with rank, summing to prize_pool (to the cent
+        rounding of each tier).
+    Purpose:
+        The per-rank weights below give each contest type its SHAPE at the top;
+        every paid rank under them gets a flat min cash (MIN_CASH_SHARE of the
+        average prize), and the top weights are scaled to hand out the rest.
+        2026-12-07: the old version used the weights as literal shares of the
+        pool and paid 0.08% of it to every other rank, which at 12,000 paid
+        handed out ~10x the prize pool (EV/ROI read +1,000% and up).
+    """
+    if contest_type == 'cash':
+        # 50/50 style: the top half splits the pool evenly.
+        cutoff = max(1, int(total_entries * 0.50))
+        return [{'rank_start': 1, 'rank_end': cutoff, 'payout': round(prize_pool / cutoff, 2)}]
+
+    # (rank_start, rank_end, weight per rank)
     if contest_type == 'extreme_top_heavy':
-        # Bat Flip style: top 3 = ~42% of pool
+        # Bat Flip style
         tiers = [
             (1, 1, 0.286), (2, 2, 0.086), (3, 3, 0.057), (4, 4, 0.029),
             (5, 5, 0.014), (6, 7, 0.0075), (8, 10, 0.0045), (11, 25, 0.003),
@@ -37,30 +67,30 @@ def get_default_payout_structure(contest_type: str, prize_pool: float, paying_po
             (12, 15, 0.011), (16, 20, 0.010), (21, 30, 0.0086), (31, 55, 0.0071),
             (56, 96, 0.005)
         ]
-    elif contest_type == 'cash':
-        # 50/50 style: top 50% wins 1.9x
-        cutoff = max(1, int(total_entries * 0.50))
-        return [{'rank_start': 1, 'rank_end': cutoff, 'payout': prize_pool * 1.9 / cutoff}]
     else:
-        tiers = [(1, 1, 0.200), (2, 10, 0.050), (11, 50, 0.010), (51, paying_positions, 0.002)]
+        tiers = [(1, 1, 0.200), (2, 10, 0.050), (11, 50, 0.010)]
 
-    structure = []
-    for r_start, r_end, pct in tiers:
-        if r_start > paying_positions:
-            break
-        r_end = min(r_end, paying_positions)
-        count = r_end - r_start + 1
-        total_pct = pct * count
-        per_entry = (prize_pool * pct) if count == 1 else (prize_pool * total_pct / count)
-        structure.append({'rank_start': r_start, 'rank_end': r_end, 'payout': round(per_entry, 2)})
+    paying_positions = max(1, int(paying_positions))
+    top = [(a, min(b, paying_positions), w) for a, b, w in tiers if a <= paying_positions]
+    top_weight = sum((b - a + 1) * w for a, b, w in top)
+    _, last_rank, last_weight = top[-1]
+    rest = paying_positions - last_rank
 
-    # Fill remaining paying positions with min payout (entry fee recovery)
-    if structure:
-        last_covered = structure[-1]['rank_end']
-        if last_covered < paying_positions:
-            min_payout = prize_pool * 0.0008
-            structure.append({'rank_start': last_covered + 1, 'rank_end': paying_positions, 'payout': round(min_payout, 2)})
+    floor = 0.0
+    if rest:
+        floor = MIN_CASH_SHARE * prize_pool / paying_positions
+        scale = (prize_pool - floor * rest) / top_weight
+        if scale * last_weight < floor:
+            # Few paid ranks below the shaped part: a flat min cash would out-pay
+            # the tier above it, so continue that tier's amount instead.
+            scale = prize_pool / (top_weight + last_weight * rest)
+            floor = scale * last_weight
+    else:
+        scale = prize_pool / top_weight
 
+    structure = [{'rank_start': a, 'rank_end': b, 'payout': round(w * scale, 2)} for a, b, w in top]
+    if rest:
+        structure.append({'rank_start': last_rank + 1, 'rank_end': paying_positions, 'payout': round(floor, 2)})
     return structure
 
 
@@ -72,7 +102,8 @@ def compute_lineup_field_stats_batch(
     total_entries: int,
     paying_positions: int,
     n_bins: int = 40,
-) -> list:
+    return_ranks: bool = False,
+):
     """Score EVERY generated lineup against the FULL simulated contest field,
     iteration by iteration -- not a single random opponent, and not a cutoff
     blended across every game environment. `field_matrix` is (n_field, n_sims):
@@ -102,6 +133,11 @@ def compute_lineup_field_stats_batch(
     Top1%/Top0.1%/EV% (all empirical, from real per-iteration rank -> real
     payout-tier lookup), lineup percentile/volatility stats, and the
     percentile-finish histogram for the "range of outcomes" chart.
+
+    `return_ranks=True` (portfolio builder): returns `(results, implied_ranks)`
+    where implied_ranks is an (n_lineups, n_sims) int32 matrix of each lineup's
+    implied contest rank (1 = first) in every iteration -- the raw material for
+    portfolio-level selection/grading (see portfolio_select.py).
     """
     n_field = field_matrix.shape[0]
     n_sims = field_matrix.shape[1]
@@ -132,11 +168,14 @@ def compute_lineup_field_stats_batch(
     cash_percentile = round((1 - paying_pct) * 100, 2)
 
     results = []
+    all_ranks = np.empty((n_lineups, n_sims), dtype=np.int32) if return_ranks else None
     for i in range(n_lineups):
         lineup_draws = lineup_matrix[i]
         # % of the field this lineup beats in that same iteration's environment.
         percentile = lineup_ranks[i] / max(denom, 1) * 100.0
         implied_rank = np.maximum(1, np.round(total_entries * (1 - percentile / 100.0))).astype(int)
+        if return_ranks:
+            all_ranks[i] = implied_rank
 
         itm_pct = float(np.mean(implied_rank <= max(paying_positions, 1)) * 100)
         top1_pct = float(np.mean(implied_rank <= top1_thresh) * 100)
@@ -157,7 +196,7 @@ def compute_lineup_field_stats_batch(
             payouts[implied_rank <= max(paying_positions, 1)] = flat
 
         ev_dollars = float(np.mean(payouts))
-        ev_pct = round(((ev_dollars / max(entry_fee, 1)) - 1) * 100, 2)
+        ev_pct = round(((ev_dollars / max(entry_fee, 1e-9)) - 1) * 100, 2)
 
         lineup_p50 = float(np.percentile(lineup_draws, 50))
         lineup_p75 = float(np.percentile(lineup_draws, 75))
@@ -190,4 +229,6 @@ def compute_lineup_field_stats_batch(
                 'n_sims': n_sims,
             },
         })
+    if return_ranks:
+        return results, all_ranks
     return results

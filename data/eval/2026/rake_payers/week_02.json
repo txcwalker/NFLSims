@@ -1,0 +1,681 @@
+{
+ "year": 2026,
+ "week": 2,
+ "generated_at": "2026-10-14 02:11",
+ "method": {
+  "zones": {
+   "top_0.1pct": "top 0.1% of the field",
+   "top_1pct": "top 1% of the field"
+  },
+  "rake_payer": "zero iterations in the top_0.1pct zone out of the week's sims",
+  "sample_n": 40000,
+  "slates": "classic main slate only"
+ },
+ "contests": [
+  {
+   "contest_id": 195648006,
+   "name": "NFL $800K Play-Action [20 Entry Max]",
+   "stem": "playaction_3_20max",
+   "entry_fee": 3.0,
+   "prize_pool": 800000.0,
+   "field_entries": 316828,
+   "sampled": true,
+   "n_sampled": 40000,
+   "n_scorable": 37392,
+   "n_unscorable": 2608,
+   "unscorable_pct": 6.52,
+   "n_sims": 10000,
+   "rake_pct_pre": 15.9,
+   "rake_pct_post": 15.9,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 38,
+     "rake_payer_pct": 18.74,
+     "under_10pct_of_fair_pct": 18.74,
+     "mean_hit_rate_pct": 0.1019,
+     "best_10pct_hold_pct": 52.7,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 18.74
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 12.89
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 27.05
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 15.1
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 12.86
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 9.85
+      },
+      {
+       "bin": "5x+",
+       "pct": 3.52
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 374,
+     "rake_payer_pct": 0.6,
+     "under_10pct_of_fair_pct": 10.73,
+     "mean_hit_rate_pct": 1.0013,
+     "best_10pct_hold_pct": 40.0,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.6
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 11.27
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 34.43
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 21.75
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 18.43
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.58
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.95
+      }
+     ]
+    }
+   },
+   "seconds": 20.9
+  },
+  {
+   "contest_id": 196403755,
+   "name": "NFL $500K Power Sweep [$100K to 1st, 5 Entry Max]",
+   "stem": "powersweep_150_5max",
+   "entry_fee": 150.0,
+   "prize_pool": 500000.0,
+   "field_entries": 3703,
+   "sampled": false,
+   "n_sampled": 3703,
+   "n_scorable": 3535,
+   "n_unscorable": 168,
+   "unscorable_pct": 4.54,
+   "n_sims": 10000,
+   "rake_pct_pre": 9.98,
+   "rake_pct_post": 9.98,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 4,
+     "rake_payer_pct": 12.64,
+     "under_10pct_of_fair_pct": 12.64,
+     "mean_hit_rate_pct": 0.1135,
+     "best_10pct_hold_pct": 47.9,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 12.64
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 11.57
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 26.87
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 17.96
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 15.53
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.94
+      },
+      {
+       "bin": "5x+",
+       "pct": 3.48
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 36,
+     "rake_payer_pct": 0.2,
+     "under_10pct_of_fair_pct": 7.67,
+     "mean_hit_rate_pct": 1.0197,
+     "best_10pct_hold_pct": 37.2,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.2
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 8.49
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 33.41
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 24.41
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 19.83
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.88
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.78
+      }
+     ]
+    }
+   },
+   "seconds": 2.9
+  },
+  {
+   "contest_id": 196420173,
+   "name": "NFL $175K mini-MAX [150 Entry Max]",
+   "stem": "minimax_.5_150max",
+   "entry_fee": 0.5,
+   "prize_pool": 175000.0,
+   "field_entries": 415164,
+   "sampled": true,
+   "n_sampled": 40000,
+   "n_scorable": 38217,
+   "n_unscorable": 1783,
+   "unscorable_pct": 4.46,
+   "n_sims": 10000,
+   "rake_pct_pre": 15.9,
+   "rake_pct_post": 15.9,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 39,
+     "rake_payer_pct": 14.23,
+     "under_10pct_of_fair_pct": 14.23,
+     "mean_hit_rate_pct": 0.1025,
+     "best_10pct_hold_pct": 48.8,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 14.23
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 11.54
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 29.57
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 17.05
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 14.13
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 10.31
+      },
+      {
+       "bin": "5x+",
+       "pct": 3.17
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 383,
+     "rake_payer_pct": 0.25,
+     "under_10pct_of_fair_pct": 7.2,
+     "mean_hit_rate_pct": 1.0035,
+     "best_10pct_hold_pct": 37.3,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.25
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 7.94
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 34.55
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 24.31
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 19.92
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.48
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.55
+      }
+     ]
+    }
+   },
+   "seconds": 22.2
+  },
+  {
+   "contest_id": 195661361,
+   "name": "NFL $150K Three-Point Stance [5 Entry Max]",
+   "stem": "threepointstance_33_5max",
+   "entry_fee": 33.0,
+   "prize_pool": 150000.0,
+   "field_entries": 5299,
+   "sampled": false,
+   "n_sampled": 5299,
+   "n_scorable": 5038,
+   "n_unscorable": 261,
+   "unscorable_pct": 4.93,
+   "n_sims": 10000,
+   "rake_pct_pre": 14.24,
+   "rake_pct_post": 14.24,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 6,
+     "rake_payer_pct": 11.53,
+     "under_10pct_of_fair_pct": 11.53,
+     "mean_hit_rate_pct": 0.1197,
+     "best_10pct_hold_pct": 48.0,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 11.53
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 11.08
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 28.6
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 16.36
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 16.51
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 12.01
+      },
+      {
+       "bin": "5x+",
+       "pct": 3.91
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 51,
+     "rake_payer_pct": 0.18,
+     "under_10pct_of_fair_pct": 6.23,
+     "mean_hit_rate_pct": 1.0139,
+     "best_10pct_hold_pct": 36.8,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.18
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 7.01
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 35.23
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 23.94
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 20.66
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.29
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.69
+      }
+     ]
+    }
+   },
+   "seconds": 3.6
+  },
+  {
+   "contest_id": 195650285,
+   "name": "NFL $125K First Down [20 Entry Max]",
+   "stem": "firstdown_1_20max",
+   "entry_fee": 1.0,
+   "prize_pool": 125000.0,
+   "field_entries": 148443,
+   "sampled": true,
+   "n_sampled": 40000,
+   "n_scorable": 37739,
+   "n_unscorable": 2261,
+   "unscorable_pct": 5.65,
+   "n_sims": 10000,
+   "rake_pct_pre": 15.9,
+   "rake_pct_post": 15.9,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 38,
+     "rake_payer_pct": 17.81,
+     "under_10pct_of_fair_pct": 17.81,
+     "mean_hit_rate_pct": 0.1011,
+     "best_10pct_hold_pct": 51.2,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 17.81
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 12.46
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 27.72
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 15.43
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 13.12
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 10.02
+      },
+      {
+       "bin": "5x+",
+       "pct": 3.43
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 378,
+     "rake_payer_pct": 0.56,
+     "under_10pct_of_fair_pct": 9.78,
+     "mean_hit_rate_pct": 1.0029,
+     "best_10pct_hold_pct": 39.0,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.56
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 10.35
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 34.49
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 22.15
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 18.81
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.81
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.82
+      }
+     ]
+    }
+   },
+   "seconds": 20.9
+  },
+  {
+   "contest_id": 195661343,
+   "name": "NFL $100K Slant [$10K to 1st, 2x Min Cash]",
+   "stem": "slant_9_150max",
+   "entry_fee": 9.0,
+   "prize_pool": 100000.0,
+   "field_entries": 13070,
+   "sampled": false,
+   "n_sampled": 13070,
+   "n_scorable": 12619,
+   "n_unscorable": 451,
+   "unscorable_pct": 3.45,
+   "n_sims": 10000,
+   "rake_pct_pre": 14.99,
+   "rake_pct_post": 14.99,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 13,
+     "rake_payer_pct": 12.08,
+     "under_10pct_of_fair_pct": 12.08,
+     "mean_hit_rate_pct": 0.1033,
+     "best_10pct_hold_pct": 46.8,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 12.08
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 11.12
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 30.45
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 17.95
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 14.48
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.0
+      },
+      {
+       "bin": "5x+",
+       "pct": 2.92
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 127,
+     "rake_payer_pct": 0.16,
+     "under_10pct_of_fair_pct": 5.17,
+     "mean_hit_rate_pct": 1.0077,
+     "best_10pct_hold_pct": 35.4,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.16
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 5.82
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 34.64
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 25.68
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 20.71
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.86
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.13
+      }
+     ]
+    }
+   },
+   "seconds": 7.6
+  },
+  {
+   "contest_id": 195661362,
+   "name": "NFL $75K Screen Pass [5 Entry Max]",
+   "stem": "screenpass_15_5max",
+   "entry_fee": 15.0,
+   "prize_pool": 75000.0,
+   "field_entries": 5881,
+   "sampled": false,
+   "n_sampled": 5881,
+   "n_scorable": 5578,
+   "n_unscorable": 303,
+   "unscorable_pct": 5.15,
+   "n_sims": 10000,
+   "rake_pct_pre": 14.99,
+   "rake_pct_post": 14.99,
+   "zones": {
+    "top_0.1pct": {
+     "zone_fraction_pct": 0.1,
+     "zone_entries": 6,
+     "rake_payer_pct": 14.07,
+     "under_10pct_of_fair_pct": 14.07,
+     "mean_hit_rate_pct": 0.1083,
+     "best_10pct_hold_pct": 48.0,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 14.07
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 10.61
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 28.52
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 17.34
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 15.01
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.08
+      },
+      {
+       "bin": "5x+",
+       "pct": 3.37
+      }
+     ]
+    },
+    "top_1pct": {
+     "zone_fraction_pct": 1.0,
+     "zone_entries": 56,
+     "rake_payer_pct": 0.14,
+     "under_10pct_of_fair_pct": 7.24,
+     "mean_hit_rate_pct": 1.0058,
+     "best_10pct_hold_pct": 36.9,
+     "hist": [
+      {
+       "bin": "0 (never)",
+       "pct": 0.14
+      },
+      {
+       "bin": "0\u20130.1x",
+       "pct": 8.12
+      },
+      {
+       "bin": "0.1\u20130.5x",
+       "pct": 34.4
+      },
+      {
+       "bin": "0.5\u20131x",
+       "pct": 24.01
+      },
+      {
+       "bin": "1\u20132x",
+       "pct": 20.06
+      },
+      {
+       "bin": "2\u20135x",
+       "pct": 11.63
+      },
+      {
+       "bin": "5x+",
+       "pct": 1.63
+      }
+     ]
+    }
+   },
+   "seconds": 3.9
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+T1. engine branch WP vs ACTUAL game-win rate of the team that took the branch
+branch     n  engine  nflfastR_post  actual_win_rate  engine_minus_actual
+    go  4175   0.351          0.355            0.343                0.854
+  punt 10982   0.454          0.477            0.471               -1.709
+    fg  5099   0.544          0.571            0.566               -2.185
+   base_wp (engine WP at 4th down state) mean 0.481 | nflfastR pre-play wp 0.471 | actual win rate 0.468
+
+T2. WP model at the receiver's real first-snap state after a punt
+n=10726  receiver WP:  our model 0.543 | nflfastR 0.523 | actual win rate 0.527
+=> our model is +1.6 pts vs actual and +2.0 vs nflfastR at the receiver's real starting states
+   (positive = our model OVER-credits the team receiving the punt => punt branch looks too weak)
+            n    our  nflfastR  actual
+early                                 
+False  1659.0  0.391     0.384   0.389
+True   9067.0  0.571     0.548   0.552
+by receiver margin bucket:
+             n    our  nflfastR  actual  our-actual
+mb                                                 
+<=-8    1710.0  0.085     0.089   0.077       0.862
+-7..-1  2315.0  0.352     0.342   0.350       0.149
+0       2347.0  0.566     0.526   0.537       2.894
+1..7    2580.0  0.736     0.702   0.701       3.506
+>=8     1774.0  0.925     0.913   0.926      -0.108
+
+T3. clock: real seconds from the 4th-down snap to the receiver's first snap (punt) vs engine's 10 s
+count    10722.0
+mean        10.0
+std          4.7
+min          1.0
+25%          7.0
+50%          9.0
+75%         11.0
+max        151.0
+Name: elapsed, dtype: float64

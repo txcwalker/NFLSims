@@ -20,12 +20,13 @@ src/nfl_sim/proe_overlay_v_0_1_0.py  ACTIVE. Coach PROE (pass-rate-over-expected
 src/nfl_sim/nfl_positional_evaluator.py  ACTIVE. Chess-style KEP/EP positional evaluator.
 src/nfl_sim/models/                ACTIVE. 11 trained model families (XGBoost joblib/native-json artifacts + their training scripts). Git-tracked as of the 2026-07-15 audit.
 src/data_pipeline/                 ACTIVE (new 2026-07-22). Pure-function DNA blending engine — see §5.
-src/evaluation/                    ACTIVE (new 2026-09-25). Evaluation tab grading: sim vs. Vegas (open + close) vs. actual for spreads/totals/moneylines, plus the Vegas line ledger (GET /api/eval/game_lines); and player projections vs. real stat lines with percentile finish inside our sims (GET /api/eval/player_projections). 2026-09-29: the frontend's Evaluation tab is now a navbar dropdown -- Game Lines / Player Projections / Rankings pages (frontend/src/pages/EvaluationPage.jsx); showdown field analysis + field sim replay live on Sim Replays (components/ShowdownFieldEval.jsx). 2026-09-30: cash_lineup_eval.py grades the Cash Lineups page's builds + hand-entered benchmark lineups (data/eval/{year}/benchmark_cash_lineups.json) vs real DK points (GET /api/eval/cash_lineups).
+src/evaluation/                    ACTIVE (new 2026-09-25). Evaluation tab grading: sim vs. Vegas (open + close) vs. actual for spreads/totals/moneylines, plus the Vegas line ledger (GET /api/eval/game_lines); and player projections vs. real stat lines with percentile finish inside our sims (GET /api/eval/player_projections). 2026-09-29: the frontend's Evaluation tab is now a navbar dropdown -- Game Lines / Player Projections / Rankings pages (frontend/src/pages/EvaluationPage.jsx); showdown field analysis + field sim replay live on Sim Replays (components/ShowdownFieldEval.jsx). 2026-09-30: cash_lineup_eval.py grades the Cash Lineups page's builds + hand-entered benchmark lineups (data/eval/{year}/benchmark_cash_lineups.json) vs real DK points (GET /api/eval/cash_lineups). 2026-10-28: sim_thinking.py serves GET /api/sim_thinking (per-game unit attribution + engine-sensitivity tornado + real-game reference marks) to Evaluation > What the Sims Think (frontend/src/components/SimThinking.jsx) -- see the pipeline in §5b.
 src/api/app.py                     ACTIVE. FastAPI backend, port 8000.
 src/live/                          ACTIVE. ESPN scraper + live 4th-down posting policy — a DIFFERENT concept-space than the sim engine (real dynamic possession, not away/home), see AGENTS.md §8.
 scripts/roster_management/         ACTIVE (new 2026-07-22). Builds/refreshes every DNA and roster file the engine reads — see §5.
 scripts/eda/                       ACTIVE. Real-PBP EDA scripts backing every calibration constant in the engine. Read before touching a magic number in game_engine.py — check if EDA already justifies it.
 scripts/simulation_runners/        ACTIVE. Batch audit drivers (the way to measure any engine change at scale) + full-season dataset generators.
+scripts/evaluation/                ACTIVE (2026-10-28 additions): sim_sensitivity.py (input-sensitivity tornado harness), sim_attribution.py (per-game leave-one-unit-out), real_sensitivity.py (real 2021-2025 comparison), validate_sim_sensitivity.py, sensitivity_inventory.py. simulation_runners/attribution_chain.py launches attribution after every DFS week sim / resim.
 R/ (root)                          ACTIVE, not deprecated. Live 4th-down bot — see AGENTS.md §2, do not treat as legacy.
 frontend/                          ACTIVE. DFS site, port 5173 (API on 8002).
 frontend_analysis/                 ACTIVE. Analytics/strategy site, port 5174 (API on 8000).
@@ -50,6 +51,8 @@ pip install -r requirements.txt
 ```
 
 **Critical gotcha (confirmed 2026-07-22, cost real debugging time before being found):** a bare `python`/`python3` on PATH can silently resolve to an unrelated system Python instead of this repo's `venv/` — the symptom is `ModuleNotFoundError: No module named 'numpy._core'` when `ModelRegistry()` loads a trained model, which looks like a real numpy/joblib version mismatch but isn't. Always activate `venv/`, or invoke `venv\Scripts\python.exe` directly, before running anything that touches `ModelRegistry`, trained models, or `import src.nfl_sim`. See [AGENTS.md](AGENTS.md) §8.
+
+**SSL gotcha (confirmed 2026-10-27):** on this machine, this venv's default HTTPS trust store (Windows cert store + Anaconda's OpenSSL default paths — the base interpreter this venv was created from) cannot verify GitHub's cert chain, so any bare `urllib`/`pandas.read_parquet(url)` call — which is how `nfl_data_py` fetches most of its data — fails with `ssl.SSLCertVerificationError: ... unable to get issuer certificate`, even though the `certifi` package already installed in this venv verifies the same chain fine. Rather than patch the ~60 files that call `nfl_data_py` directly, `venv/Lib/site-packages/sitecustomize.py` points Python's default HTTPS context at `certifi`'s bundle at interpreter startup — this is local to this venv (recreating the venv loses it; if `pip install -r requirements.txt` into a fresh `venv/` ever hits this error again, recreate that file). If recreating the venv doesn't make sense, the real fix is updating the Windows root certificate store or Anaconda's `ca-certificates`/`certifi` packages.
 
 ### R (live 4th-down bot only)
 
@@ -81,12 +84,32 @@ python -m pytest tests/ -v
 # Evaluation grading + kickoff lock tests (fast, no real sims)
 python -m pytest tests/test_game_line_eval.py tests/test_kickoff_lock.py tests/test_player_proj_eval.py tests/test_cash_lineup_eval.py -v
 
+# Sim-thinking harness + attribution chain tests (no sims run)
+python -m pytest tests/test_sim_sensitivity.py tests/test_attribution_chain.py -v
+
+# Per-game attribution for a week (~4 min/game, ~1 h/slate; run in its own process, uses the CURRENT week's
+# data/current_rosters/dfs). Normally launched automatically after run_week_sim_2026.py / resim_games_2026.py.
+python scripts/evaluation/sim_attribution.py <week> [--games AWAY@HOME,...] [--skip-locked]
+
+# Engine-sensitivity tornado the page reads (N=3000, ~27 min); sensitivity_inventory.py must have run once first
+python scripts/evaluation/sensitivity_inventory.py
+python scripts/evaluation/sim_sensitivity.py --baseline neutral --n 3000 --tag reduced
+
+# Real-game (2021-2025) comparison for the same inputs; instrument validity checks (~30 min)
+python scripts/evaluation/real_sensitivity.py
+python scripts/evaluation/validate_sim_sensitivity.py --n 10000
+
 # Record the current Vegas lines into the line ledger (also re-pulls schedule_2026.csv)
 python src/data_pipeline/vegas_lines_refresh.py 2026
 
 # Pull real weekly player stats for the Player Projections evaluation (after games finish;
 # the Evaluation tab's "Refresh actual stats" button does the same)
 python -m src.evaluation.player_actuals 2026
+
+# Showdown field study (analysis only; see docs/eda_outputs/showdown_field_study/README.md for the order)
+python scripts/evaluation/showdown_field_study/load_showdown_contests.py
+python scripts/evaluation/showdown_field_study/phase2_sim_scoring.py        # scores every distinct lineup vs the pre-lock sim (long)
+python scripts/evaluation/showdown_field_study/build_player_eval_cache.py   # graded player-games, needed by the phase3b_* scripts
 
 # 2026 DNA blending pipeline tests (pure functions, no I/O — fast)
 python -m pytest tests/test_dna_blender.py -v
@@ -131,6 +154,35 @@ flowchart LR
 
 Full phase-by-phase build history: [WORKLOG.md](WORKLOG.md)'s 2026-07-22 entry (Phases 0-7) and 2026-08-05 entry (preseason overrides complete for all 32 teams; `coach_dna.json`'s 2026-HC gap closed).
 
+### 5a. Two sim pipelines, one set of numbers (2026-11-06)
+
+| Pipeline | Rosters | Iterations | Output | Feeds |
+|---|---|---|---|---|
+| DFS week sim (`run_week_sim_2026.py`, `resim_games_2026.py`) | `data/current_rosters/dfs/` (week sheets: injuries, hand edits, QB overrides) | 10,000 | `data/interim/dfs_week_N_{games,players}.parquet` | DFS site, Current Season Matchups |
+| Season sim (`run_full_season_sim_2026.py`) | `data/current_rosters/` season-long tree (no injuries) | 1,000 | `data/interim/sim_results_2026_{games,players}.parquet` | Rest of Season (standings, odds, leaders, matchups) |
+
+Rule: the two must agree. [scripts/simulation_runners/dfs_week_overlay.py](scripts/simulation_runners/dfs_week_overlay.py) copies the CURRENT week's DFS rows into the season parquets (first 1,000 iterations) and is called by the season sim and the matchup generator; past weeks' Matchups read `data/frozen/2026/week_NN/sim_results.json`. Weeks after the current one still use the season-long tree. After a DFS resim: `python scripts/simulation_runners/dfs_week_overlay.py` then `python scripts/simulation_runners/generate_matchup_win_probabilities_2026.py` (seconds); standings/odds need `scripts/simulation_runners/refresh_rest_of_season_2026.py` (~57 min). Offseason design for future weeks (rolling QB switches, all-or-nothing injuries): [docs/implementation_plans/season_rolling_availability_plan.md](docs/implementation_plans/season_rolling_availability_plan.md). Tests: `tests/test_dfs_week_overlay.py`.
+
+Roster stores feeding these (all must be at `max_week` >= week-1 before a week is built): `data/current_rosters/` (season-long), `data/current_rosters/dfs_base/` (DFS blend; written only by `refresh_weekly_dna ... --blend-mode two-store`) and `data/current_rosters/dfs/` (compiled week, `max_week` = the week prepared). `setup_week_v_0_1_0.py <week>` runs the two-store refresh and `check_store_freshness()` for you; a stale `dfs_base` (the 2026-11-03 failure) aborts it. Order after a refresh: `build_week_overrides` -> `apply_team_week_overrides` -> `run_week_sim_2026.py` -> `refresh_rest_of_season_2026.py` (the season store changed, so unplayed games re-simulate).
+
+## 5b. "What the Sims Think" pipeline (built 2026-10-28)
+
+```mermaid
+flowchart LR
+  A[run_week_sim_2026 / resim_games_2026] -->|sims land, marker closes| B[attribution_chain.launch_attribution]
+  B -->|detached subprocess| C[sim_attribution.py]
+  C -->|merge per game, atomic| D[data/eval/2026/attribution/week_NN.json]
+  E[sim_sensitivity.py --tag reduced] --> F[data/eval/2026/sensitivity/reduced.json]
+  G[real_sensitivity.py] --> H[data/eval/2026/sensitivity/phase4_real.json]
+  D & F & H --> I[src/evaluation/sim_thinking.py]
+  I --> J[GET /api/sim_thinking]
+  J --> K[SimThinking.jsx: Evaluation > What the Sims Think]
+```
+
+- **Game view** (attribution): each bar = points of spread a team's unit adds to ITS OWN team vs a league-average unit; bars do not sum to the sim margin (the gap is the interaction residual).
+- **Engine view** (tornado): margin change when one input moves -1/+1 step from an all-average baseline, with real-game reference marks only where a sound real analog exists. QB cpoe is ~2x over-weighted vs real games (known, shown on the page).
+- The attribution step is a subprocess on purpose (it seeds numpy's global RNG and chdir's); week-N inputs exist only while week N's compile is live, so past weeks cannot be rebuilt.
+
 ## 6. Generated Files & Model/Data Artifacts
 
 **Gitignored, regenerate via `scripts/roster_management/regenerate_dna_v_0_1_0.py`:** `data/dna/qb_dna.json`, `rb_dna.json`, `wr_dna.json`, `te_dna.json`, `skill_dna.json`, `coach_dna.json`, `data/current_rosters/*_traits_2026.json`. This is a **repo-size decision only** — the repo is public (site + 4th-down bot need it to stay that way), so gitignoring data doesn't hide the methodology; the code computing it is committed regardless.
@@ -140,6 +192,10 @@ Full phase-by-phase build history: [WORKLOG.md](WORKLOG.md)'s 2026-07-22 entry (
 - `data/dna/rookie_projections_2026.json`, `team_to_coach_{year}.json`, `trench_tiers_{year}.json` — small, and once hand-edited, carry real judgment calls a script can't reproduce.
 - `data/eval/{year}/line_history.csv` + `line_overrides.csv` (2026-09-25) — the only record of opening lines once they move (the schedule CSV is overwritten on every Vegas refresh), plus hand-entered true book lines. Not regeneratable; commit them.
 - `data/dna/preseason_overrides_2026.csv` + `preseason_overrides_2026_notes.md` — the hand-tuned preseason starting point (see §5) and the qualitative reasoning behind it, for all 32 teams as of 2026-08-05. Pure judgment calls, not regeneratable by any script.
+
+**Regenerable sim-thinking outputs (2026-10-28):** `data/eval/2026/sensitivity/*.json`, `docs/eda_outputs/sim_sensitivity/*`, `data/interim/_real_sens_pbp.parquet` (gitignored PBP cache). `data/eval/2026/attribution/week_NN.json` + `week_NN_run.log` are regenerable only for the CURRENT week (rosters are overwritten weekly) -- treat past weeks' files as irreplaceable.
+
+**Regenerable showdown-study outputs (2026-10-30):** `data/interim/showdown_field_study/*` (gitignored caches: parsed standings, per-contest lineup tables, graded player-games) and the CSV/markdown tables in `docs/eda_outputs/showdown_field_study/`. The raw standings CSVs under `data/dfs_ownership/` are the irreplaceable inputs.
 
 **Never hand-edit:** `src/nfl_sim/models/clock_pace_v_0_1_0/pace_pools.json` (rebuild via `scripts/eda/analyze_clock_pace_grid.py`), `docs/audit/v_0_2_0_audit/*.json` (regenerated by the audit scripts), `data/interim/*.parquet` (full-season sim cache, regenerated by `run_full_season_sim_2025.py`).
 

@@ -40,6 +40,14 @@ export const PAGES = [
     description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on simulated projections.'
   },
   {
+    id: 'optimizer_etr',
+    label: 'ETR Optimizer',
+    showInNavbar: true,
+    category: 'tool',
+    icon: '⚡',
+    description: 'The Classic DFS Optimizer fed by ETR (Establish The Run) projections instead of our sims -- DraftKings only, with its own saved builds. Needs the weekly ETR CSV in data/etr/.'
+  },
+  {
     id: 'shortlist',
     label: 'Shortlist',
     showInNavbar: true,
@@ -55,6 +63,14 @@ export const PAGES = [
     icon: '✧',
     description: 'Single-game Showdown (CPT + 5 FLEX) lineup builder with a leverage dial that trades ceiling for lower total lineup ownership.'
   },
+  {
+    id: 'showdown_optimizer_etr',
+    label: 'ETR Showdown',
+    showInNavbar: true,
+    category: 'tool',
+    icon: '✧',
+    description: 'The Showdown Optimizer fed by ETR (Establish The Run) projections, with its own save slots. Needs an ETR CSV in data/etr/ that covers the game.'
+  },
   // Evaluation dropdown (2026-09-29): one page per model-accuracy grader,
   // all rendered by pages/EvaluationPage.jsx. DFS contest review lives on
   // Sim Replays; paper-trade results on Bankroll.
@@ -65,6 +81,14 @@ export const PAGES = [
     category: 'eval',
     icon: '🎲',
     description: 'Sim spreads, totals and win probabilities graded against opening/closing Vegas lines and the actual results -- accuracy, ATS/total/moneyline records, calibration and CLV.'
+  },
+  {
+    id: 'eval_thinking',
+    label: 'What the Sims Think',
+    showInNavbar: true,
+    category: 'eval',
+    icon: '🧠',
+    description: "Why the sim likes each team: points of margin each unit (QB, catchers, blocking, pass rush...) is worth in a game, plus how much the engine reacts to each input in general."
   },
   {
     id: 'eval_players',
@@ -89,6 +113,14 @@ export const PAGES = [
     category: 'eval',
     icon: '🎰',
     description: 'Every lineup the Optimizer generated pre-lock, played or not, graded against the real $1 First Down field -- calibration of predicted ITM/top-1%/EV, stale-lineup decay, exposure gaps and build-by-build results.'
+  },
+  {
+    id: 'eval_structures',
+    label: 'Contests',
+    showInNavbar: true,
+    category: 'eval',
+    icon: '💰',
+    description: 'Payout structure of every contest you download -- where the money sits by rank window, cash %, rake %, overlay and the share of the pool in the top 1, top 10 and top 1% of entries, pre-lock and post-lock.'
   },
   // Pickems dropdown (2026-10-03): Underdog Pick'em lines pasted by hand (their
   // ToS only allows manual access, so no scraper) and graded against our sims.
@@ -139,6 +171,14 @@ export const PAGES = [
     category: 'tool',
     icon: '🎯',
     description: 'Median, ceiling, optimal-lineup rate, projected ownership, and box-score volume stats (attempts/yards/TDs/catches) for every player -- leverage = optimal% - own%.'
+  },
+  {
+    id: 'injury_report',
+    label: 'Injury Report',
+    showInNavbar: true,
+    category: 'tool',
+    icon: '🩹',
+    description: 'Every player DraftKings tags Q / D / OUT / IR, with the newest RotoWire blurbs read into one call (Out, In, Questionable trending In / Out) -- a research starting point; the official team reports stay the source of truth.'
   },
   {
     id: 'props',

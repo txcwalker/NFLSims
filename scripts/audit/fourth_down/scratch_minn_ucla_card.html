@@ -1,0 +1,190 @@
+<title>Minnesota's Last Stand</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: scoreboard strip, then a field diagram with the drive sequence stacked below it as four down chips */
+:root{
+  --bg:#0b1410; --panel:#0f1b15; --panel-2:#13251c; --line:rgba(235,240,230,0.12);
+  --ink:#eef3ea; --ink-dim:#9fb3a4; --ink-faint:#5e7266;
+  --field:#1a3324; --field-line:rgba(255,255,255,0.55);
+  --accent:#ffb545; --bad:#ff6b5b; --good:#5fd38a; --minn:#7a0019; --ucla:#2774ae;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#f3f1e8; --panel:#ffffff; --panel-2:#ecebe0; --line:rgba(20,30,20,0.12);
+    --ink:#161c16; --ink-dim:#49543c; --ink-faint:#8a9280;
+    --field:#28532f; --field-line:rgba(255,255,255,0.7);
+    --accent:#b5650b; --bad:#b0362a; --good:#1f8a4c; --minn:#7a0019; --ucla:#2774ae;
+    color-scheme:light;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b1410; --panel:#0f1b15; --panel-2:#13251c; --line:rgba(235,240,230,0.12);
+  --ink:#eef3ea; --ink-dim:#9fb3a4; --ink-faint:#5e7266;
+  --field:#1a3324; --field-line:rgba(255,255,255,0.55);
+  --accent:#ffb545; --bad:#ff6b5b; --good:#5fd38a; --minn:#7a0019; --ucla:#2774ae;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;
+  padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));
+  padding-block:28px;}
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font-family:'Space Grotesk',system-ui,sans-serif;font-size:clamp(22px,4vw,30px);font-weight:700;
+  margin:0;letter-spacing:-0.01em;text-wrap:balance}
+.sub{color:var(--ink-dim);font-size:13.5px;margin:2px 0 0;line-height:1.5}
+.sub b{color:var(--ink)}
+
+/* scoreboard */
+.board{display:flex;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.team{flex:1;display:flex;flex-direction:column;justify-content:center;padding:14px 16px;gap:2px}
+.team.ucla{border-left:4px solid var(--ucla)}
+.team.minn{border-left:4px solid var(--minn)}
+.tname{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim);font-weight:600}
+.tscore{font-family:'Space Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:34px;font-weight:700;line-height:1}
+.clockcol{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 20px;background:var(--panel-2);border-left:1px solid var(--line);border-right:1px solid var(--line);min-width:118px}
+.clockcol .q{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);font-weight:600}
+.clockcol .t{font-family:'Space Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:26px;font-weight:700;color:var(--accent)}
+
+/* situation strip */
+.sitstrip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sit{background:var(--panel);padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.sit .k{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-faint);font-weight:600}
+.sit .v{font-family:'Space Grotesk',system-ui,sans-serif;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.sit .v.warn{color:var(--bad)}
+
+/* field */
+.fieldcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.fieldcard .cap{font-size:12px;color:var(--ink-dim);margin:0 0 10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.fieldwrap{width:100%;overflow-x:auto}
+svg{display:block;width:100%;height:auto;min-width:560px}
+
+/* drive sequence */
+.drive{display:flex;flex-direction:column;gap:8px}
+.drive .cap{font-size:12px;color:var(--ink-dim);margin:0 0 2px}
+.downs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.down{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.down.final{border-color:var(--accent);background:linear-gradient(0deg,rgba(255,181,69,0.08),transparent)}
+.down .dd{font-size:11px;letter-spacing:.04em;color:var(--ink-faint);font-weight:600;text-transform:uppercase}
+.down .play{font-size:12.5px;color:var(--ink);line-height:1.35}
+.down .clk{font-variant-numeric:tabular-nums;font-size:11px;color:var(--ink-faint)}
+.down .tag{align-self:flex-start;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 7px;border-radius:999px;background:var(--accent);color:#1a1200;margin-top:2px}
+
+/* context panel */
+.context{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.context h2{font-family:'Space Grotesk',system-ui,sans-serif;font-size:15px;margin:0;font-weight:700}
+.mathrow{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-dim)}
+.mathrow .big{font-family:'Space Grotesk',system-ui,sans-serif;font-size:19px;font-weight:700;color:var(--ink)}
+.context p{margin:0;font-size:13px;color:var(--ink-dim);line-height:1.55}
+.context p b{color:var(--ink)}
+.foot{font-size:11px;color:var(--ink-faint);line-height:1.5;border-top:1px solid var(--line);padding-top:10px}
+
+@media (max-width:480px){
+  .sitstrip{grid-template-columns:repeat(2,1fr)}
+  .downs{grid-template-columns:repeat(2,1fr)}
+  .tscore{font-size:28px}
+  .clockcol{min-width:92px;padding:10px 12px}
+}
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>Minnesota's Last Stand</h1>
+    <p class="sub">UCLA at Minnesota &middot; Nov. 7, 2026 &middot; Huntington Bank Stadium, Minneapolis</p>
+  </div>
+
+  <div class="board">
+    <div class="team ucla">
+      <div class="tname">UCLA</div>
+      <div class="tscore">34</div>
+    </div>
+    <div class="clockcol">
+      <div class="q">4th Quarter</div>
+      <div class="t">2:36</div>
+    </div>
+    <div class="team minn">
+      <div class="tname">Minnesota</div>
+      <div class="tscore">20</div>
+    </div>
+  </div>
+
+  <div class="sitstrip">
+    <div class="sit"><div class="k">Possession</div><div class="v">Minnesota</div></div>
+    <div class="sit"><div class="k">Down &amp; distance</div><div class="v warn">4th &amp; 7</div></div>
+    <div class="sit"><div class="k">Ball on</div><div class="v">Own 28</div></div>
+    <div class="sit"><div class="k">Deficit</div><div class="v warn">14 (2 scores)</div></div>
+  </div>
+
+  <div class="fieldcard">
+    <div class="cap"><span>Field position at the decision</span><span>72 yards from the end zone that matters</span></div>
+    <div class="fieldwrap">
+      <svg viewBox="0 0 760 170" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Football field diagram showing Minnesota facing 4th and 7 at their own 28 yard line">
+        <!-- end zones -->
+        <rect x="20" y="20" width="40" height="110" fill="var(--minn)" opacity="0.55"/>
+        <rect x="700" y="20" width="40" height="110" fill="var(--ucla)" opacity="0.55"/>
+        <!-- field -->
+        <rect x="60" y="20" width="640" height="110" fill="var(--field)"/>
+        <rect x="20" y="20" width="720" height="110" fill="none" stroke="var(--field-line)" stroke-width="2"/>
+        <!-- yard lines every 10 (own goal at x=60, midfield at x=380, opp goal at x=700; 6.4px per yard) -->
+        <g stroke="var(--field-line)" stroke-width="1.2" opacity="0.65">
+          <line x1="124" y1="20" x2="124" y2="130"/><line x1="188" y1="20" x2="188" y2="130"/>
+          <line x1="252" y1="20" x2="252" y2="130"/><line x1="316" y1="20" x2="316" y2="130"/>
+          <line x1="380" y1="20" x2="380" y2="130" stroke-width="2"/>
+          <line x1="444" y1="20" x2="444" y2="130"/><line x1="508" y1="20" x2="508" y2="130"/>
+          <line x1="572" y1="20" x2="572" y2="130"/><line x1="636" y1="20" x2="636" y2="130"/>
+        </g>
+        <g font-family="Space Grotesk, sans-serif" font-size="11" fill="var(--field-line)" text-anchor="middle" opacity="0.85">
+          <text x="124" y="16">10</text><text x="188" y="16">20</text><text x="252" y="16">30</text><text x="316" y="16">40</text>
+          <text x="380" y="16">50</text><text x="444" y="16">40</text><text x="508" y="16">30</text><text x="572" y="16">20</text><text x="636" y="16">10</text>
+        </g>
+        <!-- MINN own 28 = 60 + 28*6.4 = 239.2 -->
+        <line x1="239" y1="20" x2="239" y2="130" stroke="var(--accent)" stroke-width="3"/>
+        <!-- first-down marker: 28+7=35 -> 60+35*6.4=284 -->
+        <line x1="284" y1="20" x2="284" y2="130" stroke="var(--bad)" stroke-width="2" stroke-dasharray="5,4"/>
+        <circle cx="239" cy="100" r="5" fill="var(--accent)"/>
+        <text x="239" y="150" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="700" fill="var(--ink)">MINN 28</text>
+        <text x="239" y="164" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="var(--ink-dim)">line of scrimmage</text>
+        <text x="284" y="36" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="12" font-weight="700" fill="var(--bad)">MINN 35</text>
+        <text x="284" y="49" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="var(--ink-dim)">to gain (4th &amp; 7)</text>
+        <text x="40" y="78" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="11" font-weight="700" fill="#fff" transform="rotate(-90 40 78)">MINN</text>
+        <text x="720" y="78" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="11" font-weight="700" fill="#fff" transform="rotate(-90 720 78)">UCLA</text>
+      </svg>
+    </div>
+  </div>
+
+  <div class="drive">
+    <p class="cap">Minnesota's possession &middot; 3 plays, 3 yards, 0:42 off the clock</p>
+    <div class="downs">
+      <div class="down">
+        <div class="dd">1st &amp; 10 &middot; Own 25</div>
+        <div class="play">Lindsey pass complete to Taylor for 3 yards</div>
+        <div class="clk">3:03</div>
+      </div>
+      <div class="down">
+        <div class="dd">2nd &amp; 7 &middot; Own 28</div>
+        <div class="play">Lindsey incomplete, broken up</div>
+        <div class="clk">2:51</div>
+      </div>
+      <div class="down">
+        <div class="dd">3rd &amp; 7 &middot; Own 28</div>
+        <div class="play">Lindsey incomplete under pressure</div>
+        <div class="clk">2:45</div>
+      </div>
+      <div class="down final">
+        <div class="dd">4th &amp; 7 &middot; Own 28</div>
+        <div class="play">Weston punts 38 yards, returned to UCLA 36</div>
+        <div class="clk">2:36</div>
+        <div class="tag">Punted</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="context">
+    <h2>Why this is the decision worth stopping on</h2>
+    <div class="mathrow">Trailing by <span class="big">14</span> &middot; <span class="big">2:36</span> left &middot; needs the ball back <span class="big">twice</span></div>
+    <p>A punt here doesn't just give up the first down &mdash; it gives up a possession Minnesota cannot survive without. Down two scores with under three minutes left, the team needs the ball back at least once more no matter what happens on this snap. Punting starts that clock from 72 yards further away, on defense, against a team that only had to run three plays (and three kneel-downs) to finish the game.</p>
+    <p>UCLA took over at their own 36, picked up one more first down, and closed it out with three straight kneel-downs. Minnesota never saw the ball again.</p>
+  </div>
+
+  <div class="foot">Play-by-play reconstructed from ESPN's game log (gameId 401858512). Timeouts remaining at the punt are not confirmed by the source and are omitted rather than guessed. This is a college game &mdash; the NFL win-probability model used elsewhere in this project is not calibrated for it and is not applied here.</div>
+</div>

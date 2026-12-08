@@ -1,10 +1,14 @@
 import { useState, useEffect } from 'react';
 import { ApiService } from '../api';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import { ShieldAlert, Cpu, Calculator, Play, CheckCircle } from 'lucide-react';
+import { ShieldAlert, Cpu, Calculator, Play, Flag, Table2 } from 'lucide-react';
+import FourthDownCard, { CoachLine } from '../components/FourthDownCard';
+import FlaggedFourthDowns from '../components/FlaggedFourthDowns';
+import BrowseFourthDowns from '../components/BrowseFourthDowns';
+import { useFourthDownFlags } from '../useFourthDownFlags';
 
 function FourthDowns() {
-  const [activeTab, setActiveTab] = useState('live'); // 'live' or 'manual'
+  const [activeTab, setActiveTab] = useState('live'); // 'live' | 'browse' | 'manual' | 'flagged'
+  const flagStore = useFourthDownFlags();             // persisted review flags, all games/weeks
   const [games, setGames] = useState([]);
   const [selectedGameId, setSelectedGameId] = useState('');
   const [fourthDowns, setFourthDowns] = useState([]);
@@ -14,13 +18,17 @@ function FourthDowns() {
   const [calcParams, setCalcParams] = useState({
     distance: 2,
     yardline: 45, // Distance from opponent goal line
-    awayScore: 24,
-    homeScore: 27,
+    offenseScore: 24,
+    defenseScore: 27,
     quarter: 4,
     timeRemaining: '2:15',
-    possession: 'Away',
+    offenseTimeouts: 3,
+    defenseTimeouts: 3,
+    // First half only: does the offense get the 2nd-half kickoff? 'unknown' | 'yes' | 'no'
+    secondHalfKick: 'unknown',
   });
   const [calcResult, setCalcResult] = useState(null);
+  const [calcError, setCalcError] = useState('');
   const [calculating, setCalculating] = useState(false);
 
   useEffect(() => {
@@ -59,21 +67,24 @@ function FourthDowns() {
   const handleCalculate = async (e) => {
     e.preventDefault();
     setCalculating(true);
+    setCalcError('');
     try {
-      const res = await ApiService.calculate4thDown(calcParams);
+      const { secondHalfKick, ...rest } = calcParams;
+      const res = await ApiService.calculate4thDown({
+        ...rest,
+        // Only meaningful in the first half; the engine ignores it afterwards.
+        receive2hKickoff: calcParams.quarter <= 2 && secondHalfKick !== 'unknown'
+          ? secondHalfKick === 'yes'
+          : null,
+      });
       setCalcResult(res);
     } catch (err) {
       console.error('Failed to calculate manual scenario', err);
+      setCalcResult(null);
+      setCalcError(err.message || 'Calculation failed.');
     } finally {
       setCalculating(false);
     }
-  };
-
-  const getRecommendationBadge = (rec) => {
-    if (!rec) return null;
-    if (rec.includes('GO')) return <span className="badge badge-green">👉 {rec}</span>;
-    if (rec.includes('PUNT')) return <span className="badge badge-cyan">🏈 {rec}</span>;
-    return <span className="badge badge-orange">🎯 {rec}</span>;
   };
 
   return (
@@ -95,10 +106,22 @@ function FourthDowns() {
           <Play size={14} style={{ marginRight: '6px', display: 'inline' }} /> Live Decision Feed
         </button>
         <button 
+          className={`tab-btn ${activeTab === 'browse' ? 'active' : ''}`}
+          onClick={() => setActiveTab('browse')}
+        >
+          <Table2 size={14} style={{ marginRight: '6px', display: 'inline' }} /> Browse All
+        </button>
+        <button 
           className={`tab-btn ${activeTab === 'manual' ? 'active' : ''}`}
           onClick={() => setActiveTab('manual')}
         >
           <Calculator size={14} style={{ marginRight: '6px', display: 'inline' }} /> Play Sandbox / Calculator
+        </button>
+        <button 
+          className={`tab-btn ${activeTab === 'flagged' ? 'active' : ''}`}
+          onClick={() => setActiveTab('flagged')}
+        >
+          <Flag size={14} style={{ marginRight: '6px', display: 'inline' }} /> Flagged ({flagStore.flags.length})
         </button>
       </div>
 
@@ -139,73 +162,33 @@ function FourthDowns() {
                     <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                       Actual Choice: <strong style={{ color: 'var(--text-primary)' }}>{play.actual}</strong>
                     </div>
+                    <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <CoachLine play={play} />
+                      {flagStore.flagged(play.game_id, play.play_id) && (
+                        <Flag size={13} fill="currentColor" style={{ color: 'var(--accent-orange)', marginLeft: 'auto' }} />
+                      )}
+                    </div>
                   </div>
                 ))
               )}
             </div>
           </div>
 
-          {/* Right panel: Math breakdown */}
-          <div className="panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <div className="panel-header">
-              <span className="panel-title"><Cpu size={16} /> Expected Value Utility</span>
+          {/* Right panel: verdict card (shared with the Game Center tab) */}
+          {selectedPlay ? (
+            <FourthDownCard
+              play={selectedPlay}
+              flagged={flagStore.flagged(selectedPlay.game_id, selectedPlay.play_id)}
+              onToggleFlag={flagStore.toggle}
+              scroll
+              title="Expected Value Utility"
+              scoreLine={`${selectedPlay.possession} ball · ${selectedPlay.away_team} ${selectedPlay.away_score} — ${selectedPlay.home_team} ${selectedPlay.home_score}`}
+            />
+          ) : (
+            <div className="panel" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+              Select a fourth down play on the left to analyze numbers.
             </div>
-
-            {selectedPlay ? (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontSize: '14px', fontWeight: '600' }}>{selectedPlay.desc}</div>
-                  <div>{getRecommendationBadge(selectedPlay.recharts_data.find(d => d.wp === Math.max(...selectedPlay.recharts_data.map(x => x.wp)))?.name)}</div>
-                </div>
-
-                <div style={{ flex: 1, minHeight: '220px' }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={selectedPlay.recharts_data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
-                      <YAxis domain={[0, 100]} stroke="var(--text-muted)" fontSize={11} />
-                      <Tooltip contentStyle={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }} />
-                      <Bar dataKey="wp" name="Win Probability %">
-                        {selectedPlay.recharts_data.map((entry, index) => {
-                          let color = 'var(--text-muted)';
-                          if (entry.name === 'GO') color = 'var(--accent-green)';
-                          if (entry.name === 'FG') color = 'var(--accent-orange)';
-                          if (entry.name === 'PUNT') color = 'var(--accent-cyan)';
-                          return <Cell key={`cell-${index}`} fill={color} />;
-                        })}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '16px', fontSize: '13px' }}>
-                  <h4 style={{ fontSize: '13px', textTransform: 'uppercase', marginBottom: '8px', color: 'var(--text-muted)' }}>Decision Table</h4>
-                  <table className="tactical-table">
-                    <thead>
-                      <tr>
-                        <th>Option</th>
-                        <th>Success Odds</th>
-                        <th>Expected Win Probability</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedPlay.recharts_data.map(opt => (
-                        <tr key={opt.name}>
-                          <td style={{ fontWeight: '600' }}>{opt.label}</td>
-                          <td>{opt.name === 'PUNT' ? '-' : `${opt.success_rate}%`}</td>
-                          <td style={{ color: 'var(--accent-cyan)', fontWeight: '600' }}>{opt.wp}%</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                Select a fourth down play on the left to analyze numbers.
-              </div>
-            )}
-          </div>
+          )}
         </div>
       )}
 
@@ -251,21 +234,65 @@ function FourthDowns() {
                 <input 
                   type="number" 
                   className="form-input" 
-                  value={calcParams.awayScore}
-                  onChange={(e) => setCalcParams({ ...calcParams, awayScore: parseInt(e.target.value) })}
+                  value={calcParams.offenseScore}
+                  min={0}
+                  onChange={(e) => setCalcParams({ ...calcParams, offenseScore: parseInt(e.target.value) || 0 })}
                 />
               </div>
 
               <div className="form-group">
                 <label className="form-label">Defense Score</label>
-                <input 
-                  type="number" 
-                  className="form-input" 
-                  value={calcParams.homeScore}
-                  onChange={(e) => setCalcParams({ ...calcParams, homeScore: parseInt(e.target.value) })}
+                <input
+                  type="number"
+                  className="form-input"
+                  value={calcParams.defenseScore}
+                  min={0}
+                  onChange={(e) => setCalcParams({ ...calcParams, defenseScore: parseInt(e.target.value) || 0 })}
                 />
               </div>
             </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="form-group">
+                <label className="form-label">Offense Timeouts</label>
+                <select
+                  className="form-select"
+                  value={calcParams.offenseTimeouts}
+                  onChange={(e) => setCalcParams({ ...calcParams, offenseTimeouts: parseInt(e.target.value) })}
+                >
+                  {[3, 2, 1, 0].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Defense Timeouts</label>
+                <select
+                  className="form-select"
+                  value={calcParams.defenseTimeouts}
+                  onChange={(e) => setCalcParams({ ...calcParams, defenseTimeouts: parseInt(e.target.value) })}
+                >
+                  {[3, 2, 1, 0].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {calcParams.quarter <= 2 && (
+              <div className="form-group">
+                <label className="form-label">Offense gets the 2nd-half kickoff?</label>
+                <select
+                  className="form-select"
+                  value={calcParams.secondHalfKick}
+                  onChange={(e) => setCalcParams({ ...calcParams, secondHalfKick: e.target.value })}
+                >
+                  <option value="unknown">Unknown (average both)</option>
+                  <option value="yes">Yes (they deferred / lost the toss)</option>
+                  <option value="no">No (they received the opening kick)</option>
+                </select>
+                <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                  Can move win prob by several points in the first half; the live feed fills this in automatically.
+                </span>
+              </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div className="form-group">
@@ -299,79 +326,32 @@ function FourthDowns() {
             </button>
           </form>
 
-          {/* Right panel: Calculation output */}
-          <div className="panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <div className="panel-header">
-              <span className="panel-title"><Cpu size={16} /> Simulated EV Results</span>
+          {/* Right panel: Calculation output (same verdict card, no flag: nothing to revisit) */}
+          {calcResult ? (
+            <FourthDownCard
+              play={{ ...calcResult, desc: `4th & ${calcParams.distance} at Opp ${calcParams.yardline}` }}
+              scroll
+              title="Simulated EV Results"
+              scoreLine={`Win prob now ${calcResult.base_wp}%. If the conversion works: ${calcResult.go_success_wp}% (${calcResult.go_td_prob}% of conversions are touchdowns). If it fails: ${calcResult.go_failure_wp}%.`}
+            />
+          ) : (
+            <div className="panel" style={{ display: 'flex', flexDirection: 'column' }}>
+              <div className="panel-header">
+                <span className="panel-title"><Cpu size={16} /> Simulated EV Results</span>
+              </div>
+              <div style={{ textAlign: 'center', padding: '40px', color: calcError ? 'var(--accent-red)' : 'var(--text-muted)', margin: 'auto' }}>
+                {calcError || 'Fill out the situation details on the left and click Solve to verify expected win probabilities.'}
+              </div>
             </div>
-
-            {calcResult ? (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '12px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontSize: '14px', fontWeight: '600' }}>
-                    4th & {calcParams.distance} at Opp {calcParams.yardline}
-                  </div>
-                  <div>{getRecommendationBadge(calcResult.recommendation)}</div>
-                </div>
-
-                <div style={{ flex: 1, minHeight: '220px' }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={calcResult.recharts_data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-                      <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
-                      <YAxis domain={[0, 100]} stroke="var(--text-muted)" fontSize={11} />
-                      <Tooltip contentStyle={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }} />
-                      <Bar dataKey="wp" name="Win Probability %">
-                        {calcResult.recharts_data.map((entry, index) => {
-                          let color = 'var(--text-muted)';
-                          if (entry.name === 'GO') color = 'var(--accent-green)';
-                          if (entry.name === 'FG') color = 'var(--accent-orange)';
-                          if (entry.name === 'PUNT') color = 'var(--accent-cyan)';
-                          return <Cell key={`cell-${index}`} fill={color} />;
-                        })}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '16px', fontSize: '13px' }}>
-                  <h4 style={{ fontSize: '13px', textTransform: 'uppercase', marginBottom: '8px', color: 'var(--text-muted)' }}>Expected Values</h4>
-                  <table className="tactical-table">
-                    <thead>
-                      <tr>
-                        <th>Option</th>
-                        <th>Model Success Rate</th>
-                        <th>Win Expectancy</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td>Go For It</td>
-                        <td>{calcResult.success_go.toFixed(1)}%</td>
-                        <td style={{ color: 'var(--accent-green)', fontWeight: '600' }}>{calcResult.wp_go}%</td>
-                      </tr>
-                      <tr>
-                        <td>Field Goal</td>
-                        <td>{calcResult.success_fg.toFixed(1)}%</td>
-                        <td style={{ color: 'var(--accent-orange)', fontWeight: '600' }}>{calcResult.wp_fg}%</td>
-                      </tr>
-                      <tr>
-                        <td>Punt</td>
-                        <td>-</td>
-                        <td style={{ color: 'var(--accent-cyan)', fontWeight: '600' }}>{calcResult.wp_punt}%</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)', margin: 'auto' }}>
-                Fill out the situation details on the left and click Solve to verify expected win probabilities.
-              </div>
-            )}
-          </div>
+          )}
         </div>
       )}
+
+      {/* Browse all: every 4th down of the season, sortable / filterable */}
+      {activeTab === 'browse' && <BrowseFourthDowns flagStore={flagStore} />}
+
+      {/* Tab 3: Flagged review (all games / weeks) */}
+      {activeTab === 'flagged' && <FlaggedFourthDowns flagStore={flagStore} />}
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ApiService } from '../api';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell } from 'recharts';
-import { Play, TrendingUp, Info, Activity, ShieldAlert, Cpu, ArrowLeft, Layers } from 'lucide-react';
+import { Play, TrendingUp, Info, Activity, ShieldAlert, Cpu, ArrowLeft, Layers, Flag } from 'lucide-react';
 import { teamColor } from '../teamColors';
+import FourthDownCard, { CoachLine } from '../components/FourthDownCard';
+import { useFourthDownFlags } from '../useFourthDownFlags';
 
 // Minutes elapsed since kickoff for a play-by-play or positional-eval row.
 // Prefers the backend's game_seconds_remaining (regulation kickoff = 3600);
@@ -123,6 +125,7 @@ function GameSummary({ gameId, gameDate, navigateTo }) {
   const [playByPlay, setPlayByPlay] = useState([]);
   const [selectedPlayId, setSelectedPlayId] = useState(null);
   const [fourthDowns, setFourthDowns] = useState([]);
+  const flagStore = useFourthDownFlags();   // persisted 4th-down review flags (all games/weeks)
   const [stats, setStats] = useState(null);
   const [playerStats, setPlayerStats] = useState(null);
   const [chessEval, setChessEval] = useState(null);
@@ -269,13 +272,6 @@ function GameSummary({ gameId, gameDate, navigateTo }) {
     || latestChessPoint;
   const isLatestChessSelected = !selectedChessPoint || !latestChessPoint
     || selectedChessPoint.play_id === latestChessPoint.play_id;
-
-  const getRecommendationBadge = (rec) => {
-    if (!rec) return null;
-    if (rec.includes('GO')) return <span className="badge badge-green">👉 {rec}</span>;
-    if (rec.includes('PUNT')) return <span className="badge badge-cyan">🏈 {rec}</span>;
-    return <span className="badge badge-orange">🎯 {rec}</span>;
-  };
 
   return (
     <div>
@@ -606,81 +602,48 @@ function GameSummary({ gameId, gameDate, navigateTo }) {
                         </div>
                         <div style={{ fontWeight: '600', color: 'var(--accent-orange)' }}>{play.desc}</div>
                         <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '4px' }}>Actual: {play.actual}</div>
+                        <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <CoachLine play={play} />
+                          {flagStore.flagged(play.game_id, play.play_id) && (
+                            <Flag size={13} fill="currentColor" style={{ color: 'var(--accent-orange)', marginLeft: 'auto' }} />
+                          )}
+                        </div>
                       </div>
                     ))
                   )}
                 </div>
               </div>
 
-              {/* Right Column: Comparative bar chart stats */}
-              <div className="panel">
-                <div className="panel-header">
-                  <span className="panel-title"><Cpu size={16} /> EV Decision Analytics</span>
-                </div>
-                
-                {fourthDowns.find(d => d.play_id === selectedPlayId) ? (
-                  (() => {
-                    const play = fourthDowns.find(d => d.play_id === selectedPlayId);
-                    return (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '12px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div style={{ fontWeight: '700' }}>{play.desc}</div>
-                          <div>{getRecommendationBadge(play.recharts_data.find(d => d.wp === Math.max(...play.recharts_data.map(x => x.wp)))?.name)}</div>
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+              {/* Right Column: verdict card (shared with the 4th Down Explorer) */}
+              {fourthDowns.find(d => d.play_id === selectedPlayId) ? (
+                (() => {
+                  const play = fourthDowns.find(d => d.play_id === selectedPlayId);
+                  return (
+                    <FourthDownCard
+                      play={play}
+                      flagged={flagStore.flagged(play.game_id, play.play_id)}
+                      onToggleFlag={flagStore.toggle}
+                      scoreLine={
+                        <>
                           <span style={{ color: play.possession === activeGame.away_team ? 'var(--accent-cyan)' : 'inherit', fontWeight: '700' }}>
                             {play.possession}
                           </span>
                           {' '}ball · {activeGame.away_team} {play.away_score} — {activeGame.home_team} {play.home_score}
-                        </div>
-
-                        <div style={{ height: '180px', width: '100%' }}>
-                          <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={play.recharts_data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-                              <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} />
-                              <YAxis domain={[0, 100]} stroke="var(--text-muted)" fontSize={11} />
-                              <Tooltip contentStyle={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border-color)' }} />
-                              <Bar dataKey="wp" name="Win Probability">
-                                {play.recharts_data.map((entry, index) => {
-                                  let color = 'var(--text-muted)';
-                                  if (entry.name === 'GO') color = 'var(--accent-green)';
-                                  if (entry.name === 'FG') color = 'var(--accent-orange)';
-                                  if (entry.name === 'PUNT') color = 'var(--accent-cyan)';
-                                  return <Cell key={`cell-${index}`} fill={color} />;
-                                })}
-                              </Bar>
-                            </BarChart>
-                          </ResponsiveContainer>
-                        </div>
-
-                        <table className="tactical-table">
-                          <thead>
-                            <tr>
-                              <th>Option</th>
-                              <th>Success Rate</th>
-                              <th>Expected Win Probability</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {play.recharts_data.map(opt => (
-                              <tr key={opt.name}>
-                                <td style={{ fontWeight: '600' }}>{opt.label}</td>
-                                <td>{opt.name === 'PUNT' ? '-' : `${opt.success_rate}%`}</td>
-                                <td style={{ color: 'var(--accent-cyan)', fontWeight: '600' }}>{opt.wp}%</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    );
-                  })()
-                ) : (
+                        </>
+                      }
+                    />
+                  );
+                })()
+              ) : (
+                <div className="panel">
+                  <div className="panel-header">
+                    <span className="panel-title"><Cpu size={16} /> EV Decision Analytics</span>
+                  </div>
                   <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                     Select a fourth down play log card to examine the mathematical utilities.
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 

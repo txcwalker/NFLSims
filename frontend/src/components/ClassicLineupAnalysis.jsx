@@ -15,7 +15,7 @@
 // Outputs: JSX only; all filter/sort/drill-down state is local.
 import { useState, useMemo, useEffect, Fragment } from 'react';
 import LineupHistogramModal from './LineupHistogramModal';
-import { TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, pillBtnBase, getSlottedColumns } from '../optimizerShared';
+import { TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, pillBtnBase, sectionTitleStyle, getSlottedColumns } from '../optimizerShared';
 
 export default function ClassicLineupAnalysis({
   lineups = [],
@@ -36,8 +36,13 @@ export default function ClassicLineupAnalysis({
   rowAction = null,
   rowActionHeader = '',
 }) {
-  const [resSortField, setResSortField] = useState('ev_pct');
+  // 'pool' = step-1 results (no contest yet): no money columns, sorted by objective points.
+  const isPool = resultsMode === 'pool';
+  const [rawSortField, setResSortField] = useState('ev_pct');
   const [resSortAsc, setResSortAsc] = useState(false);
+  // The default sort is EV%, which a pool has none of: sort it by objective points instead.
+  const resSortField = isPool && rawSortField === 'ev_pct' ? 'objective_score'
+    : !isPool && rawSortField === 'objective_score' ? 'ev_pct' : rawSortField;
   const [expandedLineupIdx, setExpandedLineupIdx] = useState(null);
   const [histLineup, setHistLineup] = useState(null);
   const [exposureSearch, setExposureSearch] = useState('');
@@ -135,6 +140,8 @@ export default function ClassicLineupAnalysis({
   const lineupKey = (p) => `${p.name}_${p.team}_${p.pos}`; // must match playerExposures' key
   // Optional "FLEX filled by" filter, applied on top of the player selection.
   const [flexPosFilter, setFlexPosFilter] = useState(null); // null | 'RB' | 'WR' | 'TE'
+  // Optional QB-stack filter (clicking a stack-type pill): null | 'naked' | 'skinny' | 'double' | 'onslaught'
+  const [stackFilter, setStackFilter] = useState(null);
 
   const toggleExposureSelect = (key) => setSelectedExposureKeys(prev => {
     const next = new Set(prev);
@@ -152,7 +159,7 @@ export default function ClassicLineupAnalysis({
       return next.size === prev.size ? prev : next;
     });
   }, [playerExposures]);
-  useEffect(() => { setExpandedLineupIdx(null); }, [selectedExposureKeys, exposureMatchMode, flexPosFilter]);
+  useEffect(() => { setExpandedLineupIdx(null); }, [selectedExposureKeys, exposureMatchMode, flexPosFilter, stackFilter]);
 
   /** Lineups shown in the results table.
    * Inputs: sortedLineups (all lineups, current sort), selectedExposureKeys
@@ -173,11 +180,30 @@ export default function ClassicLineupAnalysis({
   }, [sortedLineups, selectedExposureKeys, exposureMatchMode]);
   /** Position that filled a lineup's FLEX slot ('RB' | 'WR' | 'TE' | null). */
   const flexPosOf = (lu) => lu.players.find(p => p.slot === 'FLEX')?.pos ?? null;
-  const displayedLineups = useMemo(
-    () => (flexPosFilter ? playerFilteredLineups.filter(lu => flexPosOf(lu) === flexPosFilter) : playerFilteredLineups),
-    [playerFilteredLineups, flexPosFilter] // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  const isFiltered = selectedExposureKeys.size > 0 || flexPosFilter != null;
+  /** QB-stack type of a lineup: how many same-team RB/WR/TE share the QB's team.
+   * Input: lineup object. Output: 'naked' (0) | 'skinny' (1) | 'double' (2) | 'onslaught' (3+).
+   * Same definition as the backend's qb_stack_min (DST and the QB himself don't count);
+   * bring-backs from the opposing team are not counted. */
+  const stackTypeOf = (lu) => {
+    const qb = lu.players.find(p => p.pos === 'QB');
+    if (!qb) return null;
+    const n = lu.players.filter(p => p !== qb && p.team === qb.team && ['RB', 'WR', 'TE'].includes(p.pos)).length;
+    return n >= 3 ? 'onslaught' : n === 2 ? 'double' : n === 1 ? 'skinny' : 'naked';
+  };
+  const displayedLineups = useMemo(() => {
+    let ls = playerFilteredLineups;
+    if (flexPosFilter) ls = ls.filter(lu => flexPosOf(lu) === flexPosFilter);
+    if (stackFilter) ls = ls.filter(lu => stackTypeOf(lu) === stackFilter);
+    return ls;
+  }, [playerFilteredLineups, flexPosFilter, stackFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isFiltered = selectedExposureKeys.size > 0 || flexPosFilter != null || stackFilter != null;
+  /** Stack-type split for a lineup set. Input: array of lineups. Output: { naked, skinny, double, onslaught } -> { count, pct }. */
+  const stackBreakdown = (ls) => {
+    const out = { naked: { count: 0, pct: 0 }, skinny: { count: 0, pct: 0 }, double: { count: 0, pct: 0 }, onslaught: { count: 0, pct: 0 } };
+    ls.forEach(lu => { const t = stackTypeOf(lu); if (out[t]) out[t].count++; });
+    Object.values(out).forEach(o => { o.pct = ls.length ? (o.count / ls.length) * 100 : 0; });
+    return out;
+  };
 
   /** FLEX-slot position split for a lineup set.
    * Input: array of lineup objects. Output: { RB, WR, TE } -> { count, pct }.
@@ -207,7 +233,8 @@ export default function ClassicLineupAnalysis({
       itm_pct: avg(l => l.itm_pct),
       top1_pct: avg(l => l.top1_pct),
       top01_pct: avg(l => l.top01_pct),
-      p95: avg(l => l.lineup_p95 ?? l.projected_score),
+      p95: isPool ? null : avg(l => l.lineup_p95 ?? l.projected_score),
+      objective_score: avg(l => l.objective_score),
     };
   };
   const portfolioAvg = useMemo(() => summarizeLineups(sortedLineups), [sortedLineups]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -216,6 +243,7 @@ export default function ClassicLineupAnalysis({
     [displayedLineups, isFiltered] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const portfolioFlex = useMemo(() => flexBreakdown(sortedLineups), [sortedLineups]); // eslint-disable-line react-hooks/exhaustive-deps
+  const portfolioStacks = useMemo(() => stackBreakdown(sortedLineups), [sortedLineups]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectionFlex = useMemo(() => flexBreakdown(playerFilteredLineups), [playerFilteredLineups]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedExposurePlayers = useMemo(
     () => playerExposures.filter(p => selectedExposureKeys.has(p.key)),
@@ -274,7 +302,7 @@ export default function ClassicLineupAnalysis({
   };
 
 
-  const nCols = 18 + (rowAction ? 1 : 0);
+  const nCols = (isPool ? 13 : 18) + (rowAction ? 1 : 0);
 
   return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -285,7 +313,7 @@ export default function ClassicLineupAnalysis({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
                 <div>
                   <h2 style={{ margin: 0, fontSize: '1rem' }}>
-                    {summaryTitle || (resultsMode === 'lab' ? '✍️ Lineup Lab' : 'Portfolio Summary')}
+                    {summaryTitle || (resultsMode === 'lab' ? '✍️ Lineup Lab' : isPool ? 'Generated Pool' : 'Portfolio Summary')}
                   </h2>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                     {summarySubtitle ?? (resultsMode === 'lab'
@@ -300,7 +328,8 @@ export default function ClassicLineupAnalysis({
               </div>
               {portfolioStats && (<div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
                 {[
-                  { label: 'Portfolio EV%', value: `${portfolioStats.total_ev_pct > 0 ? '+' : ''}${portfolioStats.total_ev_pct}%`, color: evColor(portfolioStats.total_ev_pct) },
+                  ...(isPool ? [{ label: 'Lineups', value: portfolioStats.n_generated, color: 'var(--text-white)' }] : [
+                  { label: 'Portfolio EV%', value: `${portfolioStats.total_ev_pct > 0 ? '+' : ''}${portfolioStats.total_ev_pct}%`, color: evColor(portfolioStats.total_ev_pct) }]),
                   { label: 'Eff. Lineup Count', value: `${portfolioStats.effective_lineup_count}/${portfolioStats.n_generated}`, color: elcColor(portfolioStats.effective_lineup_count, portfolioStats.n_generated) },
                   { label: 'Avg Correlation', value: portfolioStats.avg_correlation?.toFixed(3), color: 'var(--text-white)' },
                   { label: 'Coverage Score', value: portfolioStats.coverage_score?.toFixed(2), color: 'var(--accent-primary)' },
@@ -311,6 +340,46 @@ export default function ClassicLineupAnalysis({
                   </div>
                 ))}
               </div>)}
+              {portfolioStats?.grade && (() => {
+                const g = portfolioStats.grade, b = g.baseline;
+                const pct = (v) => (v == null ? '—' : `${v}%`);
+                const rows = [
+                  ['Expected ROI', pct(g.expected_roi_pct), b && pct(b.expected_roi_pct), g.expected_roi_pct > 0 ? '#22c55e' : '#ef4444'],
+                  ['Chance portfolio profits', pct(g.p_profit_pct), b && pct(b.p_profit_pct)],
+                  ['Chance ≥1 lineup Top 1%', pct(g.p_any_top1_pct), b && pct(b.p_any_top1_pct)],
+                  ['Chance ≥1 lineup Top 0.1%', pct(g.p_any_top01_pct), b && pct(b.p_any_top01_pct)],
+                  ['Chance ≥1 lineup wins 1st', pct(g.p_any_first_pct), b && pct(b.p_any_first_pct)],
+                  ['Chance ≥1 lineup cashes', pct(g.p_any_itm_pct), b && pct(b.p_any_itm_pct)],
+                  ['Avg lineups cashing', g.avg_lineups_itm, b && b.avg_lineups_itm],
+                  ['ROI p10 / p50 / p90', `${g.roi_p10_pct}% / ${g.roi_p50_pct}% / ${g.roi_p90_pct}%`, b && `${b.roi_p10_pct}% / ${b.roi_p50_pct}% / ${b.roi_p90_pct}%`],
+                ];
+                return (
+                  <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                    <div style={sectionTitleStyle}>
+                      Portfolio grade · {g.n_lineups} lineups · ${g.spend.toLocaleString()} spend
+                      {portfolioStats.pool && ` · picked from ${portfolioStats.pool.pool_size} for ${({ top1: 'Top 1%', top01: 'Top 0.1%', itm: 'cashing', ev: 'EV' })[portfolioStats.pool.objective]}`}
+                    </div>
+                    <table style={{ borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                      <thead>
+                        <tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
+                          <th style={{ textAlign: 'left', padding: '3px 14px 3px 0' }}></th>
+                          <th style={{ padding: '3px 14px' }}>This portfolio</th>
+                          <th style={{ padding: '3px 14px' }} title="The first N pool lineups in generation order -- what you'd enter with no portfolio selection">No selection (first {g.n_lineups})</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map(([label, v, base, color]) => (
+                          <tr key={label} style={{ textAlign: 'right' }}>
+                            <td style={{ textAlign: 'left', padding: '3px 14px 3px 0', color: 'var(--text-muted)' }}>{label}</td>
+                            <td style={{ padding: '3px 14px', fontWeight: 700, color: color || 'var(--text-white)' }}>{v}</td>
+                            <td style={{ padding: '3px 14px', color: 'var(--text-muted)' }}>{base ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
               {/* Whole-portfolio FLEX split -- click a position to filter the
                   lineups table (same flexPosFilter as the drill-down). */}
               {sortedLineups.length > 0 && (
@@ -326,6 +395,29 @@ export default function ClassicLineupAnalysis({
                           background: active ? (POS_COLORS[pos] || '#888') + '33' : 'rgba(255,255,255,0.03)', color: 'var(--text-white)',
                           borderColor: (POS_COLORS[pos] || '#888') + (active ? 'cc' : '55') }}>
                         <span style={{ color: POS_COLORS[pos] || '#888', fontWeight: 700, fontSize: '0.7rem' }}>{pos}</span>
+                        <span style={{ fontWeight: 700 }}>{s.pct.toFixed(0)}%</span>
+                        <span style={{ color: 'var(--text-muted)' }}>({s.count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {/* QB-stack mix -- naked (QB alone) / skinny (+1) / double (+2) / onslaught (+3 or more
+                  same-team RB/WR/TE). Click a type to filter the lineups table. */}
+              {sortedLineups.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px' }}>
+                  <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>QB stack</span>
+                  {[['naked', 'Naked', 'QB with no same-team RB/WR/TE'], ['skinny', 'Skinny', 'QB + 1 same-team RB/WR/TE'],
+                    ['double', 'Double', 'QB + 2 same-team RB/WR/TE'], ['onslaught', 'Onslaught', 'QB + 3 or more same-team RB/WR/TE']].map(([key, label, tip]) => {
+                    const s = portfolioStacks[key];
+                    const active = stackFilter === key;
+                    return (
+                      <button key={key} onClick={() => setStackFilter(active ? null : key)}
+                        title={`${tip}. ${s.count}/${sortedLineups.length} lineups. Click to filter the lineups table.`}
+                        style={{ ...pillBtnBase, display: 'inline-flex', gap: '5px', alignItems: 'center', padding: '3px 10px', fontSize: '0.78rem',
+                          background: active ? 'rgba(0,242,254,0.15)' : 'rgba(255,255,255,0.03)', color: 'var(--text-white)',
+                          borderColor: active ? 'rgba(0,242,254,0.6)' : 'rgba(255,255,255,0.15)' }}>
+                        <span style={{ fontWeight: 700, fontSize: '0.7rem', color: 'var(--accent-primary)' }}>{label}</span>
                         <span style={{ fontWeight: 700 }}>{s.pct.toFixed(0)}%</span>
                         <span style={{ color: 'var(--text-muted)' }}>({s.count})</span>
                       </button>
@@ -376,7 +468,7 @@ export default function ClassicLineupAnalysis({
                           style={{ border: 'none', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.72rem', padding: '0 3px' }}>✕</button>
                       </span>
                     )}
-                    <button onClick={() => { setSelectedExposureKeys(new Set()); setFlexPosFilter(null); }}
+                    <button onClick={() => { setSelectedExposureKeys(new Set()); setFlexPosFilter(null); setStackFilter(null); }}
                       style={{ ...pillBtnBase, marginLeft: 'auto', padding: '2px 9px', fontSize: '0.7rem', background: 'rgba(255,255,255,0.04)', color: 'var(--text-secondary)', borderColor: 'rgba(255,255,255,0.12)' }}>
                       Clear filter
                     </button>
@@ -392,6 +484,7 @@ export default function ClassicLineupAnalysis({
                         { label: 'Avg ITM%', v: selectionAvg.itm_pct, base: portfolioAvg.itm_pct, fmt: v => `${v.toFixed(2)}%` },
                         { label: 'Avg Top1%', v: selectionAvg.top1_pct, base: portfolioAvg.top1_pct, fmt: v => `${v.toFixed(2)}%` },
                         { label: 'Avg Top.1%', v: selectionAvg.top01_pct, base: portfolioAvg.top01_pct, fmt: v => `${v.toFixed(2)}%` },
+                        { label: 'Avg Obj pts', v: selectionAvg.objective_score, base: portfolioAvg.objective_score, fmt: v => v.toFixed(1) },
                         { label: 'Avg P95', v: selectionAvg.p95, base: portfolioAvg.p95, fmt: v => v.toFixed(1) },
                       ].filter(s => s.v != null).map(s => (
                         <div key={s.label} style={{ background: 'rgba(255,255,255,0.03)', borderRadius: '6px', padding: '6px 8px', textAlign: 'center' }}>
@@ -513,7 +606,7 @@ export default function ClassicLineupAnalysis({
                   <thead>
                     <tr>
                       <th style={{ padding: '7px 6px' }}>#</th>
-                      {[['ev_pct','EV%'],['portfolio_score','Port.Score'],['itm_pct','ITM%'],['top1_pct','Top1%'],['top01_pct','Top.1%']].map(([f, l]) => (
+                      {(isPool ? [] : [['ev_pct','EV%'],['portfolio_score','Port.Score'],['itm_pct','ITM%'],['top1_pct','Top1%'],['top01_pct','Top.1%']]).map(([f, l]) => (
                         <th key={f} style={{ padding: '7px 6px', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => handleResSort(f)}>
                           {l} {resSortField === f ? (resSortAsc ? '↑' : '↓') : ''}
                         </th>
@@ -521,9 +614,16 @@ export default function ClassicLineupAnalysis({
                       {['QB','RB','RB','WR','WR','WR','TE','FLEX','DST'].map((slot, i) => (
                         <th key={`${slot}${i}`} style={{ padding: '7px 6px', fontSize: '0.68rem', color: POS_COLORS[slot] || 'var(--text-muted)' }}>{slot}</th>
                       ))}
+                      {isPool ? (
+                        <th style={{ padding: '7px 6px', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => handleResSort('objective_score')}
+                          title="Sum of the solver's objective points (95% ceiling by default) for the lineup's 9 players">
+                          Obj pts {resSortField === 'objective_score' ? (resSortAsc ? '↑' : '↓') : ''}
+                        </th>
+                      ) : (
                       <th style={{ padding: '7px 6px', cursor: 'pointer' }} onClick={() => handleResSort(sortedLineups[0]?.lineup_p95 !== undefined ? 'lineup_p95' : 'projected_score')}>
                         Score (P95) {(resSortField === 'lineup_p95' || resSortField === 'projected_score') ? (resSortAsc ? '↑' : '↓') : ''}
                       </th>
+                      )}
                       <th style={{ padding: '7px 6px', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => handleResSort('total_salary')}>
                         Salary {resSortField === 'total_salary' ? (resSortAsc ? '↑' : '↓') : ''}
                       </th>
@@ -568,14 +668,16 @@ export default function ClassicLineupAnalysis({
                               title={lu.label || undefined}>
                               {resultsMode === 'lab' && lu.label ? lu.label : idx + 1}
                             </td>
+                            {!isPool && <>
                             <td style={{ padding: '7px 6px', color: evColor(lu.ev_pct), fontWeight: 700 }}>{lu.ev_pct > 0 ? '+' : ''}{lu.ev_pct}%</td>
                             <td style={{ padding: '7px 6px', fontWeight: 600 }}>{lu.portfolio_score?.toFixed(2)}</td>
                             <td style={{ padding: '7px 6px', color: 'var(--text-main)' }}>{lu.itm_pct}%</td>
                             <td style={{ padding: '7px 6px', color: 'var(--accent-primary)', fontWeight: 600 }}>{lu.top1_pct}%</td>
                             <td style={{ padding: '7px 6px', color: 'var(--accent-gold)', fontWeight: 600 }}>{lu.top01_pct}%</td>
+                            </>}
                             {slotted.map((p, pi) => <Fragment key={pi}>{renderSlot(p)}</Fragment>)}
                             <td style={{ padding: '7px 6px', fontWeight: 700, color: 'var(--accent-green)' }}>
-                              {lu.lineup_p95 !== undefined ? lu.lineup_p95?.toFixed(1) : lu.projected_score?.toFixed(1)}
+                              {isPool ? lu.objective_score?.toFixed(1) : (lu.lineup_p95 !== undefined ? lu.lineup_p95?.toFixed(1) : lu.projected_score?.toFixed(1))}
                             </td>
                             <td style={{ padding: '7px 6px', fontWeight: 600, color: remaining < 0 ? 'var(--accent-red)' : 'var(--text-main)' }}
                               title={lu.over_salary_cap ? `$${Math.abs(remaining).toLocaleString()} over the $${salaryCap.toLocaleString()} cap — DK would reject this lineup` : undefined}>
@@ -588,10 +690,12 @@ export default function ClassicLineupAnalysis({
                               <td colSpan={nCols} style={{ padding: '8px', background: 'rgba(0,0,0,0.2)' }}>
                                 <div style={{ ...cardStyle, borderColor: 'rgba(0,242,254,0.1)', padding: '10px' }}>
                                   <div style={{ display: 'flex', gap: '20px', marginBottom: '10px', fontSize: '0.76rem', color: 'var(--text-muted)', borderBottom: '1px solid rgba(255,255,255,0.06)', paddingBottom: '8px' }}>
+                                    {!isPool && <>
                                     <span>P50: <strong style={{ color: 'var(--text-white)' }}>{lu.lineup_p50?.toFixed(1) || '—'}</strong></span>
                                     <span>P75: <strong style={{ color: 'var(--text-white)' }}>{lu.lineup_p75?.toFixed(1) || '—'}</strong></span>
                                     <span>P95: <strong style={{ color: 'var(--accent-gold)', fontWeight: 800 }}>{lu.lineup_p95?.toFixed(1) || '—'}</strong></span>
                                     <span>Volatility (Std): <strong style={{ color: 'var(--accent-primary)' }}>{lu.lineup_std?.toFixed(1) || '—'}</strong></span>
+                                    </>}
                                     <span>Proj Median: <strong style={{ color: 'var(--accent-green)' }}>{lu.projected_score?.toFixed(1) || '—'}</strong></span>
                                     {lu.histogram && (
                                       <button onClick={e => { e.stopPropagation(); setHistLineup(lu); }}

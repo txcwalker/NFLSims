@@ -1,0 +1,498 @@
+{
+  "schema_version": 1,
+  "season": 2026,
+  "week": 6,
+  "updated_at": "2026-10-20T22:51:37.657Z",
+  "slate": {
+    "draft_group_id": 154941,
+    "platform": "DK"
+  },
+  "settings": {
+    "platform": "DK",
+    "contestType": "top_heavy",
+    "contestSize": 392,
+    "entryFee": 15,
+    "payingPositions": 87,
+    "payoutStructure": [
+      {
+        "rank_start": 1,
+        "rank_end": 1,
+        "payout": 1000
+      },
+      {
+        "rank_start": 2,
+        "rank_end": 2,
+        "payout": 500
+      },
+      {
+        "rank_start": 3,
+        "rank_end": 3,
+        "payout": 250
+      },
+      {
+        "rank_start": 4,
+        "rank_end": 4,
+        "payout": 200
+      },
+      {
+        "rank_start": 5,
+        "rank_end": 5,
+        "payout": 150
+      },
+      {
+        "rank_start": 6,
+        "rank_end": 7,
+        "payout": 100
+      },
+      {
+        "rank_start": 8,
+        "rank_end": 10,
+        "payout": 75
+      },
+      {
+        "rank_start": 11,
+        "rank_end": 15,
+        "payout": 60
+      },
+      {
+        "rank_start": 16,
+        "rank_end": 20,
+        "payout": 50
+      },
+      {
+        "rank_start": 21,
+        "rank_end": 30,
+        "payout": 40
+      },
+      {
+        "rank_start": 31,
+        "rank_end": 50,
+        "payout": 30
+      },
+      {
+        "rank_start": 51,
+        "rank_end": 87,
+        "payout": 25
+      }
+    ],
+    "nLineups": 50,
+    "minUnique": 2,
+    "includeDstUnique": false,
+    "projThreshold": 3.5,
+    "flexRB": 0,
+    "flexWR": 30,
+    "flexTE": 30,
+    "flexAny": 100,
+    "qbStack": 0,
+    "maxExposureQB": 20,
+    "maxExposureRB": 65,
+    "maxExposureWR": 65,
+    "maxExposureTE": 35,
+    "maxExposureDST": 20,
+    "contest": {
+      "dk_contest_id": "196875439",
+      "name": "NFL $5K Screen Pass [5 Entry Max]",
+      "entry_fee": 15,
+      "field_size": 392,
+      "prize_pool": 5000,
+      "paying_positions": 87
+    }
+  },
+  "prefs": {
+    "autosaveBuilds": true
+  },
+  "overlay": {
+    "players": {
+      "Xavier Worthy_KC": {
+        "ownershipPct": 25,
+        "projAdjust": -1.2,
+        "projAbsolute": null
+      },
+      "Zay Flowers_BAL": {
+        "ownershipPct": 6.3,
+        "projAdjust": -1.8,
+        "projAbsolute": null
+      },
+      "Chris Olave_NO": {
+        "ownershipPct": 14.8
+      },
+      "Drake London_ATL": {
+        "ownershipPct": 35,
+        "projAdjust": 0.9,
+        "projAbsolute": null
+      },
+      "Tre Tucker_LV": {
+        "ownershipPct": 4.5
+      },
+      "Germie Bernard_PIT": {
+        "ownershipPct": 19.8,
+        "projAdjust": 0.8,
+        "projAbsolute": null
+      },
+      "Keon Coleman_BUF": {
+        "ownershipPct": 5.5
+      },
+      "Matthew Stafford_LA": {
+        "ownershipPct": 16.4,
+        "projAdjust": 1.4,
+        "projAbsolute": null
+      },
+      "Josh Allen_BUF": {
+        "ownershipPct": 12.5,
+        "locked": false
+      },
+      "Jalon Daniels_TB": {
+        "ownershipPct": 2.1,
+        "excluded": true
+      },
+      "Caleb Williams_CHI": {
+        "ownershipPct": 10.4
+      },
+      "Justin Herbert_LAC": {
+        "ownershipPct": 1.1,
+        "excluded": true
+      },
+      "Michael Penix_ATL": {
+        "ownershipPct": 7.9,
+        "excluded": true
+      },
+      "Tyler Huntley_BAL": {
+        "ownershipPct": 2.3,
+        "excluded": true
+      },
+      "Tyler Shough_NO": {
+        "ownershipPct": 6.4
+      },
+      "Tanner McKee_PHI": {
+        "ownershipPct": 5.8,
+        "locked": false
+      },
+      "Aaron Rodgers_PIT": {
+        "ownershipPct": 4.1
+      },
+      "D'Andre Swift_CHI": {
+        "ownershipPct": 24,
+        "projAdjust": -2,
+        "projAbsolute": null
+      },
+      "Defense_ARI": {
+        "excluded": true
+      },
+      "Defense_LV": {
+        "excluded": true
+      },
+      "Defense_TB": {
+        "excluded": true
+      },
+      "Defense_NE": {
+        "excluded": true
+      },
+      "Noah Fant_NO": {
+        "excluded": true
+      },
+      "Austin Hooper_ATL": {
+        "excluded": true
+      },
+      "Bryce Lance_NO": {
+        "excluded": true
+      },
+      "Tim Patrick_NYJ": {
+        "excluded": true
+      },
+      "Brycen Tremayne_CAR": {
+        "excluded": true
+      },
+      "John Metchie_CAR": {
+        "excluded": true
+      },
+      "Ted Hurst_TB": {
+        "excluded": true
+      },
+      "Jalen Nailor_LV": {
+        "excluded": true
+      },
+      "Elic Ayomanor_TEN": {
+        "excluded": true
+      },
+      "Jack Bech_LV": {
+        "excluded": true
+      },
+      "Darius Cooper_PHI": {
+        "excluded": true
+      },
+      "Alec Pierce_IND": {
+        "excluded": true
+      },
+      "Laquon Treadwell_IND": {
+        "excluded": true
+      },
+      "Isaiah Williams_NYJ": {
+        "excluded": true
+      },
+      "Kyle Williams_NE": {
+        "excluded": true
+      },
+      "Chris Godwin_TB": {
+        "excluded": true
+      },
+      "Michael Pittman_PIT": {
+        "excluded": true
+      },
+      "Deshaun Watson_CLE": {
+        "excluded": true
+      },
+      "Jacoby Brissett_ARI": {
+        "excluded": true
+      },
+      "Geno Smith_NYJ": {
+        "excluded": true
+      },
+      "Ronnie Rivers_LA": {
+        "excluded": true
+      },
+      "Devin Singletary_NYG": {
+        "excluded": true
+      },
+      "Kimani Vidal_LAC": {
+        "excluded": true
+      },
+      "Isaiah Davis_NYJ": {
+        "excluded": true
+      },
+      "Corey Kiner_NE": {
+        "excluded": true
+      },
+      "Alec Ingold_LAC": {
+        "excluded": true
+      },
+      "Raheim Sanders_CLE": {
+        "excluded": true
+      },
+      "Justice Hill_BAL": {
+        "excluded": true
+      },
+      "Dylan Laube_LV": {
+        "excluded": true
+      },
+      "Emmett Johnson_KC": {
+        "excluded": true
+      },
+      "CJ Donaldson_NO": {
+        "excluded": true
+      },
+      "Kenneth Gainwell_TB": {
+        "excluded": true
+      },
+      "Ty Johnson_BUF": {
+        "excluded": true
+      },
+      "Keaton Mitchell_LAC": {
+        "excluded": true
+      },
+      "Trevor Etienne_CAR": {
+        "excluded": true
+      },
+      "Brian Robinson_ATL": {
+        "excluded": true
+      },
+      "Tyjae Spears_TEN": {
+        "excluded": true
+      },
+      "Omarion Hampton_LAC": {
+        "excluded": true
+      },
+      "TreVeyon Henderson_NE": {
+        "excluded": true
+      },
+      "Cam Skattebo_NYG": {
+        "excluded": true
+      },
+      "Kendre Miller_NO": {
+        "excluded": true
+      },
+      "Alvin Kamara_NO": {
+        "excluded": true
+      },
+      "Quinshon Judkins_CLE": {
+        "excluded": true
+      },
+      "Bucky Irving_TB": {
+        "excluded": true
+      },
+      "Tony Pollard_TEN": {
+        "ownershipPct": 4.2,
+        "projAdjust": -4.8,
+        "projAbsolute": null
+      },
+      "Bijan Robinson_ATL": {
+        "ownershipPct": 27.1,
+        "projAdjust": 5.6,
+        "projAbsolute": null
+      },
+      "Derrick Henry_BAL": {
+        "ownershipPct": 15,
+        "projAdjust": -0.5,
+        "projAbsolute": null
+      },
+      "Kenneth Walker_KC": {
+        "ownershipPct": 17.1
+      },
+      "Tyler Allgeier_ARI": {
+        "ownershipPct": 12.4,
+        "projAdjust": -1.5,
+        "projAbsolute": null
+      },
+      "Ashton Jeanty_LV": {
+        "ownershipPct": 4.9,
+        "projAdjust": 2,
+        "projAbsolute": null
+      },
+      "Dameon Pierce_PHI": {
+        "ownershipPct": 8.5,
+        "projAdjust": -2.4,
+        "projAbsolute": null
+      },
+      "Rhamondre Stevenson_NE": {
+        "ownershipPct": 10.5
+      },
+      "Jonathan Taylor_IND": {
+        "ownershipPct": 7.7,
+        "projAdjust": 0.9,
+        "projAbsolute": null
+      },
+      "Roschon Johnson_CHI": {
+        "ownershipPct": 4.4
+      },
+      "Rico Dowdle_PIT": {
+        "ownershipPct": 6.5
+      },
+      "Braelon Allen_NYJ": {
+        "ownershipPct": 9
+      },
+      "Romeo Doubs_NE": {
+        "ownershipPct": 9.3,
+        "projAdjust": -4.2,
+        "projAbsolute": null
+      },
+      "Rashod Bateman_BAL": {
+        "excluded": true,
+        "projAdjust": 0.1,
+        "projAbsolute": null
+      },
+      "Kendrick Bourne_ARI": {
+        "ownershipPct": 8.4
+      },
+      "Quentin Johnston_LAC": {
+        "excluded": true,
+        "projAdjust": 0.1,
+        "projAbsolute": null
+      },
+      "Khalil Shakir_BUF": {
+        "excluded": true
+      },
+      "Ladd McConkey_LAC": {
+        "excluded": true
+      },
+      "Kalif Raymond_CHI": {
+        "excluded": true
+      },
+      "Emeka Egbuka_TB": {
+        "excluded": true
+      },
+      "Travis Kelce_KC": {
+        "ownershipPct": 9.6,
+        "projAdjust": -1,
+        "projAbsolute": null
+      },
+      "Mark Andrews_BAL": {
+        "ownershipPct": 4.5,
+        "projAdjust": -4.3,
+        "projAbsolute": null,
+        "excluded": true
+      },
+      "Noah Gray_KC": {
+        "excluded": true
+      },
+      "Oronde Gadsden_LAC": {
+        "excluded": true
+      },
+      "Cade Otton_TB": {
+        "excluded": true
+      },
+      "Tyler Higbee_LA": {
+        "ownershipPct": 12.5
+      },
+      "Kyren Williams_LA": {
+        "projAdjust": 3.4,
+        "projAbsolute": null,
+        "ownershipPct": 35
+      },
+      "Puka Nacua_LA": {
+        "projAdjust": 4.2,
+        "projAbsolute": null,
+        "ownershipPct": 48
+      },
+      "Malik Nabers_NYG": {
+        "ownershipPct": 20
+      },
+      "Luther Burden_CHI": {
+        "ownershipPct": 26
+      },
+      "Brock Bowers_LV": {
+        "ownershipPct": 15,
+        "projAdjust": 4,
+        "projAbsolute": null
+      },
+      "Isaiah Likely_NYG": {
+        "ownershipPct": 26
+      },
+      "Mo Alie-Cox_IND": {
+        "projAdjust": -1,
+        "projAbsolute": null
+      },
+      "DK Metcalf_PIT": {
+        "projAdjust": -1.8,
+        "projAbsolute": null
+      },
+      "Omar Cooper_NYJ": {
+        "projAdjust": 1.6,
+        "projAbsolute": null
+      },
+      "Makai Lemon_PHI": {
+        "projAdjust": 2.6,
+        "projAbsolute": null
+      },
+      "Wan'Dale Robinson_TEN": {
+        "projAdjust": 0.4,
+        "projAbsolute": null
+      },
+      "Keenan Allen_IND": {
+        "projAdjust": 0.3,
+        "projAbsolute": null
+      },
+      "Rome Odunze_CHI": {
+        "projAdjust": 0.2,
+        "projAbsolute": null
+      },
+      "Defense_NYJ": {
+        "excluded": true
+      },
+      "Ja'Kobi Lane_BAL": {
+        "projAdjust": 2,
+        "projAbsolute": null
+      },
+      "KC Concepcion_CLE": {
+        "projAdjust": 2,
+        "projAbsolute": null
+      },
+      "Garrett Wilson_NYJ": {
+        "excluded": true
+      }
+    },
+    "excludedTeams": [],
+    "excludedGames": [],
+    "gameExclusions": {},
+    "ownershipFrozen": false,
+    "ownershipFrozenAt": null
+  }
+}

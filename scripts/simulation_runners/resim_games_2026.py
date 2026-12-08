@@ -33,13 +33,14 @@ from src.nfl_sim.batch import BatchSimulator  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sim_run_status import (run_marker, atomic_to_parquet,  # noqa: E402
                             has_kicked_off, SIM_RUN_AT_COL)
+from attribution_chain import launch_attribution  # noqa: E402  (2026-10-28: chains "What the Sims Think")
 
 SIM_YEAR = 2026
 ROSTERS_DIR = os.path.join("data", "current_rosters", "dfs")
 SCHEDULE_PATH = os.path.join("data", "external", f"schedule_{SIM_YEAR}.csv")
 
 
-def resim_games(week, matchups, iterations=10000, force=False):
+def resim_games(week, matchups, iterations=10000, force=False, attribution=True):
     """Inputs: week (int), matchups (list of (away, home)), iterations (int per game),
     force (bool -- re-sim games that already kicked off).
     Output: none -- merges fresh sims for just those games into the week's
@@ -48,9 +49,13 @@ def resim_games(week, matchups, iterations=10000, force=False):
     Kickoff lock (2026-09-25): matchups that already kicked off are skipped
     (their pre-kickoff sim stays frozen for the Evaluation tab); if EVERY
     requested matchup is locked this raises, so the roster-toggle job in
-    app.py surfaces "locked" to the UI instead of silently doing nothing."""
+    app.py surfaces "locked" to the UI instead of silently doing nothing.
+    2026-10-28: after the marker closes, attribution for just these matchups is recomputed in a detached background
+    process (attribution_chain.py) and merged into the week's attribution file. attribution=False skips it."""
     with run_marker(week, iterations=iterations, games=[f"{a}@{h}" for a, h in matchups]):
-        return _resim_games(week, matchups, iterations, force)
+        result = _resim_games(week, matchups, iterations, force)
+    launch_attribution(week, matchups, enabled=attribution)
+    return result
 
 
 def _resim_games(week, matchups, iterations, force=False):
@@ -140,5 +145,5 @@ if __name__ == "__main__":
         iters = int(args[i + 1])
         args = args[:i] + args[i + 2:]
     force = "--force" in args
-    pairs = [tuple(a.split("_", 1)) for a in args if a != "--force"]
-    resim_games(wk, pairs, iterations=iters, force=force)
+    pairs = [tuple(a.split("_", 1)) for a in args if a not in ("--force", "--no-attribution")]
+    resim_games(wk, pairs, iterations=iters, force=force, attribution="--no-attribution" not in args)

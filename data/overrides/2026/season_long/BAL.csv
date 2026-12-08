@@ -1,8 +1,9 @@
 player_name,team,pos,player_id,roster_slot,return_week,note,target_share,carry_share,catch_rate,ypc,yac_per_rec,cpoe,sack_rate,scramble_rate,adot,avg_air_yards_per_att,deep_target_rate,elusiveness,broken_tackle_rate,avg_time_to_throw_sec,avg_separation_yds,rz_target_share,rz_carry_share,gl_target_share,gl_carry_share,hand_edit
-Lamar Jackson,BAL,QB,00-0034796,active,,,0,0.175,,,,4.5936,0.0649,0.075,,8.783,,,,3.0666,,0,0.2,0,0.06,
-Tyler Huntley,BAL,QB,00-0035993,active,,,0,0.1,,,,7.7384,0.0957,0,,7.3528,,,,2.6305,,0,0.1,0,0.1,
-Skylar Thompson,BAL,QB,00-0037327,ir,8,,0,0.01,,,,1.5134,0.1175,0,,7.2556,,,,2.6854,,0,0.01,0,0.01,
-Joe Fagnano,BAL,QB,00-0040981,active,,,0,0,,,,0,0.06,0.05,,8,,,,2.7,,0,0,0,0,
+Lamar Jackson,BAL,QB,00-0034796,ir,99,"DK IR 2026-12-08 (ir_tracker); Cam 2026-11-05: placed on IR; 13 = earliest return under the 4-game IR minimum (a guess, edit when known)",0,0.175,,,,4.5936,0.0649,0.075,,8.783,,,,3.0666,,0,0.2,0,0.06,
+Tyler Huntley,BAL,QB,00-0035993,ir,99,out for the year (Cam 2026-11-05),0,0.02,,,,2.2,0.08,0.045,,7.3528,,,,2.72,,0,0.02,0,0.02,
+Skylar Thompson,BAL,QB,00-0037327,ir,99,DK IR 2026-11-24 (ir_tracker),0,0.01,,,,1.5134,0.1175,0,,7.2556,,,,2.6854,,0,0.01,0,0.01,
+Joe Fagnano,BAL,QB,00-0040981,active,,"Cam 2026-11-05: starts wk9 (Lamar IR, Huntley out for year; Brissett trade not final until next week). Wk8 real: 10/24, 91y, 1 INT, cpoe -16.4, aay 4.3, 4 sacks/29 dropbacks. Set worst-starter cpoe, short game, OC schemes to strengths.",0,0.01,,,,-4.0,0.11,0.035,,5.0,,,,2.55,,0,0.01,0,0.01,LOCK
+Jacoby Brissett,BAL,QB,00-0033119,active,,Cam 2026-11-14: Brissett (traded from ARI) starts until Lamar returns,0,0.01,,,,-1.2324,0.0738,0.02,,7.812,,,,2.9293,,0,0.01,0,0.01,
 Derrick Henry,BAL,RB,00-0032764,active,,,0.05,0.63,0.7821,5.5461,11.7879,,,,-0.7628,,0,4.6466,0.447,,3.2,0.045,0.6,0.02,0.79,
 Justice Hill,BAL,RB,00-0034975,active,,,0.1,0.11,0.8002,4.3971,9.6265,,,,-0.7432,,0.0207,1.2616,0.3068,,3.2,0.09,0.1,0.05,0.11,
 Adam Randall,BAL,RB,00-0040888,ir,8,,0,0,0.75,4.988,6.5,,,,1,,0.04,0,0.15,,3.2,0,0,0,0,
@@ -13,12 +14,12 @@ Rashod Bateman,BAL,WR,00-0036550,active,,,0.11,0,0.5841,18,3.5897,,,,13.2832,,0.
 Devontez Walker,BAL,WR,00-0039792,active,,,0.05,0,0.7143,4.2,2.5,,,,25.9286,,0.7857,0,0.1,,2.8,0.05,0,0.05,0,
 Chris Moore,BAL,WR,00-0032398,practice_squad,,new to team,0,0,0.6623,8.5,5.167,,,,11.052,,0.1948,-0.9067,0.14,,2.831,0,0,0,0,
 Elijah Sarratt,BAL,WR,00-0040876,active,,,0.07,0,0.6417,4.2,3.022,,,,8.652,,0.1622,-0.4887,0.09,,2.8,0.08,0,0.13,0,
-Ja'Kobi Lane,BAL,WR,00-0040870,ir,9,"out ~6 wks (wk3-8), back wk9 (Cam 2026-09-26)",0.125,0,0.6127,4.2,3.104,,,,10.1598,,0.2475,-0.1595,0.1276,,2.8,0.115,0,0.09,0,TRUE
+Ja'Kobi Lane,BAL,WR,00-0040870,ir,9,"out ~6 wks (wk3-8), back wk9 (Cam 2026-09-26)",0.125,0,0.6127,4.2,3.104,,,,10.1598,,0.2475,-0.1595,0.1276,,2.8,0.115,0,0.09,0,LOCK
 LaJohntay Wester,BAL,WR,00-0040075,active,,,0,0,0.62,4.2,4.2,,,,11.5,,0.15,0,0.15,,2.8,0,0,0,0,
 Ty Pezza,BAL,WR,00-0040986,practice_squad,,,0,0,0.62,4.2,4.2,,,,11.5,,0.15,0,0.15,,2.8,0,0,0,0,
 Xavier Guillory,BAL,WR,00-0040099,practice_squad,,,0,0,0.62,4.2,4.2,,,,11.5,,0.15,0,0.15,,2.8,0,0,0,0,
 Mark Andrews,BAL,TE,00-0034753,active,,,0.155,0.025,0.7208,4.8667,2.9343,,,,8.8491,,0.067,-0.0283,0.0635,,3.1957,0.2,0.02,0.275,0.04,
-Durham Smythe,BAL,TE,00-0034798,active,,,0.04,0,0.6667,1,2.3846,,,,5.1275,,0.0588,-2.318,0,,3.449,0.04,0,0.055,0,
+Durham Smythe,BAL,TE,00-0034798,ir,99,DK IR 2026-11-24 (ir_tracker),0.04,0,0.6667,1,2.3846,,,,5.1275,,0.0588,-2.318,0,,3.449,0.04,0,0.055,0,
 Josh Cuevas,BAL,TE,00-0040887,active,,,0,0,0.68,4.2,4.5,,,,7.5,,0.06,0,0.15,,3,0,0,0,0,
 Matthew Hibner,BAL,TE,00-0040879,active,,,0,0,0.68,4.2,4.5,,,,7.5,,0.06,0,0.15,,3,0,0,0,0,
 Nick Vannett,BAL,TE,,practice_squad,,new to team,0,0,0.7333,4,7.091,,,,3.089,,0.0222,1.7917,0.3226,,2.811,0,0,0,0,
