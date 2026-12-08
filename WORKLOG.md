@@ -9,6 +9,18 @@
 
 ---
 
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (week 14 data, contest lookup, catch-up PR)
+
+- Both DK optimizers can load a full contest by link or ID once it has left the lobby ([ContestIdLookup.jsx](frontend/src/components/ContestIdLookup.jsx), [dk_scraper.py](src/scrapers/dk_scraper.py), `GET /api/dk/contest_lookup`). Tests added in [test_dk_contest_ledger.py](tests/test_dk_contest_ledger.py). Not tried in the browser or against live DraftKings.
+- Committed the week 14 setup, roster moves, weekly data refresh and retrained ownership models.
+- 693 tests pass locally and the DFS frontend builds.
+- Left uncommitted on purpose (public repo): DK entry exports under `data/entries/`, `paper_entries.json` files and `paper_results.parquet`.
+- Opening one catch-up PR from `fix/fourth-down-audit` to `main`.
+- Open bug (not fixed): the Injury Report run hangs on "Running..." if it needs a resim before that week has any sim. `resim_games` raises `SystemExit`, which [injury_apply.py](scripts/roster_management/injury_apply.py) does not catch, so the background thread dies. Restarting the DFS API clears it.
+- Next: audit both sites from an up-to-date `main`.
+
+---
+
 ### [2026-12-07] Handoff from Claude Sonnet 5.5 (ETR Showdown optimizer)
 
 - New Tools > ETR Showdown: the Showdown optimizer on ETR projections, DK only ([ShowdownOptimizer.jsx](frontend/src/pages/ShowdownOptimizer.jsx), [etr_projections.py](src/api/etr_projections.py)). Reads ETR's Showdown export, including its ownership, and follows the new `data/etr/week N/<slate>/` folders.

@@ -1,19 +1,19 @@
 {
     "team": "NYG",
     "year": 2026,
-    "max_week": 9,
+    "max_week": 13,
     "traits": {
         "Jameis Winston": {
             "pos": "QB",
             "target_share": 0.0,
-            "carry_share": 0.0613,
+            "carry_share": 0.0915,
             "status": "active",
             "player_id": "00-0031503",
             "cpoe": -5.3549,
             "avg_air_yards_per_att": 8.6063,
             "deep_ball_rate": 0.1282,
-            "scramble_rate": 0.044,
-            "sack_rate": 0.0814,
+            "scramble_rate": 0.0328,
+            "sack_rate": 0.086,
             "play_action_rate": 0.0,
             "under_pressure_cpoe": 2.7804,
             "pressure_rate": 0.2861,
@@ -23,7 +23,7 @@
                 "primary": {
                     "cpoe": -5.3549,
                     "target_share": 0.0,
-                    "carry_share": 0.0613
+                    "carry_share": 0.0915
                 },
                 "redzone": {
                     "cpoe": 15.0494,
@@ -31,9 +31,9 @@
                     "carry_share": 0.0
                 },
                 "goalline": {
-                    "cpoe": -5.3549,
+                    "cpoe": NaN,
                     "target_share": 0.0,
-                    "carry_share": 0.1818
+                    "carry_share": 0.4286
                 }
             },
             "preseason_projection": {
@@ -72,7 +72,7 @@
                 "avg_air_yards_per_att": 395,
                 "avg_time_to_throw_sec": 349
             },
-            "ypc": 4.1422,
+            "ypc": 3.2602,
             "starter_override": true
         },
         "Brandon Allen": {
@@ -281,32 +281,32 @@
         "JJ McCarthy": {
             "pos": "QB",
             "target_share": 0.0,
-            "carry_share": 0.0474,
+            "carry_share": 0.0323,
             "status": "active",
             "player_id": "00-0039923",
-            "cpoe": 4.925,
-            "avg_air_yards_per_att": 11.7641,
+            "cpoe": -5.0698,
+            "avg_air_yards_per_att": 11.1961,
             "deep_ball_rate": 0.1282,
-            "scramble_rate": 0.041,
-            "sack_rate": 0.1046,
+            "scramble_rate": 0.0525,
+            "sack_rate": 0.0506,
             "play_action_rate": 0.0,
             "under_pressure_cpoe": 2.7707,
             "pressure_rate": 0.326,
-            "avg_time_to_throw_sec": 2.884,
+            "avg_time_to_throw_sec": 2.7886,
             "ngs_aggressiveness_index": 16.5,
             "splits": {
                 "primary": {
-                    "cpoe": 4.925,
+                    "cpoe": -5.0698,
                     "target_share": 0.0,
-                    "carry_share": 0.0474
+                    "carry_share": 0.0323
                 },
                 "redzone": {
-                    "cpoe": 4.925,
+                    "cpoe": 1.5578,
                     "target_share": 0.0,
-                    "carry_share": 0.05
+                    "carry_share": 0.0526
                 },
                 "goalline": {
-                    "cpoe": 4.925,
+                    "cpoe": -5.0698,
                     "target_share": 0.0,
                     "carry_share": 0.0
                 }
@@ -347,19 +347,19 @@
                 "avg_air_yards_per_att": 273,
                 "avg_time_to_throw_sec": 229
             },
-            "ypc": 6.85
+            "ypc": 7.5789
         },
         "Tyrone Tracy": {
             "pos": "RB",
-            "target_share": 0.0441,
-            "carry_share": 0.1852,
+            "target_share": 0.0343,
+            "carry_share": 0.1518,
             "status": "active",
             "player_id": "00-0039384",
             "adot": 1.0095,
             "yac_per_rec": 11.08,
             "elusiveness": 4.615,
             "broken_tackle_rate": 0.44,
-            "ypc": 2.6095,
+            "ypc": 2.6884,
             "efficiency": 3.998,
             "percent_attempts_gte_eight_defenders": 0.1736,
             "avg_time_to_los": 2.744,
@@ -372,18 +372,18 @@
             "deep_target_rate": 0.0,
             "splits": {
                 "primary": {
-                    "target_share": 0.0441,
-                    "carry_share": 0.1852,
+                    "target_share": 0.0343,
+                    "carry_share": 0.1518,
                     "catch_rate": 0.6952
                 },
                 "redzone": {
-                    "target_share": 0.0435,
-                    "carry_share": 0.1,
+                    "target_share": 0.04,
+                    "carry_share": 0.1053,
                     "catch_rate": 0.6952
                 },
                 "goalline": {
                     "target_share": 0.0,
-                    "carry_share": 0.1818,
+                    "carry_share": 0.1429,
                     "catch_rate": 0.6952
                 }
             },
@@ -430,40 +430,40 @@
         },
         "Devin Singletary": {
             "pos": "RB",
-            "target_share": 0.071,
-            "carry_share": 0.3371,
+            "target_share": 0.035,
+            "carry_share": 0.2065,
             "status": "active",
             "player_id": "00-0035250",
-            "adot": -2.2089,
-            "yac_per_rec": 8.0589,
-            "elusiveness": -0.6787,
-            "broken_tackle_rate": 0.2494,
-            "ypc": 3.8608,
+            "adot": -2.3158,
+            "yac_per_rec": 7.8129,
+            "elusiveness": -0.4854,
+            "broken_tackle_rate": 0.1941,
+            "ypc": 3.5962,
             "efficiency": 4.033,
             "percent_attempts_gte_eight_defenders": 0.2154,
             "avg_time_to_los": 2.815,
             "rush_yards_over_expected_per_att": 0.104,
             "rush_pct_over_expected": 0.0038,
-            "catch_rate": 0.8689,
+            "catch_rate": 0.8592,
             "top_speed_mph": 20.7,
             "contested_catch_rate": 0.4955,
             "avg_separation_yds": 3.2,
             "deep_target_rate": 0.0,
             "splits": {
                 "primary": {
-                    "target_share": 0.071,
-                    "carry_share": 0.3371,
-                    "catch_rate": 0.8689
+                    "target_share": 0.035,
+                    "carry_share": 0.2065,
+                    "catch_rate": 0.8592
                 },
                 "redzone": {
-                    "target_share": 0.087,
-                    "carry_share": 0.1,
-                    "catch_rate": 0.8689
+                    "target_share": 0.04,
+                    "carry_share": 0.1579,
+                    "catch_rate": 0.8592
                 },
                 "goalline": {
-                    "target_share": 0.0,
-                    "carry_share": 0.0909,
-                    "catch_rate": 0.8689
+                    "target_share": 0.125,
+                    "carry_share": 0.2143,
+                    "catch_rate": 0.8592
                 }
             },
             "preseason_projection": {
@@ -509,40 +509,40 @@
         },
         "Cam Skattebo": {
             "pos": "RB",
-            "target_share": 0.0684,
-            "carry_share": 0.5564,
+            "target_share": 0.1017,
+            "carry_share": 0.6022,
             "status": "active",
             "player_id": "00-0040715",
-            "adot": 2.1909,
-            "yac_per_rec": 5.2485,
-            "elusiveness": -2.4443,
-            "broken_tackle_rate": 0.104,
-            "ypc": 4.464,
+            "adot": 1.8327,
+            "yac_per_rec": 7.0617,
+            "elusiveness": -0.1208,
+            "broken_tackle_rate": 0.1817,
+            "ypc": 3.7057,
             "efficiency": 3.694,
             "percent_attempts_gte_eight_defenders": 0.2064,
             "avg_time_to_los": 2.595,
             "rush_yards_over_expected_per_att": 0.632,
             "rush_pct_over_expected": 0.0048,
-            "catch_rate": 0.8303,
+            "catch_rate": 0.6567,
             "top_speed_mph": 19.82,
             "contested_catch_rate": 0.3385,
             "avg_separation_yds": 3.2,
-            "deep_target_rate": 0.0848,
+            "deep_target_rate": 0.0518,
             "splits": {
                 "primary": {
-                    "target_share": 0.0684,
-                    "carry_share": 0.5564,
-                    "catch_rate": 0.8303
+                    "target_share": 0.1017,
+                    "carry_share": 0.6022,
+                    "catch_rate": 0.6567
                 },
                 "redzone": {
-                    "target_share": 0.0,
-                    "carry_share": 0.45,
-                    "catch_rate": 0.8303
+                    "target_share": 0.08,
+                    "carry_share": 0.4211,
+                    "catch_rate": 0.6567
                 },
                 "goalline": {
                     "target_share": 0.0,
-                    "carry_share": 0.2727,
-                    "catch_rate": 0.8303
+                    "carry_share": 0.1429,
+                    "catch_rate": 0.6567
                 }
             },
             "preseason_projection": {
@@ -667,35 +667,35 @@
         },
         "Patrick Ricard": {
             "pos": "RB",
-            "target_share": 0.0293,
-            "carry_share": 0.004,
+            "target_share": 0.0395,
+            "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0033376",
-            "adot": 1.7143,
-            "yac_per_rec": 5.0,
-            "elusiveness": 0.7671,
-            "broken_tackle_rate": 0.25,
+            "adot": -1.0,
+            "yac_per_rec": 4.6667,
+            "elusiveness": -1.9518,
+            "broken_tackle_rate": 0.0,
             "ypc": 3.0,
             "efficiency": 3.8,
             "percent_attempts_gte_eight_defenders": 0.22,
             "avg_time_to_los": 2.75,
             "rush_yards_over_expected_per_att": 0.0,
             "rush_pct_over_expected": 0.35,
-            "catch_rate": 0.5714,
+            "catch_rate": 0.6,
             "top_speed_mph": 20.77,
             "contested_catch_rate": 0.373,
             "avg_separation_yds": 3.2,
             "deep_target_rate": 0.0,
             "splits": {
                 "primary": {
-                    "target_share": 0.0293,
-                    "carry_share": 0.004,
-                    "catch_rate": 0.5714
+                    "target_share": 0.0395,
+                    "carry_share": 0.0,
+                    "catch_rate": 0.6
                 },
                 "redzone": {
-                    "target_share": 0.0,
+                    "target_share": 0.08,
                     "carry_share": 0.0,
-                    "catch_rate": 0.75
+                    "catch_rate": 0.6
                 },
                 "goalline": {
                     "target_share": 0.0,
@@ -912,12 +912,12 @@
                 },
                 "redzone": {
                     "target_share": 0.0,
-                    "carry_share": 0.25,
+                    "carry_share": 0.0,
                     "catch_rate": 1.0
                 },
                 "goalline": {
                     "target_share": 0.0,
-                    "carry_share": 0.2727,
+                    "carry_share": 0.0714,
                     "catch_rate": 1.0
                 }
             },
@@ -1033,37 +1033,37 @@
         },
         "Malik Nabers": {
             "pos": "WR",
-            "target_share": 0.2957,
+            "target_share": 0.2277,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0039337",
-            "adot": 11.4519,
-            "yac_per_rec": 3.4812,
-            "elusiveness": -2.1953,
-            "broken_tackle_rate": 0.0811,
+            "adot": 13.3777,
+            "yac_per_rec": 6.4857,
+            "elusiveness": 1.2773,
+            "broken_tackle_rate": 0.1741,
             "ypc": 0.0,
-            "avg_separation_yds": 3.1018,
+            "avg_separation_yds": 2.7101,
             "avg_cushion_yds": 6.063,
-            "catch_rate": 0.6747,
+            "catch_rate": 0.5886,
             "route_profile": "intermediate",
             "top_speed_mph": 21.8,
-            "deep_target_rate": 0.2722,
+            "deep_target_rate": 0.2526,
             "contested_catch_rate": 0.4663,
             "splits": {
                 "primary": {
-                    "target_share": 0.2957,
+                    "target_share": 0.2277,
                     "carry_share": 0.0,
-                    "catch_rate": 0.6747
+                    "catch_rate": 0.5886
                 },
                 "redzone": {
-                    "target_share": 0.3043,
+                    "target_share": 0.28,
                     "carry_share": 0.0,
-                    "catch_rate": 0.5
+                    "catch_rate": 0.5625
                 },
                 "goalline": {
                     "target_share": 0.375,
                     "carry_share": 0.0,
-                    "catch_rate": 0.6747
+                    "catch_rate": 0.5886
                 }
             },
             "preseason_projection": {
@@ -1110,37 +1110,37 @@
         },
         "Darnell Mooney": {
             "pos": "WR",
-            "target_share": 0.0952,
-            "carry_share": 0.0267,
+            "target_share": 0.1076,
+            "carry_share": 0.0108,
             "status": "active",
             "player_id": "00-0036309",
-            "adot": 14.9175,
-            "yac_per_rec": 3.8913,
-            "elusiveness": -0.6893,
-            "broken_tackle_rate": 0.0973,
-            "ypc": 7.0,
-            "avg_separation_yds": 3.9646,
+            "adot": 22.0776,
+            "yac_per_rec": 4.0042,
+            "elusiveness": -1.5425,
+            "broken_tackle_rate": 0.1083,
+            "ypc": 6.4,
+            "avg_separation_yds": 2.6475,
             "avg_cushion_yds": 6.646,
-            "catch_rate": 0.4587,
+            "catch_rate": 0.3619,
             "route_profile": "intermediate",
             "top_speed_mph": 20.73,
-            "deep_target_rate": 0.3083,
+            "deep_target_rate": 0.481,
             "contested_catch_rate": 0.4482,
             "splits": {
                 "primary": {
-                    "target_share": 0.0952,
-                    "carry_share": 0.0267,
-                    "catch_rate": 0.4587
+                    "target_share": 0.1076,
+                    "carry_share": 0.0108,
+                    "catch_rate": 0.3619
                 },
                 "redzone": {
-                    "target_share": 0.0,
+                    "target_share": 0.04,
                     "carry_share": 0.0,
-                    "catch_rate": 0.4587
+                    "catch_rate": 0.3619
                 },
                 "goalline": {
                     "target_share": 0.0,
                     "carry_share": 0.0,
-                    "catch_rate": 0.4587
+                    "catch_rate": 0.3619
                 }
             },
             "preseason_projection": {
@@ -1360,12 +1360,12 @@
                     "catch_rate": 0.5
                 },
                 "redzone": {
-                    "target_share": 0.0,
+                    "target_share": 0.06,
                     "carry_share": 0.0,
                     "catch_rate": 0.3953
                 },
                 "goalline": {
-                    "target_share": 0.0,
+                    "target_share": 0.12,
                     "carry_share": 0.0,
                     "catch_rate": 0.3656
                 }
@@ -1561,7 +1561,7 @@
         },
         "Jalin Hyatt": {
             "pos": "WR",
-            "target_share": 0.0121,
+            "target_share": 0.0241,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0038938",
@@ -1579,7 +1579,7 @@
             "contested_catch_rate": 0.4423,
             "splits": {
                 "primary": {
-                    "target_share": 0.0121,
+                    "target_share": 0.0241,
                     "carry_share": 0.0,
                     "catch_rate": 0.2567
                 },
@@ -1636,8 +1636,8 @@
         },
         "Xavier Gipson": {
             "pos": "WR",
-            "target_share": 0.0,
-            "carry_share": 0.0,
+            "target_share": 0.0179,
+            "carry_share": 0.0295,
             "status": "active",
             "player_id": "00-0038496",
             "adot": 9.22,
@@ -1654,18 +1654,18 @@
             "contested_catch_rate": 0.5536,
             "splits": {
                 "primary": {
-                    "target_share": 0.0,
-                    "carry_share": 0.0,
+                    "target_share": 0.0179,
+                    "carry_share": 0.0295,
                     "catch_rate": 0.6944
                 },
                 "redzone": {
-                    "target_share": 0.0224,
-                    "carry_share": 0.0097,
+                    "target_share": 0.0,
+                    "carry_share": 0.0,
                     "catch_rate": 0.7143
                 },
                 "goalline": {
-                    "target_share": 0.0227,
-                    "carry_share": 0.0118,
+                    "target_share": 0.0,
+                    "carry_share": 0.0,
                     "catch_rate": 0.5
                 }
             },
@@ -2003,7 +2003,7 @@
         },
         "Beaux Collins": {
             "pos": "WR",
-            "target_share": 0.0,
+            "target_share": 0.0363,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0040432",
@@ -2021,12 +2021,12 @@
             "contested_catch_rate": 0.48,
             "splits": {
                 "primary": {
-                    "target_share": 0.0,
+                    "target_share": 0.0363,
                     "carry_share": 0.0,
                     "catch_rate": 0.2778
                 },
                 "redzone": {
-                    "target_share": 0.0,
+                    "target_share": 0.0526,
                     "carry_share": 0.0,
                     "catch_rate": 0.62
                 },
@@ -2077,7 +2077,7 @@
         },
         "Malachi Fields": {
             "pos": "WR",
-            "target_share": 0.1275,
+            "target_share": 0.177,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0041042",
@@ -2086,33 +2086,33 @@
                 "round": 3,
                 "pick": 74
             },
-            "adot": 12.1706,
-            "yac_per_rec": 6.0132,
-            "elusiveness": 1.6314,
-            "broken_tackle_rate": 0.1711,
+            "adot": 15.6043,
+            "yac_per_rec": 6.565,
+            "elusiveness": 1.6105,
+            "broken_tackle_rate": 0.175,
             "ypc": 4.2,
-            "avg_separation_yds": 1.9598,
+            "avg_separation_yds": 2.2285,
             "avg_cushion_yds": 5.8,
-            "catch_rate": 0.5263,
+            "catch_rate": 0.4692,
             "route_profile": "intermediate",
             "top_speed_mph": 21.0,
-            "deep_target_rate": 0.1052,
+            "deep_target_rate": 0.283,
             "contested_catch_rate": 0.48,
             "splits": {
                 "primary": {
-                    "target_share": 0.1275,
+                    "target_share": 0.177,
                     "carry_share": 0.0,
-                    "catch_rate": 0.5263
+                    "catch_rate": 0.4692
                 },
                 "redzone": {
-                    "target_share": 0.1739,
+                    "target_share": 0.2,
                     "carry_share": 0.0,
-                    "catch_rate": 0.5263
+                    "catch_rate": 0.5
                 },
                 "goalline": {
                     "target_share": 0.0,
                     "carry_share": 0.0,
-                    "catch_rate": 0.5263
+                    "catch_rate": 0.4692
                 }
             },
             "preseason_projection": {
@@ -2213,37 +2213,37 @@
         },
         "Isaiah Likely": {
             "pos": "TE",
-            "target_share": 0.2048,
+            "target_share": 0.197,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0037838",
-            "adot": 7.5165,
-            "yac_per_rec": 3.9743,
-            "elusiveness": -0.3247,
-            "broken_tackle_rate": 0.1358,
+            "adot": 7.3043,
+            "yac_per_rec": 4.4521,
+            "elusiveness": -0.1092,
+            "broken_tackle_rate": 0.0893,
             "ypc": 4.0,
-            "avg_separation_yds": 3.2271,
+            "avg_separation_yds": 3.2109,
             "avg_cushion_yds": 6.527,
-            "catch_rate": 0.6778,
+            "catch_rate": 0.642,
             "route_profile": "intermediate",
             "top_speed_mph": 19.93,
-            "deep_target_rate": 0.1036,
+            "deep_target_rate": 0.0188,
             "contested_catch_rate": 0.4773,
             "splits": {
                 "primary": {
-                    "target_share": 0.2048,
+                    "target_share": 0.197,
                     "carry_share": 0.0,
-                    "catch_rate": 0.6778
+                    "catch_rate": 0.642
                 },
                 "redzone": {
-                    "target_share": 0.3043,
+                    "target_share": 0.2,
                     "carry_share": 0.0,
-                    "catch_rate": 0.75
+                    "catch_rate": 0.7143
                 },
                 "goalline": {
                     "target_share": 0.5,
                     "carry_share": 0.0,
-                    "catch_rate": 0.6778
+                    "catch_rate": 0.6
                 }
             },
             "preseason_projection": {
@@ -2288,37 +2288,37 @@
         },
         "Theo Johnson": {
             "pos": "TE",
-            "target_share": 0.0582,
+            "target_share": 0.0491,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0039847",
-            "adot": 11.3074,
-            "yac_per_rec": 5.125,
-            "elusiveness": 1.8657,
-            "broken_tackle_rate": 0.325,
+            "adot": 10.5344,
+            "yac_per_rec": 4.4833,
+            "elusiveness": 0.6468,
+            "broken_tackle_rate": 0.2667,
             "ypc": 4.0,
             "avg_separation_yds": 3.4264,
             "avg_cushion_yds": 5.732,
-            "catch_rate": 0.3757,
+            "catch_rate": 0.3754,
             "route_profile": "intermediate",
             "top_speed_mph": 19.63,
-            "deep_target_rate": 0.1249,
+            "deep_target_rate": 0.0892,
             "contested_catch_rate": 0.5971,
             "splits": {
                 "primary": {
-                    "target_share": 0.0582,
+                    "target_share": 0.0491,
                     "carry_share": 0.0,
-                    "catch_rate": 0.3757
+                    "catch_rate": 0.3754
                 },
                 "redzone": {
-                    "target_share": 0.0435,
+                    "target_share": 0.0,
                     "carry_share": 0.0,
-                    "catch_rate": 0.3757
+                    "catch_rate": 0.3754
                 },
                 "goalline": {
                     "target_share": 0.0,
                     "carry_share": 0.0,
-                    "catch_rate": 0.3757
+                    "catch_rate": 0.3754
                 }
             },
             "preseason_projection": {
@@ -2363,7 +2363,7 @@
         },
         "Chris Manhertz": {
             "pos": "TE",
-            "target_share": 0.0118,
+            "target_share": 0.0163,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0031484",
@@ -2381,7 +2381,7 @@
             "contested_catch_rate": 0.5583,
             "splits": {
                 "primary": {
-                    "target_share": 0.0118,
+                    "target_share": 0.0163,
                     "carry_share": 0.0,
                     "catch_rate": 0.6667
                 },
@@ -2391,7 +2391,7 @@
                     "catch_rate": 0.3333
                 },
                 "goalline": {
-                    "target_share": 0.125,
+                    "target_share": 0.0,
                     "carry_share": 0.0,
                     "catch_rate": 1.0
                 }
@@ -2511,7 +2511,7 @@
         },
         "Thomas Fidone": {
             "pos": "TE",
-            "target_share": 0.0133,
+            "target_share": 0.0331,
             "carry_share": 0.0,
             "status": "active",
             "player_id": "00-0040225",
@@ -2529,12 +2529,12 @@
             "contested_catch_rate": 0.52,
             "splits": {
                 "primary": {
-                    "target_share": 0.0133,
+                    "target_share": 0.0331,
                     "carry_share": 0.0,
                     "catch_rate": 0.68
                 },
                 "redzone": {
-                    "target_share": 0.0,
+                    "target_share": 0.04,
                     "carry_share": 0.0,
                     "catch_rate": 0.68
                 },
