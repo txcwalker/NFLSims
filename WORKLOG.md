@@ -1,12 +1,23 @@
 # WORKLOG.md
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
-<!-- Format: ### [2026-12-08] Handoff from Claude Sonnet 5.5 (site redesign: Shortlist, WAR, Leverage)
+<!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (contest finishing-place math)
+
+- Fixed `compute_lineup_field_stats_batch` ([lineup_stats.py](src/api/lineup_stats.py)): Sim ROI / ITM / Top 1% in Sim Replays and both optimizers were wrong in both directions (a whole field against itself read -5% to -12% instead of the rake; sampled big contests could never award top places).
+- Sim Replays Actual ROI now splits prizes between tied entries. [score_paper_entries.py](scripts/dfs_ownership/score_paper_entries.py) and [tournament_pool_eval.py](src/evaluation/tournament_pool_eval.py) still pay each tied entry in full.
+- Saved builds and paper entries keep their old numbers until rebuilt. Optimizer ROI will often read much higher now; the sims are still overconfident at the top.
+- Tests: [test_lineup_field_ranking.py](tests/test_lineup_field_ranking.py).
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (site redesign: Shortlist, WAR, Leverage)
 
 - Cut the Shortlist (page, optimizer save buttons, API routes, store and its tests). Saved `shortlist_classic.json` files for weeks 4-6 are kept; nothing reads them.
 - Moved WAR to the analytics site as [War.jsx](frontend_analysis/src/pages/War.jsx). It is hand-typed sample numbers with a banner saying so; no WAR model exists.
 - Tagged Ownership Leverage WIP (nav, home card, page). Open, Cam's direction: ownership should depend on contest size and entry fee; later cut the columns right of Leverage.
 - `frontend/src/pages/InDevelopment.jsx` is now unreachable (no page has `isDevelopment`).
-- Cam's calls recorded in [FUTURE_DEVELOPMENT.md](docs/planning/FUTURE_DEVELOPMENT.md): keep the Shortlist idea, contest-aware ownership in the offseason, WAR moved to start of the 2027 season. Committed, not pushed.
+- Cam's calls recorded in [FUTURE_DEVELOPMENT.md](docs/planning/FUTURE_DEVELOPMENT.md): keep the Shortlist idea, contest-aware ownership in the offseason, WAR moved to start of the 2027 season. Committed.
 
 ---
 
@@ -15,15 +26,6 @@
 - Removed the placeholder player pool and every mock fallback in [api.js](frontend/src/api.js). A failed week load now shows an error with Retry on every page and disables lineup building in both optimizers.
 - A save that can't be read (backend down or damaged file) is no longer treated as empty: autosave stays off until a Retry works. Also fixed: changing week could save the week-level settings over a save slot.
 - Tested by forcing failures in the browser with writes blocked; new [test_save_unreadable.py](tests/test_save_unreadable.py). The running API needs a restart for the damaged-file part. Committed with the redesign.
-
----
-
-### [YYYY-MM-DD] Handoff from [Model] -->
-
-
-
-
-
 
 ---
 

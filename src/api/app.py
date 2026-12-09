@@ -387,22 +387,15 @@ def _get_dfs_week_by_game_id(week: int) -> Optional[Dict[str, Tuple[Any, Any]]]:
 # -- see the implementation plan's "build/score cache split".
 FIELD_SAMPLE_CACHE: Dict[Tuple[int, Optional[int]], Dict[str, Any]] = {}
 
-# Synthetic field size for both optimizers' EV/ITM/Top% math -- as large as
-# benchmarked-sustainable, then percentiles against it get extrapolated to
-# the real `total_entries` (Cam: "up the sample... until it is unsustainable,
-# then base off of percentile" -- comparing against an actual 50k+-entry
-# field isn't tractable per-request, but the ranking math only needs the
-# field's *distribution* to be well-estimated, not its literal size).
+# Synthetic field size for both optimizers' EV/ITM/Top% math. Comparing against
+# an actual 50k+-entry field isn't tractable per request, so lineups are ranked
+# against this sample and lineup_stats.rank_value_tables works out where that
+# lands in the real `total_entries` contest.
 # Benchmarked on this machine: field CONSTRUCTION (one-time per week, then
 # cached in FIELD_SAMPLE_CACHE) scales ~2.6ms/lineup for the archetype
-# builder (K=5,000 -> ~13s once); RANKING (via
-# _compute_lineup_field_stats_batch's double-argsort, repeats every
-# optimize call across all generated lineups at once) took ~6s for 150
-# lineups at K=5,000, ~12.5s at K=10,000, and catastrophically degraded
-# (~6.5 MIN) at K=20,000 -- almost certainly a memory-pressure cliff from
-# the combined (n_field + n_lineups, n_sims) sort buffer, not a clean
-# asymptotic curve. 5,000 is chosen as comfortably on the sustainable side
-# of that cliff while still being 5x the old K=1,000's tail resolution.
+# builder (K=5,000 -> ~13s once). RANKING takes ~3s for 500 lineups at K=5,000
+# (2026-12-08). The older ranking code hit a memory cliff at K=20,000; the
+# current one has not been timed there.
 FIELD_SAMPLE_K = 5000
 
 # Full-response cache for /api/simulate, keyed on the exact request parameters

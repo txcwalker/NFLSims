@@ -94,6 +94,123 @@ def get_default_payout_structure(contest_type: str, prize_pool: float, paying_po
     return structure
 
 
+def _tier_fields(tier):
+    """(rank_start, rank_end, payout) from a tier dict or a pydantic tier object."""
+    if isinstance(tier, dict):
+        return tier['rank_start'], tier['rank_end'], tier['payout']
+    return tier.rank_start, tier.rank_end, tier.payout
+
+
+def _payout_by_rank(payout_structure: list, entry_fee: float, total_entries: int,
+                    paying_positions: int, n_ranks: int) -> np.ndarray:
+    """Dollar payout for ranks 1..n_ranks as an array (index 0 = 1st place).
+
+    Inputs:  the contest's tier table (or empty, in which case 85% of the fees
+             is split evenly over `paying_positions`), and the array length.
+    Output:  float64 array of length n_ranks, 0 outside every tier.
+    """
+    pay = np.zeros(n_ranks)
+    if payout_structure:
+        for tier in payout_structure:
+            start, end, amount = _tier_fields(tier)
+            pay[max(int(start), 1) - 1:max(int(end), 0)] = amount
+    else:
+        paid = max(int(paying_positions), 1)
+        pay[:paid] = entry_fee * total_entries * 0.85 / paid
+    return pay
+
+
+def split_tied_payout(payout_structure: list, rank, n_tied: int):
+    """What each of `n_tied` entries sharing finishing place `rank` is paid.
+
+    DraftKings pools the prizes for places rank .. rank+n_tied-1 and splits them
+    evenly. Inputs: tier table, shared rank (int, 1 = first, or None), how many
+    entries share it. Output: dollars each (float), or None if rank is unknown.
+    """
+    if rank is None:
+        return None
+    last = rank + max(int(n_tied), 1) - 1
+    total = 0.0
+    for tier in payout_structure:
+        start, end, amount = _tier_fields(tier)
+        total += amount * max(0, min(end, last) - max(start, rank) + 1)
+    return total / (last - rank + 1)
+
+
+def rank_value_tables(n_sample: int, total_entries: int, payout_structure: list, entry_fee: float,
+                      paying_positions: int, rank_grid: int = 0) -> dict:
+    """What it is worth to have exactly b sampled lineups ahead of you, b = 0..n_sample.
+
+    Purpose:
+        The optimizers rank a lineup against a SAMPLE of the field (K lineups)
+        standing in for a contest with M = total_entries - 1 opponents. Seeing b
+        of K ahead of you does not pin down your contest place: with 0 of 5,000
+        ahead in a 100,000-entry contest you could still be anywhere in roughly
+        the top 100. Treating the share ahead as unknown (uniform prior), the
+        number of real opponents ahead is Beta-Binomial(M, b+1, K-b+1):
+
+            P(x ahead | b) = C(x+b, x) * C(M-x+K-b, M-x) / C(M+K+1, M)
+
+        Averaging over that gives the expected payout and finish odds for each b.
+        It conserves money exactly: a lineup no better or worse than the field
+        has every b equally likely, which makes every contest place equally
+        likely. Rounding one scaled-up place instead (the old method) handed top
+        prizes out several times in small contests and never in big ones.
+
+    Inputs:
+        n_sample, total_entries   -- K and the contest size (int).
+        payout_structure          -- tier table (see _payout_by_rank).
+        entry_fee, paying_positions -- contest numbers.
+        rank_grid                 -- if > 0, also return 'ranks' (K+1, rank_grid):
+            the place at evenly spaced quantiles, for drawing a concrete finish.
+            Places worse than every threshold are all reported as the same one.
+    Output:
+        {'ev', 'itm', 'top1', 'top01', 'top10', 'first'}: float arrays of length
+        K+1 ('ev' in dollars, the rest probabilities), plus 'ranks' if asked.
+    """
+    k, m = int(n_sample), max(int(total_entries) - 1, 0)
+    thresholds = {
+        'itm': max(int(paying_positions), 1),
+        'top1': max(1, int(total_entries * 0.01)),
+        'top01': max(1, int(total_entries * 0.001)),
+        'top10': 10,
+        'first': 1,
+    }
+    last_paid = max((int(_tier_fields(t)[1]) for t in payout_structure or []), default=0)
+    # Nothing below this place changes any number, so don't compute past it.
+    needed = min(m + 1, max(last_paid, *thresholds.values()))
+    pay = _payout_by_rank(payout_structure, entry_fee, total_entries, paying_positions, needed)
+
+    out = {name: np.zeros(k + 1) for name in ('ev', *thresholds)}
+    ranks = np.full((k + 1, rank_grid), needed + 1, dtype=np.int32) if rank_grid else None
+    quantiles = (np.arange(rank_grid) + 0.5) / rank_grid if rank_grid else None
+    # log_fact[n] = ln(n!), so each binomial coefficient is a table lookup.
+    log_fact = np.concatenate([[0.0], np.cumsum(np.log(np.arange(1, m + k + 2)))])
+    log_total = log_fact[m + k + 1] - log_fact[m] - log_fact[k + 1]
+
+    for b in range(k + 1):
+        # Only the places with real probability: mean +/- 20 standard deviations.
+        mean = m * (b + 1) / (k + 2)
+        sd = np.sqrt(m * (b + 1) * (k - b + 1) * (k + 2 + m) / ((k + 2) ** 2 * (k + 3)))
+        lo = max(0, int(mean - 20 * sd - 20))
+        if lo >= needed:
+            break                      # this b, and every worse one, wins nothing
+        hi = min(needed, int(mean + 20 * sd + 20))
+        x = np.arange(lo, hi)
+        pmf = np.exp(log_fact[x + b] - log_fact[x] - log_fact[b]
+                     + log_fact[m - x + k - b] - log_fact[m - x] - log_fact[k - b] - log_total)
+        cum = np.cumsum(pmf)
+        out['ev'][b] = pmf @ pay[lo:hi]
+        for name, place in thresholds.items():
+            n_inside = min(place, hi) - lo
+            out[name][b] = cum[n_inside - 1] if n_inside > 0 else 0.0
+        if rank_grid:
+            ranks[b] = np.minimum(lo + np.searchsorted(cum, quantiles) + 1, needed + 1)
+    if rank_grid:
+        out['ranks'] = ranks
+    return out
+
+
 def compute_lineup_field_stats_batch(
     lineup_draws_list: list,
     field_matrix: np.ndarray,
@@ -103,125 +220,103 @@ def compute_lineup_field_stats_batch(
     paying_positions: int,
     n_bins: int = 40,
     return_ranks: bool = False,
+    own_rows=None,
 ):
-    """Score EVERY generated lineup against the FULL simulated contest field,
-    iteration by iteration -- not a single random opponent, and not a cutoff
-    blended across every game environment. `field_matrix` is (n_field, n_sims):
-    every field-sample lineup's (sharp / fake_sharp / casual / toilet archetype
-    mix, see field_simulator.py / _build_showdown_field) score in every
-    aligned iteration, drawn from the SAME game-environment as each lineup's
-    own draws (all read off the same iteration index upstream). So iteration i
-    is one self-contained sim run: a lineup scored some points and, relative
-    to the field scored at that same environment, finished at some percentile
-    -- ranking against all of them in that same environment is what "how does
-    this lineup do against the field" actually means. A hot game environment
-    lifts a lineup AND the whole field together; a fixed marginal cutoff or a
-    single random opponent per iteration both miss that, which is what made
-    EV/Top1% read too high before this.
+    """Score every lineup against the whole field, iteration by iteration.
 
-    Why batched: `n_field` needs to be in the thousands for stable top-1%/
-    top-0.1% tail estimates, but a brute-force per-lineup comparison against
-    the field is O(n_field * n_sims) and repeats for every generated lineup --
-    it scales so badly that it becomes the request's dominant cost well before
-    n_field is large enough to matter. Instead, every lineup's draws are
-    stacked with the field into one (n_field + n_lineups, n_sims) matrix and
-    rank-transformed (argsort of argsort, i.e. every entry's rank within its
-    own iteration/column) in two vectorized numpy calls total, regardless of
-    how many lineups there are.
+    `field_matrix` is (n_field, n_sims): each field lineup's score in each
+    iteration, drawn from the same game environment as the lineup's own draws.
+    So iteration i is one self-contained run: a hot game lifts a lineup AND the
+    field together, which a fixed cutoff or a single random opponent would miss.
 
-    Returns one dict per lineup, same order as `lineup_draws_list`: ITM%/
-    Top1%/Top0.1%/EV% (all empirical, from real per-iteration rank -> real
-    payout-tier lookup), lineup percentile/volatility stats, and the
-    percentile-finish histogram for the "range of outcomes" chart.
+    Each lineup is ranked against the field ONLY -- never against the other
+    lineups in the same call, so its numbers don't change with what else was
+    generated. Ties split the places they cover, as DraftKings does.
 
-    `return_ranks=True` (portfolio builder): returns `(results, implied_ranks)`
-    where implied_ranks is an (n_lineups, n_sims) int32 matrix of each lineup's
-    implied contest rank (1 = first) in every iteration -- the raw material for
-    portfolio-level selection/grading (see portfolio_select.py).
+    Two kinds of field:
+        own_rows is None  -- the field is a SAMPLE of a `total_entries` contest
+            (optimizers). Places come from rank_value_tables' estimate of where
+            "b of K ahead" lands in the full contest.
+        own_rows given    -- the field IS the contest and lineup j is row
+            own_rows[j] of it (Sim Replays). Places are exact, and the lineup is
+            not counted as its own opponent.
+
+    Output: one dict per lineup (same order): ITM%/Top1%/Top0.1%/EV%, score
+    percentiles, expected 1st / top-10 counts and the finish-percentile
+    histogram for the "range of outcomes" chart.
+
+    `return_ranks=True` (portfolio builder): returns `(results, ranks)`, an
+    (n_lineups, n_sims) int32 matrix of a concrete finishing place per
+    iteration. For a sampled field it is drawn from the same distribution as the
+    numbers above, with ONE draw per iteration shared by all lineups, so a
+    higher score never gets a worse place; places past every paying/threshold
+    line are all reported as the same number.
     """
-    n_field = field_matrix.shape[0]
-    n_sims = field_matrix.shape[1]
+    n_field, n_sims = field_matrix.shape
     n_lineups = len(lineup_draws_list)
-    lineup_matrix = np.vstack(lineup_draws_list)  # (n_lineups, n_sims), float64 -- kept full
-    # precision for this request's own lineups (used below for p50/p95/etc).
+    lineup_matrix = np.vstack(lineup_draws_list)  # float64, used for p50/p95/etc
 
-    # Rank (0-indexed, ascending) of every field + lineup entry within its own
-    # iteration/column: argsort-of-argsort is the standard trick for "rank
-    # within column" without a per-column Python loop or per-lineup compare.
-    # float32/int32 here (not the numpy defaults of float64/int64) -- DK
-    # fantasy scores don't need 15-digit precision, and n_field can be in the
-    # thousands (int32 covers up to ~2.1B, plenty), so this halves the memory
-    # of what's otherwise 3 full (n_field+n_lineups, n_sims) arrays alive at once.
-    combined = np.vstack([field_matrix, lineup_matrix]).astype(np.float32, copy=False)
-    order = np.argsort(combined, axis=0).astype(np.int32, copy=False)
-    del combined
-    ranks = np.empty_like(order)
-    col_idx = np.arange(n_sims, dtype=np.int32)[None, :]
-    ranks[order, col_idx] = np.arange(n_field + n_lineups, dtype=np.int32)[:, None]
-    del order
-    lineup_ranks = ranks[n_field:, :]  # (n_lineups, n_sims)
-    denom = n_field + n_lineups
+    # One row per iteration, rounded identically on both sides so that equal
+    # lineups compare equal (DK points never need more than 2 decimals).
+    field_rows = np.round(np.ascontiguousarray(field_matrix.T, dtype=np.float32), 2)
+    lineup_rows = np.round(np.ascontiguousarray(lineup_matrix.T, dtype=np.float32), 2)
+    field_rows.sort(axis=1)
+    above = np.empty((n_lineups, n_sims), dtype=np.int32)   # field lineups strictly ahead
+    tied = np.empty((n_lineups, n_sims), dtype=np.int32)    # field lineups level with it
+    for i in range(n_sims):
+        below_or_level = np.searchsorted(field_rows[i], lineup_rows[i], side='right')
+        above[:, i] = n_field - below_or_level
+        tied[:, i] = below_or_level - np.searchsorted(field_rows[i], lineup_rows[i], side='left')
+    del field_rows, lineup_rows
 
-    top1_thresh = max(1, int(total_entries * 0.01))
-    top01_thresh = max(1, int(total_entries * 0.001))
-    paying_pct = paying_positions / max(total_entries, 1)
-    cash_percentile = round((1 - paying_pct) * 100, 2)
+    if own_rows is not None:
+        tied -= 1                      # the lineup found itself
+        n_opponents = n_field - 1
+        places = np.arange(1, n_field + 1)
+        tables = {
+            'ev': _payout_by_rank(payout_structure, entry_fee, total_entries, paying_positions, n_field),
+            'itm': places <= max(int(paying_positions), 1),
+            'top1': places <= max(1, int(total_entries * 0.01)),
+            'top01': places <= max(1, int(total_entries * 0.001)),
+            'top10': places <= 10,
+            'first': places <= 1,
+        }
+    else:
+        n_opponents = n_field
+        tables = rank_value_tables(n_field, total_entries, payout_structure, entry_fee,
+                                   paying_positions, rank_grid=512 if return_ranks else 0)
+
+    # Running totals, so "average over the places a tie covers" is one subtraction.
+    cumulative = {name: np.concatenate([[0.0], np.cumsum(tables[name], dtype=np.float64)])
+                  for name in ('ev', 'itm', 'top1', 'top01', 'top10', 'first')}
+    cash_percentile = round((1 - paying_positions / max(total_entries, 1)) * 100, 2)
 
     results = []
-    all_ranks = np.empty((n_lineups, n_sims), dtype=np.int32) if return_ranks else None
-    for i in range(n_lineups):
-        lineup_draws = lineup_matrix[i]
-        # % of the field this lineup beats in that same iteration's environment.
-        percentile = lineup_ranks[i] / max(denom, 1) * 100.0
-        implied_rank = np.maximum(1, np.round(total_entries * (1 - percentile / 100.0))).astype(int)
-        if return_ranks:
-            all_ranks[i] = implied_rank
+    for j in range(n_lineups):
+        lineup_draws = lineup_matrix[j]
+        start, stop = above[j], above[j] + tied[j] + 1
+        per_run = {name: (c[stop] - c[start]) / (stop - start) for name, c in cumulative.items()}
+        # % of the field this lineup beats in that same iteration (a tie is half).
+        percentile = (n_opponents - above[j] - tied[j] / 2.0) / max(n_opponents, 1) * 100.0
 
-        itm_pct = float(np.mean(implied_rank <= max(paying_positions, 1)) * 100)
-        top1_pct = float(np.mean(implied_rank <= top1_thresh) * 100)
-        top01_pct = float(np.mean(implied_rank <= top01_thresh) * 100)
-
-        # ── EV: real payout at this iteration's implied rank, averaged ──────
-        payouts = np.zeros(n_sims)
-        if payout_structure:
-            for tier in payout_structure:
-                r_start = tier['rank_start'] if isinstance(tier, dict) else tier.rank_start
-                r_end   = tier['rank_end']   if isinstance(tier, dict) else tier.rank_end
-                payout  = tier['payout']     if isinstance(tier, dict) else tier.payout
-                mask = (implied_rank >= r_start) & (implied_rank <= r_end)
-                payouts[mask] = payout
-        else:
-            prize_pool = entry_fee * total_entries * 0.85
-            flat = prize_pool / max(paying_positions, 1)
-            payouts[implied_rank <= max(paying_positions, 1)] = flat
-
-        ev_dollars = float(np.mean(payouts))
-        ev_pct = round(((ev_dollars / max(entry_fee, 1e-9)) - 1) * 100, 2)
-
-        lineup_p50 = float(np.percentile(lineup_draws, 50))
-        lineup_p75 = float(np.percentile(lineup_draws, 75))
-        lineup_p95 = float(np.percentile(lineup_draws, 95))
-        lineup_std = float(np.std(lineup_draws))
-
+        ev_dollars = float(np.mean(per_run['ev']))
         counts, edges = np.histogram(percentile, bins=n_bins, range=(0, 100))
-        top10_count = int(np.count_nonzero(implied_rank <= 10))
-        top1_count = int(np.count_nonzero(implied_rank <= 1))
 
         results.append({
-            'itm_pct':    round(itm_pct, 2),
-            'top1_pct':   round(top1_pct, 2),
-            'top01_pct':  round(top01_pct, 2),
-            'ev_pct':     ev_pct,
-            'lineup_p50': round(lineup_p50, 2),
-            'lineup_p75': round(lineup_p75, 2),
-            'lineup_p95': round(lineup_p95, 2),
-            'lineup_std': round(lineup_std, 2),
+            'itm_pct':    round(float(np.mean(per_run['itm'])) * 100, 2),
+            'top1_pct':   round(float(np.mean(per_run['top1'])) * 100, 2),
+            'top01_pct':  round(float(np.mean(per_run['top01'])) * 100, 2),
+            'ev_pct':     round(((ev_dollars / max(entry_fee, 1e-9)) - 1) * 100, 2),
+            'lineup_p50': round(float(np.percentile(lineup_draws, 50)), 2),
+            'lineup_p75': round(float(np.percentile(lineup_draws, 75)), 2),
+            'lineup_p95': round(float(np.percentile(lineup_draws, 95)), 2),
+            'lineup_std': round(float(np.std(lineup_draws)), 2),
             'cash_percentile': cash_percentile,
             'score_min': round(float(np.min(lineup_draws)), 2),
             'score_max': round(float(np.max(lineup_draws)), 2),
             'score_mean': round(float(np.mean(lineup_draws)), 2),
-            'rank1_count': top1_count,
-            'rank_top10_count': top10_count,
+            'rank1_count': int(round(float(np.sum(per_run['first'])))),
+            'rank_top10_count': int(round(float(np.sum(per_run['top10'])))),
             'n_field': n_field,
             'histogram': {
                 'bin_edges': [round(float(e), 2) for e in edges],
@@ -229,6 +324,11 @@ def compute_lineup_field_stats_batch(
                 'n_sims': n_sims,
             },
         })
-    if return_ranks:
-        return results, all_ranks
-    return results
+
+    if not return_ranks:
+        return results
+    middle = above + tied // 2
+    if own_rows is not None:
+        return results, (middle + 1).astype(np.int32)
+    draw = np.random.default_rng(0).integers(0, tables['ranks'].shape[1], n_sims)
+    return results, tables['ranks'][middle, draw[None, :]]

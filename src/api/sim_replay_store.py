@@ -31,7 +31,8 @@ import pandas as pd
 from src.scrapers.dk_scraper import normalize_player_name
 from scripts.dfs_ownership.standings_parser import parse_filename, slot_re_for, resolve_lineup_name, player_key
 from scripts.dfs_ownership.sim_replay_field import _load_sim_scores, _lineup_score_vector  # noqa: F401 (reused sim-scoring machinery)
-from src.api.lineup_stats import get_default_payout_structure, compute_lineup_field_stats_batch
+from src.api.lineup_stats import (get_default_payout_structure, compute_lineup_field_stats_batch,
+                                  split_tied_payout)
 
 # Rescoring an entire real field means building one (field_size, n_sims) score
 # matrix -- at n_sims=10,000 that's field_size*40KB (float32), plus this app's
@@ -302,19 +303,6 @@ def saved_payout_table(folder: str, stem: str, field_size: int) -> Optional[list
     if not cands:
         return None
     return min(cands, key=lambda c: abs(int(c.get("max_entries") or 0) - field_size))["tiers"]
-
-
-def _payout_at_rank(tiers: list, rank: Optional[int]) -> Optional[float]:
-    """Dollar payout for one real finishing rank under `tiers` ([{rank_start,
-    rank_end, payout}], either a saved real DK table or
-    get_default_payout_structure's assumed curve). 0.0 outside every tier,
-    None if the rank itself is unknown."""
-    if rank is None:
-        return None
-    for tier in tiers:
-        if tier["rank_start"] <= rank <= tier["rank_end"]:
-            return float(tier["payout"])
-    return 0.0
 
 
 def _find_csv(year: int, week: int, slate_id: str, contest_name: str) -> Optional[str]:
@@ -623,7 +611,10 @@ def _compute_contest_field_stats(
 
     lineup_draws_list = [field_matrix[i] for i in selected]
     stats_list = compute_lineup_field_stats_batch(
-        lineup_draws_list, field_matrix, payout_structure, entry_fee, field_size, paying_positions)
+        lineup_draws_list, field_matrix, payout_structure, entry_fee, field_size, paying_positions,
+        own_rows=selected)   # the field IS the contest: exact places, never ranked against itself
+    # How many entries share each real finishing place -- they split its prizes.
+    tied_at_rank = df["_rank"].value_counts().to_dict()
 
     entries = []
     for idx, stats in zip(selected, stats_list):
@@ -666,7 +657,7 @@ def _compute_contest_field_stats(
         # Realized outcome at the REAL DK rank, priced on the same payout
         # table as Sim ROI -- the "how did it actually do" side of each
         # projected column (Sim ROI / Cash Rate / Top 1% / Top 0.1%).
-        actual_payout = _payout_at_rank(payout_structure, real_rank)
+        actual_payout = split_tied_payout(payout_structure, real_rank, tied_at_rank.get(real_rank, 1))
         actual_roi_pct = (round((actual_payout / entry_fee - 1) * 100, 2)
                           if actual_payout is not None and entry_fee else None)
 
