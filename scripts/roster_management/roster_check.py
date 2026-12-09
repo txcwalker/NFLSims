@@ -41,7 +41,8 @@ def main():
         print(f"  {'**' if s['material'] else '  '} {s['away']}@{s['home']}: {', '.join(who)}")
     print(f"\nSTARTING QB ({len(r['qb'])})")
     for q in r["qb"]:
-        cands = ", ".join(f"{c['name']} ${c['salary']} {c['status']}" for c in q["candidates"])
+        cands = ", ".join(f"{c['name']} ${c['salary']}" + (f" {c['status']}" if c["status"] not in ("None", None, "") else "")
+                          for c in q["candidates"])
         print(f"  {q['team']:3} ours: {q['ours']} (DK: {q['ours_dk_status']})  DK top: {q['dk'] or 'tie/unclear'}  [{cands}]")
     for title, key, fmt in (
         ("DK SAYS OUT, WE PLAY HIM", "should_be_out", lambda x: f"{x['name']} ({x['pos']}) DK {x['dk_status']}"),
