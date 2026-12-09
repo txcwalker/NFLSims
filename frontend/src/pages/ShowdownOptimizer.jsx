@@ -4,6 +4,7 @@ import GameDistribution from '../components/GameDistribution';
 import LineupHistogramModal from '../components/LineupHistogramModal';
 import SlotSwitcher from '../components/SlotSwitcher';
 import ContestIdLookup from '../components/ContestIdLookup';
+import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 import { applyEtrShowdown } from '../optimizerShared';
 
@@ -321,6 +322,9 @@ export default function ShowdownOptimizer({
   // 'sim' (default) or 'etr': ETR mode runs the same tool on ETR projections and keeps
   // its own save slots. Paper entries are tagged with projection_source.
   projectionSource = 'sim',
+  setProjectionSource = () => {},
+  // Game pick held by App so it survives the remount on a source switch.
+  initialGameId = '', onGameChange = () => {},
 }) {
   const isEtr = projectionSource === 'etr';
   // Games that have a sim result with player projections (this tool requires it).
@@ -331,9 +335,11 @@ export default function ShowdownOptimizer({
   }, [games, allSimResults]);
 
   // `rawGameId` is '' until the user picks; fall back to the first simmed game
-  // so the page is usable immediately without a setState-in-effect.
-  const [rawGameId, setRawGameId] = useState('');
-  const gameId = rawGameId || simmedGames[0]?.game_id || '';
+  // (also when the pick belongs to another week) so the page is usable
+  // immediately without a setState-in-effect.
+  const [rawGameId, setRawGameId] = useState(initialGameId);
+  const gameId = simmedGames.some(g => g.game_id === rawGameId)
+    ? rawGameId : simmedGames[0]?.game_id || '';
   const activeGame = simmedGames.find(g => g.game_id === gameId) || null;
 
   // Base pool is derived from the picked game's sim; the user's per-player
@@ -442,7 +448,7 @@ export default function ShowdownOptimizer({
     setEdits(e => ({ ...e, [id]: { ...(e[id] || {}), ...patch } }));
 
   const pickGame = (id) => {
-    setRawGameId(id); setView('pool'); setExpanded(null);
+    setRawGameId(id); onGameChange(id); setView('pool'); setExpanded(null);
     setDkStatus(''); setDkExtras([]); setDkContests([]); setDkDraftGroupId(null); setContestStatus(''); setContestFilter('');
     setDkKickers([]); setDkOthers([]); setEtr(null); setPrepData({}); setFrozenOwn(null); setEdits({});
     setLabRows([{ label: '', cpt: '', flex: ['', '', '', '', ''] }]); setLabOpen(false);
@@ -1382,7 +1388,8 @@ export default function ShowdownOptimizer({
         alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>✧ {isEtr ? 'ETR Showdown Optimizer' : 'Showdown Optimizer'}</span>
+          <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>✧ Showdown Optimizer</span>
+          <ProjectionSourceToggle value={projectionSource} onChange={setProjectionSource} disabled={isOptimizing} />
           {weeks.length > 0 && (
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>Week</span>

@@ -37,15 +37,7 @@ export const PAGES = [
     showInNavbar: true,
     category: 'tool',
     icon: '⚡',
-    description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on simulated projections.'
-  },
-  {
-    id: 'optimizer_etr',
-    label: 'ETR Optimizer',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '⚡',
-    description: 'The Classic DFS Optimizer fed by ETR (Establish The Run) projections instead of our sims -- DraftKings only, with its own saved builds. Needs the weekly ETR CSV in data/etr/.'
+    description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on our simulated projections or ETR\'s (DraftKings only).'
   },
   {
     id: 'shortlist',
@@ -61,15 +53,7 @@ export const PAGES = [
     showInNavbar: true,
     category: 'tool',
     icon: '✧',
-    description: 'Single-game Showdown (CPT + 5 FLEX) lineup builder with a leverage dial that trades ceiling for lower total lineup ownership.'
-  },
-  {
-    id: 'showdown_optimizer_etr',
-    label: 'ETR Showdown',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '✧',
-    description: 'The Showdown Optimizer fed by ETR (Establish The Run) projections, with its own save slots. Needs an ETR CSV in data/etr/ that covers the game.'
+    description: 'Single-game Showdown (CPT + 5 FLEX) lineup builder with a leverage dial that trades ceiling for lower total lineup ownership. Runs on our sims or ETR projections.'
   },
   // Evaluation dropdown (2026-09-29): one page per model-accuracy grader,
   // all rendered by pages/EvaluationPage.jsx. DFS contest review lives on

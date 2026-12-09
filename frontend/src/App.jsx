@@ -41,10 +41,16 @@ export default function App() {
   const [generatedLineups, setGeneratedLineups] = useState([]);
   const [optimizerLineups, setOptimizerLineups] = useState([]);
   const [optimizerSettings, setOptimizerSettings] = useState(null);
-  // ETR optimizer keeps its own lineups/settings so switching between the two
-  // optimizer pages never shows one's results on the other.
+  // ETR keeps its own lineups/settings so switching the projection source never
+  // shows one source's results under the other.
   const [etrOptimizerLineups, setEtrOptimizerLineups] = useState([]);
   const [etrOptimizerSettings, setEtrOptimizerSettings] = useState(null);
+  // Which projections both optimizers run on ('sim' | 'etr'); survives a reload.
+  const [projectionSource, setProjectionSource] = useState(
+    () => (localStorage.getItem('projectionSource') === 'etr' ? 'etr' : 'sim'));
+  useEffect(() => { localStorage.setItem('projectionSource', projectionSource); }, [projectionSource]);
+  // Showdown game pick, held here so it survives a source switch.
+  const [showdownGameId, setShowdownGameId] = useState('');
 
   // DK slate selection (Main Slate today; more slate types once DK has them
   // live -- e.g. Showdown/split-Sunday). Lifted here rather than kept local
@@ -234,7 +240,14 @@ export default function App() {
       const hash = window.location.hash.replace('#', '');
       // '#evaluation' was the single Evaluation tab before the 2026-09-29 split;
       // old bookmarks land on its first page instead of bouncing to Home.
-      const baseHash = hash.split('?')[0] === 'evaluation' ? 'eval_games' : hash.split('?')[0];
+      let baseHash = hash.split('?')[0] === 'evaluation' ? 'eval_games' : hash.split('?')[0];
+      // The ETR optimizers were separate pages until 2026-12-08; old bookmarks
+      // open the merged page with ETR selected.
+      if (baseHash === 'optimizer_etr' || baseHash === 'showdown_optimizer_etr') {
+        setProjectionSource('etr');
+        baseHash = baseHash.replace('_etr', '');
+        window.history.replaceState(null, '', `#${baseHash}`);
+      }
       const validPages = PAGES.map(p => p.id);
       if (validPages.includes(baseHash)) {
         setCurrentPage(baseHash);
@@ -303,9 +316,13 @@ export default function App() {
             setCurrentPage={setCurrentPage}
           />
         );
-      case 'optimizer':
+      case 'optimizer': {
+        const isEtr = projectionSource === 'etr';
         return (
           <Optimizer
+            key={projectionSource}
+            projectionSource={projectionSource}
+            setProjectionSource={setProjectionSource}
             allSimResults={allSimResults}
             simResults={simResults}
             weekProjections={weekProjections}
@@ -313,40 +330,17 @@ export default function App() {
             weeks={weeks}
             selectedWeek={selectedWeek}
             setSelectedWeek={setSelectedWeek}
-            optimizerLineups={optimizerLineups}
-            setOptimizerLineups={setOptimizerLineups}
-            optimizerSettings={optimizerSettings}
-            setOptimizerSettings={setOptimizerSettings}
-            setCurrentPage={setCurrentPage}
+            optimizerLineups={isEtr ? etrOptimizerLineups : optimizerLineups}
+            setOptimizerLineups={isEtr ? setEtrOptimizerLineups : setOptimizerLineups}
+            optimizerSettings={isEtr ? etrOptimizerSettings : optimizerSettings}
+            setOptimizerSettings={isEtr ? setEtrOptimizerSettings : setOptimizerSettings}
             dkSlates={dkSlates}
             selectedDraftGroupId={selectedDraftGroupId}
             slateLoad={slateLoad}
             setSelectedDraftGroupId={setSelectedDraftGroupId}
           />
         );
-      case 'optimizer_etr':
-        return (
-          <Optimizer
-            key="optimizer_etr"
-            projectionSource="etr"
-            allSimResults={allSimResults}
-            simResults={simResults}
-            weekProjections={weekProjections}
-            games={games}
-            weeks={weeks}
-            selectedWeek={selectedWeek}
-            setSelectedWeek={setSelectedWeek}
-            optimizerLineups={etrOptimizerLineups}
-            setOptimizerLineups={setEtrOptimizerLineups}
-            optimizerSettings={etrOptimizerSettings}
-            setOptimizerSettings={setEtrOptimizerSettings}
-            setCurrentPage={setCurrentPage}
-            dkSlates={dkSlates}
-            selectedDraftGroupId={selectedDraftGroupId}
-            slateLoad={slateLoad}
-            setSelectedDraftGroupId={setSelectedDraftGroupId}
-          />
-        );
+      }
       case 'shortlist':
         return (
           <Shortlist
@@ -361,19 +355,11 @@ export default function App() {
       case 'showdown_optimizer':
         return (
           <ShowdownOptimizer
-            simVersion={simStatus?.sims_updated_at ?? null}
-            allSimResults={allSimResults}
-            games={games}
-            weeks={weeks}
-            selectedWeek={selectedWeek}
-            setSelectedWeek={setSelectedWeek}
-          />
-        );
-      case 'showdown_optimizer_etr':
-        return (
-          <ShowdownOptimizer
-            key="showdown_optimizer_etr"
-            projectionSource="etr"
+            key={projectionSource}
+            projectionSource={projectionSource}
+            setProjectionSource={setProjectionSource}
+            initialGameId={showdownGameId}
+            onGameChange={setShowdownGameId}
             simVersion={simStatus?.sims_updated_at ?? null}
             allSimResults={allSimResults}
             games={games}
@@ -440,7 +426,7 @@ export default function App() {
       display: 'flex',
       flexDirection: 'column',
       minHeight: '100vh',
-      maxWidth: (currentPage === 'optimizer' || currentPage === 'optimizer_etr' || currentPage === 'showdown_optimizer' || currentPage === 'showdown_optimizer_etr' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
+      maxWidth: (currentPage === 'optimizer' || currentPage === 'showdown_optimizer' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
       margin: '0 auto',
       padding: '20px',
       boxSizing: 'border-box'

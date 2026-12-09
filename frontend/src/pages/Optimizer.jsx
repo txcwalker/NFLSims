@@ -4,6 +4,7 @@ import { fmtSpreadNum } from '../bettingLines';
 import SlotSwitcher from '../components/SlotSwitcher';
 import ContestIdLookup from '../components/ContestIdLookup';
 import ClassicLineupAnalysis from '../components/ClassicLineupAnalysis';
+import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
 import {
   TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, labelStyle, sectionTitleStyle, pillBtnBase,
   buildPlayerPool, applyEtrProjections, exportSummaryCSV, exportDkUploadCSV, slimLineup,
@@ -760,7 +761,6 @@ export default function Optimizer({
   setOptimizerLineups,
   optimizerSettings,
   setOptimizerSettings,
-  setCurrentPage,
   dkSlates = [],
   selectedDraftGroupId = null,
   setSelectedDraftGroupId = () => {},
@@ -768,6 +768,7 @@ export default function Optimizer({
   // 'sim' (default) or 'etr': ETR mode swaps the projections for ETR's (mean + ceiling),
   // DK only, and keeps its own saved state/builds/save slots (store variant 'etr').
   projectionSource = 'sim',
+  setProjectionSource = () => {},
 }) {
   const isEtr = projectionSource === 'etr';
   const VARIANT = isEtr ? 'etr' : '';
@@ -1684,94 +1685,77 @@ export default function Optimizer({
     // ── Wide container: override App's 1280px max-width for the optimizer
     <div style={{ flexGrow: 1, paddingBottom: '20px', width: '100%' }}>
 
-      {/* ── Control Bar */}
-      <div className="glass-panel flex-between" style={{
-        marginBottom: '20px',
-        padding: '12px 20px',
-        borderRadius: '12px',
-        border: '1px solid var(--border-glass)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '15px'
-      }}>
-        {/* Slate selections */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Slate Focus:</span>
-            <div className="slate-selector">
-              <button className="slate-btn active">Traditional Multi-Game</button>
-              <button className="slate-btn" style={{ cursor: 'pointer' }}
-                onClick={() => setCurrentPage && setCurrentPage(isEtr ? 'showdown_optimizer_etr' : 'showdown_optimizer')}
-                title="Open the single-game Showdown optimizer">Showdown Single-Game ✧</button>
-            </div>
-          </div>
-          {weeks.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Week:</span>
-              <select
-                value={selectedWeek}
-                onChange={e => setSelectedWeek(Number(e.target.value))}
-                title="Each week has its own saved settings, projection adjustments and (Phase 3) builds"
-                style={{ ...pillBtnBase, padding: '6px 10px', cursor: 'pointer', background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)' }}
-              >
-                {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {/* Platform -- an earlier, page-level choice than the in-Settings
-            contest numbers: it decides which pool/salary cap/scoring loads
-            at all, so it belongs up here rather than behind a Settings click. */}
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Platform:</span>
-          <div style={{ display: 'flex', gap: '6px' }}>
-            {(isEtr ? ['DK'] : ['DK', 'FD']).map(plat => (
-              <button key={plat}
-                onClick={() => setSettings(s => ({ ...s, platform: plat }))}
-                style={{
-                  ...pillBtnBase,
-                  background: settings.platform === plat ? 'rgba(0,242,254,0.15)' : 'rgba(255,255,255,0.04)',
-                  color: settings.platform === plat ? 'var(--accent-primary)' : 'var(--text-white)',
-                  borderColor: settings.platform === plat ? 'rgba(0,242,254,0.4)' : 'rgba(255,255,255,0.1)',
-                  padding: '6px 14px', cursor: 'pointer',
-                }}
-              >{plat}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* ── Page Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
         <div>
-          <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>{isEtr ? '⚡ ETR Optimizer' : '⚡ DFS Optimizer'}</h1>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-            Multi-Game Slate · DraftKings Traditional{isEtr ? ' · ETR projections' : ''}
-          </p>
-          {dkSlates.length > 0 && (
-            <div style={{ marginTop: '8px', maxWidth: '260px' }}>
-              <label style={labelStyle}>DK Slate</label>
-              <select
-                style={inputStyle}
-                value={selectedDraftGroupId ?? ''}
-                onChange={e => setSelectedDraftGroupId(e.target.value ? Number(e.target.value) : null)}
-              >
-                {dkSlates.map(s => (
-                  <option key={s.draft_group_id} value={s.draft_group_id}>
-                    {s.label}{s.contest_count != null ? ` (${s.contest_count} contest${s.contest_count === 1 ? '' : 's'})` : ''}
-                  </option>
-                ))}
-              </select>
-              {slateNote && (
-                <div style={{ fontSize: '0.7rem', color: slateNote.warn ? '#f59e0b' : 'var(--text-muted)', marginTop: '3px' }}>
-                  {slateNote.text}
-                </div>
-              )}
+          <h1 style={{ marginBottom: '8px', fontSize: '1.6rem' }}>⚡ DFS Optimizer</h1>
+
+          {/* What loads: week, platform, projections and DK slate decide the
+              pool itself, so they sit above everything that works on it. */}
+          <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+            {weeks.length > 0 && (
+              <div>
+                <label style={labelStyle}>Week</label>
+                <select
+                  value={selectedWeek}
+                  onChange={e => setSelectedWeek(Number(e.target.value))}
+                  title="Each week has its own saved settings, projection adjustments and builds"
+                  style={{ ...inputStyle, width: 'auto', cursor: 'pointer' }}
+                >
+                  {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}
+                </select>
+              </div>
+            )}
+            <div>
+              <span style={labelStyle}>Platform</span>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {['DK', 'FD'].map(plat => {
+                  const unavailable = isEtr && plat === 'FD';
+                  return (
+                    <button key={plat}
+                      onClick={() => setSettings(s => ({ ...s, platform: plat }))}
+                      disabled={unavailable}
+                      title={unavailable ? 'ETR projections are DraftKings only' : undefined}
+                      style={{
+                        ...pillBtnBase,
+                        background: settings.platform === plat ? 'rgba(0,242,254,0.15)' : 'rgba(255,255,255,0.04)',
+                        color: settings.platform === plat ? 'var(--accent-primary)' : 'var(--text-white)',
+                        borderColor: settings.platform === plat ? 'rgba(0,242,254,0.4)' : 'rgba(255,255,255,0.1)',
+                        padding: '6px 14px',
+                        cursor: unavailable ? 'not-allowed' : 'pointer',
+                        opacity: unavailable ? 0.4 : 1,
+                      }}
+                    >{plat}</button>
+                  );
+                })}
+              </div>
             </div>
-          )}
+            <div>
+              <span style={labelStyle}>Projections</span>
+              <ProjectionSourceToggle value={projectionSource} onChange={setProjectionSource} disabled={isOptimizing} />
+            </div>
+            {dkSlates.length > 0 && (
+              <div style={{ width: '260px' }}>
+                <label style={labelStyle}>DK Slate</label>
+                <select
+                  style={inputStyle}
+                  value={selectedDraftGroupId ?? ''}
+                  onChange={e => setSelectedDraftGroupId(e.target.value ? Number(e.target.value) : null)}
+                >
+                  {dkSlates.map(s => (
+                    <option key={s.draft_group_id} value={s.draft_group_id}>
+                      {s.label}{s.contest_count != null ? ` (${s.contest_count} contest${s.contest_count === 1 ? '' : 's'})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {slateNote && (
+                  <div style={{ fontSize: '0.7rem', color: slateNote.warn ? '#f59e0b' : 'var(--text-muted)', marginTop: '3px' }}>
+                    {slateNote.text}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           {classicSlateKey && (
             <div style={{ marginTop: '8px' }}>
               <SlotSwitcher slots={classicWorkspace.slots} active={classicWorkspace.active} saveStatus={classicWorkspace.saveStatus}
