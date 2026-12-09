@@ -84,7 +84,7 @@ This is a living document tracking all project goals, statuses, and target dates
 | Contest-aware ownership + Leverage contest picker | ❌ Pending | Offseason 2027 |
 | NFL award odds (MVP, OPOY, DPOY, etc.) | 🔄 In Progress | Dec 2026 |
 | Wins Above Replacement (WAR) metric designed | ❌ Pending | Sep 2027 |
-| Player contract value evaluator | ❌ Pending | Feb 2027 |
+| Player contract value evaluator | ❌ Pending | Oct 2027 |
 | Coach contract predictor | ❌ Pending | Feb 2027 |
 
 ---
