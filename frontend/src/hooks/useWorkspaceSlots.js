@@ -25,8 +25,10 @@ const AUTOSAVE_DEBOUNCE_MS = 1200;
  *               switch with that slot's saved `data` (or {} if never saved).
  *
  * Outputs
- *   { slots, active, ready, saveStatus, switchSlot(n), renameSlot(n,label),
- *     clearSlot(n) } -- `ready` guards the UI until the initial hydrate lands
+ *   { slots, active, ready, saveStatus, loadError, retryLoad, switchSlot(n),
+ *     renameSlot(n,label), clearSlot(n) } -- `loadError` (string|null) means the
+ *   active slot couldn't be read: nothing is autosaved until a load works, so
+ *   the page's current state can't overwrite it. `ready` guards the UI until the initial hydrate lands
  *   so a snapshot computed from still-default local state doesn't overwrite
  *   a real save before it's even been read.
  *
@@ -40,6 +42,8 @@ export function useWorkspaceSlots(slateKey, week, season, snapshot, onHydrate) {
   const [active, setActive] = useState(1);
   const [ready, setReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
+  const [loadError, setLoadError] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   // Refs mirroring the latest callback/value for use inside async callbacks
   // (effects/timeouts) without retriggering them -- assigned in their own
@@ -51,16 +55,29 @@ export function useWorkspaceSlots(slateKey, week, season, snapshot, onHydrate) {
 
   const suppressSaveRef = useRef(false); // true while a load is in flight/just landed
   const saveTimerRef = useRef(null);
+  const blockedRef = useRef(false);      // true after a failed load -- no autosave
+  const loadSeqRef = useRef(0);          // only the newest load may hydrate
+
+  const failLoad = useCallback((message) => {
+    blockedRef.current = true;
+    setLoadError(message);
+    setSaveStatus('idle');
+  }, []);
 
   const loadSlot = useCallback(async (slotNum) => {
     suppressSaveRef.current = true;
+    const seq = ++loadSeqRef.current;
     const res = await ApiService.getWorkspaceSlot(slateKey, slotNum, week, season);
-    onHydrateRef.current(res?.data || {});
+    if (seq !== loadSeqRef.current) return;
+    if (res.loadError) { failLoad(res.loadError); return; }
+    blockedRef.current = false;
+    setLoadError(null);
+    onHydrateRef.current(res.data || {});
     // Let the hydrate's own state updates flush and re-render (and this
     // hook's snapshot-effect re-derive) before re-arming autosave, or the
     // just-loaded data would immediately "change" and re-save itself.
     setTimeout(() => { suppressSaveRef.current = false; }, 0);
-  }, [slateKey, week, season]);
+  }, [slateKey, week, season, failLoad]);
 
   // Initial load: slot metadata + whichever slot is active, for this slate.
   // Every setState here runs inside the microtask's `.then`, not the
@@ -70,10 +87,11 @@ export function useWorkspaceSlots(slateKey, week, season, snapshot, onHydrate) {
     let cancelled = false;
     Promise.resolve().then(async () => {
       if (cancelled) return;
-      if (!slateKey) { setReady(false); return; }
+      if (!slateKey) { setReady(false); setLoadError(null); return; }
       setReady(false);
       const meta = await ApiService.getWorkspaceSlots(slateKey, week, season);
       if (cancelled) return;
+      if (meta.loadError) { failLoad(meta.loadError); setReady(true); return; }
       setSlots(meta.slots || []);
       setActive(meta.active || 1);
       await loadSlot(meta.active || 1);
@@ -81,11 +99,11 @@ export function useWorkspaceSlots(slateKey, week, season, snapshot, onHydrate) {
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slateKey, week, season]);
+  }, [slateKey, week, season, reloadTick]);
 
   // Debounced autosave into the active slot whenever `snapshot` changes.
   useEffect(() => {
-    if (!slateKey || !ready || suppressSaveRef.current) return;
+    if (!slateKey || !ready || suppressSaveRef.current || blockedRef.current) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(async () => {
       setSaveStatus('saving');
@@ -102,6 +120,7 @@ export function useWorkspaceSlots(slateKey, week, season, snapshot, onHydrate) {
   const switchSlot = useCallback(async (slotNum) => {
     if (slotNum === activeRef.current || !slateKey) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    suppressSaveRef.current = true;    // the page still holds the old slot's work
     setActive(slotNum);
     await ApiService.setWorkspaceActive(slateKey, slotNum, week, season);
     await loadSlot(slotNum);
@@ -119,5 +138,10 @@ export function useWorkspaceSlots(slateKey, week, season, snapshot, onHydrate) {
     if (slotNum === activeRef.current) await loadSlot(slotNum);
   }, [slateKey, week, season, loadSlot]);
 
-  return { slots, active, ready, saveStatus, switchSlot, renameSlot, clearSlot };
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    setReloadTick(t => t + 1);
+  }, []);
+
+  return { slots, active, ready, saveStatus, loadError, retryLoad, switchSlot, renameSlot, clearSlot };
 }

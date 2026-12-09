@@ -325,6 +325,7 @@ export default function ShowdownOptimizer({
   setProjectionSource = () => {},
   // Game pick held by App so it survives the remount on a source switch.
   initialGameId = '', onGameChange = () => {},
+  dataFailed = false,
 }) {
   const isEtr = projectionSource === 'etr';
   // Games that have a sim result with player projections (this tool requires it).
@@ -1411,7 +1412,8 @@ export default function ShowdownOptimizer({
           </label>
           {slateKey && (
             <SlotSwitcher slots={workspace.slots} active={workspace.active} saveStatus={workspace.saveStatus}
-              onSwitch={workspace.switchSlot} onRename={workspace.renameSlot} onClear={workspace.clearSlot} />
+              onSwitch={workspace.switchSlot} onRename={workspace.renameSlot} onClear={workspace.clearSlot}
+                loadError={workspace.loadError} onRetry={workspace.retryLoad} />
           )}
         </div>
         {view === 'results' && (
@@ -1430,7 +1432,7 @@ export default function ShowdownOptimizer({
         )}
       </div>
 
-      {simmedGames.length === 0 && (
+      {simmedGames.length === 0 && !dataFailed && (
         <div style={{ ...cardStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '40px' }}>
           No simulated games this week. Run a game in the <strong>Game Explorer</strong> first — the showdown
           optimizer builds its pool from that game's sim distribution.
@@ -1648,7 +1650,7 @@ export default function ShowdownOptimizer({
               style={{ width: '100%' }}
               onChange={e => setSettings(s => ({ ...s, randomness: +e.target.value }))} />
 
-            <button onClick={handleGenerate} disabled={isOptimizing}
+            <button onClick={handleGenerate} disabled={isOptimizing || dataFailed}
               style={{
                 marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
                 border: '1px solid rgba(0,242,254,0.3)', cursor: isOptimizing ? 'wait' : 'pointer',
@@ -1704,7 +1706,7 @@ export default function ShowdownOptimizer({
                 <input type="number" min={5} max={100} style={inputStyle} value={settings.portfolioCptMaxExposure}
                   onChange={e => setSettings(s => ({ ...s, portfolioCptMaxExposure: +e.target.value }))} /></div>
             </div>
-            <button onClick={handlePortfolio} disabled={isOptimizing}
+            <button onClick={handlePortfolio} disabled={isOptimizing || dataFailed}
               style={{
                 marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
                 border: '1px solid rgba(0,242,254,0.3)', cursor: isOptimizing ? 'wait' : 'pointer',
@@ -1844,7 +1846,7 @@ export default function ShowdownOptimizer({
                     style={{ padding: '6px 10px', borderRadius: '7px', border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)', cursor: 'pointer', fontSize: '0.78rem' }}>
                     + add lineup
                   </button>
-                  <button onClick={scoreLab} disabled={isOptimizing}
+                  <button onClick={scoreLab} disabled={isOptimizing || dataFailed}
                     style={{ padding: '6px 16px', borderRadius: '7px', border: '1px solid rgba(0,242,254,0.3)', background: 'rgba(0,242,254,0.14)', color: 'var(--accent-primary)', fontWeight: 700, cursor: isOptimizing ? 'wait' : 'pointer', fontSize: '0.8rem' }}>
                     {isOptimizing ? 'Scoring…' : 'Score lineup(s) →'}
                   </button>

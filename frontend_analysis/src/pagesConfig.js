@@ -29,6 +29,14 @@ export const PAGES = [
     description: 'Situational calculator and live feed matching decisions against conversion models.'
   },
   {
+    // Take out of the navbar before launch if the model still isn't built.
+    id: 'war',
+    label: 'WAR Metric',
+    showInNavbar: true,
+    icon: '🛡️',
+    description: 'Player impact on team wins against a replacement-level baseline. Layout preview only: the model is planned for the start of the 2027 season.'
+  },
+  {
     id: 'game-summary',
     label: 'Game Center',
     showInNavbar: false,

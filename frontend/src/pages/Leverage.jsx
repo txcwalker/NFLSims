@@ -134,7 +134,16 @@ export default function Leverage({
   return (
     <div style={{ flexGrow: 1, paddingBottom: '20px' }}>
       <div style={{ marginBottom: '16px' }}>
-        <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>🎯 Ownership Leverage</h1>
+        <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>
+          🎯 Ownership Leverage{' '}
+          <span style={{
+            fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', verticalAlign: 'middle',
+            background: 'rgba(255, 170, 0, 0.12)', color: 'var(--accent-gold)', border: '1px solid rgba(255, 170, 0, 0.25)',
+          }}>WIP</span>
+        </h1>
+        <p role="note" style={{ fontSize: '0.85rem', color: 'var(--accent-gold)', margin: '0 0 4px' }}>
+          Work in progress: ownership doesn’t yet account for contest size or entry fee, so don’t build off these leverage numbers.
+        </p>
         <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
           Leverage = optimal-lineup rate − projected ownership. Positive means the field is likely under-rostering a player relative to how often they show up in the slate's own optimal builds; negative means they're probably overowned relative to their true rate. Pick a position to see its box-score volume stats (attempts, yards, TDs, catches) alongside the projection.
         </p>

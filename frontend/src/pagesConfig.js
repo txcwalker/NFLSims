@@ -40,14 +40,6 @@ export const PAGES = [
     description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on our simulated projections or ETR\'s (DraftKings only).'
   },
   {
-    id: 'shortlist',
-    label: 'Shortlist',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '🗂️',
-    description: 'Lineups you saved from the Optimizer during the week, cut down into your final entries with the same exposure and drill-down tools and a DK upload export.'
-  },
-  {
     id: 'showdown_optimizer',
     label: 'Showdown Optimizer',
     showInNavbar: true,
@@ -153,6 +145,7 @@ export const PAGES = [
     label: 'Ownership Leverage',
     showInNavbar: true,
     category: 'tool',
+    wip: true,   // real page, shown with a WIP tag (isDevelopment would swap in a preview)
     icon: '🎯',
     description: 'Median, ceiling, optimal-lineup rate, projected ownership, and box-score volume stats (attempts/yards/TDs/catches) for every player -- leverage = optimal% - own%.'
   },
@@ -173,16 +166,6 @@ export const PAGES = [
     // The old isDevelopment mock preview in InDevelopment.jsx no longer renders for this id.
     icon: '🎯',
     description: 'Compare our simulated player-stat probabilities with live prediction-market prop prices (Polymarket US first; Kalshi later).'
-  },
-  {
-    id: 'war',
-    label: 'WAR Metric',
-    showInNavbar: true,
-    category: 'tool',
-    isDevelopment: true,
-    targetDate: 'Jan 2027',
-    icon: '🛡️',
-    description: 'Evaluate individual player impact on team wins compared to a replacement-level baseline in the NFL.'
   },
   {
     id: 'about',

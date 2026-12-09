@@ -5,9 +5,10 @@ import { useState } from 'react';
  * Presentational only -- all persistence lives in the hook.
  *
  * Props: slots (from useWorkspaceSlots), active, saveStatus,
- * onSwitch(slot), onRename(slot,label), onClear(slot).
+ * onSwitch(slot), onRename(slot,label), onClear(slot), loadError (string|null),
+ * onRetry() -- the last two show that the slot didn't load and isn't saving.
  */
-export default function SlotSwitcher({ slots, active, saveStatus, onSwitch, onRename, onClear }) {
+export default function SlotSwitcher({ slots, active, saveStatus, onSwitch, onRename, onClear, loadError, onRetry }) {
   const [editing, setEditing] = useState(null); // slot number being renamed, or null
   const [draft, setDraft] = useState('');
   const [confirmClear, setConfirmClear] = useState(null); // slot number pending clear confirm, or null
@@ -73,6 +74,15 @@ export default function SlotSwitcher({ slots, active, saveStatus, onSwitch, onRe
           </div>
         );
       })}
+      {loadError && (
+        <span role="alert" style={{ fontSize: '0.74rem', color: '#ef4444', marginLeft: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          ⚠ Couldn’t load this slot, so nothing is being saved to it. {loadError}
+          <button onClick={onRetry}
+            style={{ fontSize: '0.72rem', padding: '3px 8px', borderRadius: '5px', border: '1px solid rgba(239,68,68,0.4)', background: 'rgba(239,68,68,0.12)', color: '#ef4444', cursor: 'pointer' }}>
+            Retry
+          </button>
+        </span>
+      )}
       {statusText && <span style={{ fontSize: '0.7rem', color: statusColor, marginLeft: '4px' }}>{statusText}</span>}
     </div>
   );

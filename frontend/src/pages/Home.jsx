@@ -186,7 +186,7 @@ export default function Home({ setCurrentPage }) {
             onClick={() => handleNav(p.id)}
             className="home-card"
           >
-            {p.isDevelopment && (
+            {(p.isDevelopment || p.wip) && (
               <div style={{
                 position: 'absolute',
                 top: '12px',
@@ -199,7 +199,7 @@ export default function Home({ setCurrentPage }) {
                 fontSize: '0.72rem',
                 fontWeight: 700
               }}>
-                LOCK • {p.targetDate}
+                {p.wip ? 'WIP' : `LOCK • ${p.targetDate}`}
               </div>
             )}
 

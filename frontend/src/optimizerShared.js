@@ -1,8 +1,6 @@
-// Shared by pages/Optimizer.jsx (Classic), components/ClassicLineupAnalysis.jsx and
-// pages/Shortlist.jsx -- the colors, styles, player-pool builder and DK
-// export helpers that used to live inside Optimizer.jsx. Moved verbatim (2026-10-08)
-// when the results view was extracted so the Shortlist page could reuse it.
-import { ALL_ROSTERS } from './allRosters';
+// Shared by pages/Optimizer.jsx (Classic) and components/ClassicLineupAnalysis.jsx
+// -- the colors, styles, player-pool builder and DK export helpers that used to
+// live inside Optimizer.jsx.
 
 // ─── Team Colors ─────────────────────────────────────────────────────────────
 export const TEAM_COLORS = {
@@ -276,7 +274,8 @@ export function applyEtrShowdown(rows, etr) {
   });
 }
 
-/** Build player pool from allSimResults (primary) → weekProjections (secondary) → ALL_ROSTERS fallback.
+/** Build player pool from allSimResults (primary) → weekProjections (secondary).
+ * With neither, the pool is empty -- there is deliberately no placeholder roster.
  * `slateTeams`, when non-empty, restricts the pool to those teams -- see the
  * note below on why this replaced the old "keep everyone" behavior. */
 export function buildPlayerPool(weekProjections, allSimResults, games, slateTeams) {
@@ -446,39 +445,6 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
     });
   });
 
-  // ── Tier 3: ALL_ROSTERS fallback (always available, flat projections)
-  // Never for a smaller slate: placeholder $5,000 salaries would look real.
-  if (!slatePriced && pool.length < 20) {
-    Object.entries(ALL_ROSTERS).forEach(([team, data]) => {
-      if (!data || !Array.isArray(data.roster)) return;
-      data.roster.forEach(p => {
-        const key = `${p.name}_${team}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        const pos = (p.pos || 'WR').replace(/\d/g, '').toUpperCase();
-        if (!['QB','RB','WR','TE','DST'].includes(pos)) return;
-        const basePts = pos === 'QB' ? 18 : pos === 'RB' ? 10 : pos === 'WR' ? 9 : pos === 'TE' ? 7 : 6;
-        pool.push({
-          id: key,
-          name: p.name, pos, team,
-          salary: p.salary || 5000,
-          projection: parseFloat(basePts.toFixed(1)),
-          simProjection: parseFloat(basePts.toFixed(1)),
-          p25: null, p40: null, p50: null, p75: null, p95: null,
-          mean: parseFloat(basePts.toFixed(1)),
-          hasPcts: false,
-          fd_p25: null, fd_p50: null, fd_p75: null, fd_p95: null, fd_pcts_all: null,
-          locked: false, excluded: false,
-          ownershipPct: null,
-          game: gameMap[team] || team,
-          dk_pcts_all: null,
-          dk_id: dkIdByKey.get(key) ?? null,
-          dk_name: dkNameByKey.get(key) ?? null,
-        });
-      });
-    });
-  }
-
   return pool;
 }
 
@@ -532,15 +498,3 @@ export const exportDkUploadCSV = (lineups, filename = 'dk_upload_lineups.csv') =
   }
   _download(rows, 'QB,RB,RB,WR,WR,WR,TE,FLEX,DST', filename);
 };
-
-/** Slim a lineup for storage in the shortlist: the /optimize response carries the full 101-point
- * dk_pcts_all array on every player (~130 KB/build of noise). Keeps dk_id so DK export still works.
- * Input: one optimizer lineup. Output: same lineup with players reduced to display + export fields. */
-export const slimLineup = (lu) => ({
-  ...lu,
-  players: (lu.players || []).map(pl => ({
-    name: pl.name, pos: pl.pos, team: pl.team, slot: pl.slot,
-    salary: pl.salary, projection: pl.projection, ownership_pct: pl.ownership_pct,
-    dk_id: pl.dk_id, dk_name: pl.dk_name,
-  })),
-});

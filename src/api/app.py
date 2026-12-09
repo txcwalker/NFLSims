@@ -29,6 +29,7 @@ import pulp
 from typing import Dict, List, Any, Literal, Optional, Tuple, Union
 from fastapi import FastAPI, HTTPException, Query, Body, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Try loading environment variables from .env
@@ -52,7 +53,6 @@ from src.ownership.heuristic import _ownership_soft_cap, _compute_ownership, _co
 from src.ownership.model_inference import predict_classic_ownership, predict_showdown_ownership
 from src.api import optimizer_store
 from src.api import etr_projections
-from src.api import shortlist_store
 from src.api import workspace_store
 from src.api import paper_store
 from src.api import sim_replay_store
@@ -2533,6 +2533,12 @@ def _optimizer_variant(variant: str) -> str:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.exception_handler(optimizer_store.SaveUnreadableError)
+def _save_unreadable(request, exc):
+    """Optimizer state / save slots: tell the page, so it doesn't autosave over the file."""
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
+
+
 @app.get("/api/optimizer/state")
 def get_optimizer_state(week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
     """The DFS Optimizer's saved working state for a week (settings + manual
@@ -2584,46 +2590,6 @@ def create_optimizer_build(
     if rec is not None:
         build = {**build, "slate": {**slate, "secondary": True, "label": rec.get("label")}}
     return optimizer_store.write_build(season, week, build, _optimizer_variant(variant))
-
-
-# ── Shortlist: lineups hand-saved from the optimizers (src/api/shortlist_store.py)
-@app.get("/api/shortlist")
-def get_shortlist(week: int = Query(..., ge=1, le=22), fmt: str = "classic", season: int = 2026):
-    """Shortlisted lineups for a week + contest format ("classic" | "showdown")."""
-    try:
-        return shortlist_store.read_shortlist(season, week, fmt)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.post("/api/shortlist/add")
-def add_to_shortlist(
-    body: Dict[str, Any] = Body(...),
-    week: int = Query(..., ge=1, le=22),
-    fmt: str = "classic",
-    season: int = 2026,
-):
-    """Body: {lineups: [...], source_build_id?}. Duplicates (same players+slots) are skipped."""
-    try:
-        return shortlist_store.add_lineups(season, week, fmt, body.get("lineups") or [], body.get("source_build_id"))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.post("/api/shortlist/remove")
-def remove_from_shortlist(
-    body: Dict[str, Any] = Body(...),
-    week: int = Query(..., ge=1, le=22),
-    fmt: str = "classic",
-    season: int = 2026,
-):
-    """Body: {entry_ids: [...]} -- or {clear: true} to empty the shortlist."""
-    try:
-        if body.get("clear"):
-            return shortlist_store.clear_shortlist(season, week, fmt)
-        return shortlist_store.remove_lineups(season, week, fmt, body.get("entry_ids") or [])
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 def _live_build_contest(settings: Dict[str, Any]) -> Dict[str, Any]:

@@ -40,17 +40,6 @@ export default function InDevelopment({ currentPage }) {
     { team: 'Texans', type: 'Win AFC South', line: 58.0, sim: 64.2, edge: 10.7, oOdds: -135, pick: 'YES' }
   ];
 
-  // WAR STATE
-  const [warPos, setWarPos] = useState('ALL');
-  const mockWar = [
-    { name: 'Patrick Mahomes', team: 'KC', pos: 'QB', war: 4.82, salary: 45.0, valueRatio: 1.07 },
-    { name: 'Lamar Jackson', team: 'BAL', pos: 'QB', war: 4.65, salary: 42.5, valueRatio: 1.09 },
-    { name: 'Christian McCaffrey', team: 'SF', pos: 'RB', war: 2.84, salary: 16.0, valueRatio: 1.77 },
-    { name: 'Justin Jefferson', team: 'MIN', pos: 'WR', war: 2.45, salary: 35.0, valueRatio: 0.70 },
-    { name: 'CeeDee Lamb', team: 'DAL', pos: 'WR', war: 2.32, salary: 34.0, valueRatio: 0.68 },
-    { name: 'Travis Kelce', team: 'KC', pos: 'TE', war: 1.88, salary: 14.2, valueRatio: 1.32 }
-  ];
-
   // 4TH DOWN STATE
   const [botDist, setBotDist] = useState(4);
   const [botField, setBotField] = useState(42); // yards to opponent goal line (e.g. Opp 42)
@@ -324,82 +313,6 @@ export default function InDevelopment({ currentPage }) {
     );
   };
 
-  // --- 3. WAR METRIC PREVIEW ---
-  const renderWAR = () => {
-    return (
-      <div className="glass-panel">
-        <div className="flex-between" style={{ marginBottom: '20px' }}>
-          <h2>Roster WAR Matrix</h2>
-          
-          <select 
-            value={warPos} 
-            onChange={(e) => setWarPos(e.target.value)}
-            style={{
-              background: 'rgba(11, 17, 38, 0.6)',
-              border: '1px solid var(--border-glass)',
-              color: 'var(--text-white)',
-              borderRadius: '8px',
-              padding: '6px 12px',
-              fontWeight: 600,
-              cursor: 'pointer'
-            }}
-          >
-            <option value="ALL">All Positions</option>
-            <option value="QB">Quarterbacks</option>
-            <option value="RB">Running Backs</option>
-            <option value="WR">Receivers</option>
-            <option value="TE">Tight Ends</option>
-          </select>
-        </div>
-
-        <div className="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th>Player</th>
-                <th>Team</th>
-                <th>Position</th>
-                <th className="tooltip-trigger" data-tooltip="Simulated Wins Above Replacement metric">Simulated WAR</th>
-                <th>Salary Cap Hit</th>
-                <th>Cap Value Rating</th>
-              </tr>
-            </thead>
-            <tbody>
-              {mockWar
-                .filter(p => warPos === 'ALL' || p.pos === warPos)
-                .map((p, idx) => (
-                  <tr key={idx}>
-                    <td style={{ fontWeight: 700, color: 'var(--text-white)' }}>{p.name}</td>
-                    <td>{p.team}</td>
-                    <td><span style={{
-                      padding: '2px 6px',
-                      borderRadius: '4px',
-                      background: 'rgba(157, 78, 221, 0.1)',
-                      color: 'var(--accent-secondary)',
-                      fontSize: '0.8rem',
-                      fontWeight: 600
-                    }}>{p.pos}</span></td>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--accent-primary)' }}>+{p.war.toFixed(2)}</td>
-                    <td style={{ fontFamily: 'monospace' }}>${p.salary.toFixed(1)}M</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <div style={{ width: '80px', height: '6px', background: 'rgba(255,255,255,0.06)', borderRadius: '3px', overflow: 'hidden' }}>
-                          <div style={{ width: `${Math.min(p.valueRatio * 50, 100)}%`, height: '100%', background: p.valueRatio >= 1.0 ? 'var(--accent-green)' : 'var(--accent-red)' }}></div>
-                        </div>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: p.valueRatio >= 1.0 ? 'var(--accent-green)' : 'var(--accent-red)', fontFamily: 'monospace' }}>
-                          {p.valueRatio.toFixed(2)}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  };
-
   // --- 4. 4TH DOWN BOT PREVIEW ---
   const renderBot = () => {
     return (
@@ -498,7 +411,6 @@ export default function InDevelopment({ currentPage }) {
       {/* RENDER ACTIVE PREVIEW DASHBOARD */}
       {currentPage === 'optimizer' && renderOptimizer()}
       {currentPage === 'props' && renderProps()}
-      {currentPage === 'war' && renderWAR()}
       {currentPage === 'bot' && renderBot()}
     </div>
   )

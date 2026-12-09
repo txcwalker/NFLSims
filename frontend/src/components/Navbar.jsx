@@ -19,7 +19,7 @@ export default function Navbar({ currentPage, setCurrentPage, selectedWeek, sele
       // instead of only on the next natural refetch (week/slate switch).
       if (setGames && selectedWeek) {
         const data = await ApiService.getGames(selectedWeek, selectedDraftGroupId);
-        setGames(data.games || []);
+        if (!data.failed) setGames(data.games || []);
       }
       setVegasRefreshState('done');
       setVegasRefreshMsg(
@@ -100,7 +100,7 @@ export default function Navbar({ currentPage, setCurrentPage, selectedWeek, sele
           NFLSims
         </span>
         <div 
-          title={isOnline ? "Connected to live API server" : "API offline - sandbox fallback active"}
+          title={isOnline ? "Connected to live API server" : "API offline"}
           style={{
             width: '8px',
             height: '8px',
@@ -291,7 +291,7 @@ function NavDropdown({ label, links, currentPage, onNav }) {
                   <span style={{ fontSize: '1.1rem' }}>{t.icon}</span>
                   {t.label}
                 </span>
-                {t.isDevelopment && (
+                {(t.isDevelopment || t.wip) && (
                   <span style={{
                     fontSize: '0.7rem',
                     padding: '2px 6px',
@@ -301,7 +301,7 @@ function NavDropdown({ label, links, currentPage, onNav }) {
                     border: '1px solid rgba(255, 170, 0, 0.2)',
                     fontWeight: 700
                   }}>
-                    DEV
+                    {t.wip ? 'WIP' : 'DEV'}
                   </span>
                 )}
               </button>
