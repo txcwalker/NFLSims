@@ -29,6 +29,7 @@ carry no `per_game` flag in meta.json and are served verbatim, as before.
 """
 import json
 import os
+import threading
 import time
 from collections import defaultdict
 from typing import Any, Callable, Dict, List, Optional, Set
@@ -42,6 +43,7 @@ _SCHEDULE_TZ = "America/New_York"
 # (path, mtime) -> parsed payload, so serving a frozen week doesn't re-parse
 # a multi-MB JSON on every request.
 _READ_CACHE: Dict[str, Any] = {}
+_SAVE_LOCK = threading.Lock()
 
 
 def week_dir(year: int, week: int) -> str:
@@ -114,29 +116,34 @@ def save(year: int, week: int, kind: str, payload: Dict[str, Any], *, source: st
     after the fact), lock (unix s), draft_group_id, force (overwrite).
     Output: True if written, False if a snapshot already existed (left alone).
     Purpose: atomic write (tmp + os.replace) so a reader never sees half a
-    file; meta.json records per-kind provenance."""
+    file; meta.json records per-kind provenance.
+    meta.json is shared by both kinds, and the two endpoints save from separate
+    request threads: _SAVE_LOCK serialises the whole save (2026-12-08, an
+    interleaved write left week 14's meta.json unparseable and every week 14
+    request returned 500). The per-writer tmp name covers a second process."""
     p = _path(year, week, kind)
-    if os.path.exists(p) and not force:
-        return False
-    os.makedirs(week_dir(year, week), exist_ok=True)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f)
-    os.replace(tmp, p)
-    _READ_CACHE.pop(p, None)
+    suffix = f".{os.getpid()}.{threading.get_ident()}.tmp"
+    with _SAVE_LOCK:
+        if os.path.exists(p) and not force:
+            return False
+        os.makedirs(week_dir(year, week), exist_ok=True)
+        with open(p + suffix, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(p + suffix, p)
+        _READ_CACHE.pop(p, None)
 
-    meta = load_meta(year, week) or {"year": year, "week": week}
-    meta.setdefault("kinds", {})[kind] = {"frozen_at": time.time(), "source": source}
-    if per_game:
-        meta["kinds"][kind]["per_game"] = True
-    if lock is not None:
-        meta["lock_ts"] = lock
-    if draft_group_id is not None:
-        meta["draft_group_id"] = draft_group_id
-    mp = os.path.join(week_dir(year, week), "meta.json")
-    with open(mp + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2)
-    os.replace(mp + ".tmp", mp)
+        meta = load_meta(year, week) or {"year": year, "week": week}
+        meta.setdefault("kinds", {})[kind] = {"frozen_at": time.time(), "source": source}
+        if per_game:
+            meta["kinds"][kind]["per_game"] = True
+        if lock is not None:
+            meta["lock_ts"] = lock
+        if draft_group_id is not None:
+            meta["draft_group_id"] = draft_group_id
+        mp = os.path.join(week_dir(year, week), "meta.json")
+        with open(mp + suffix, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+        os.replace(mp + suffix, mp)
     return True
 
 
