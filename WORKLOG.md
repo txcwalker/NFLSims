@@ -1,6 +1,24 @@
 # WORKLOG.md
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
-<!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
+<!-- Format: ### [2026-12-08] Handoff from Claude Sonnet 5.5 (site redesign: Shortlist, WAR, Leverage)
+
+- Cut the Shortlist (page, optimizer save buttons, API routes, store and its tests). Saved `shortlist_classic.json` files for weeks 4-6 are kept; nothing reads them.
+- Moved WAR to the analytics site as [War.jsx](frontend_analysis/src/pages/War.jsx). It is hand-typed sample numbers with a banner saying so; no WAR model exists.
+- Tagged Ownership Leverage WIP (nav, home card, page). Open, Cam's direction: ownership should depend on contest size and entry fee; later cut the columns right of Leverage.
+- `frontend/src/pages/InDevelopment.jsx` is now unreachable (no page has `isDevelopment`).
+- Cam's calls recorded in [FUTURE_DEVELOPMENT.md](docs/planning/FUTURE_DEVELOPMENT.md): keep the Shortlist idea, contest-aware ownership in the offseason, WAR moved to start of the 2027 season. Committed, not pushed.
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (site audit fixes 1 and 3: failed loads)
+
+- Removed the placeholder player pool and every mock fallback in [api.js](frontend/src/api.js). A failed week load now shows an error with Retry on every page and disables lineup building in both optimizers.
+- A save that can't be read (backend down or damaged file) is no longer treated as empty: autosave stays off until a Retry works. Also fixed: changing week could save the week-level settings over a save slot.
+- Tested by forcing failures in the browser with writes blocked; new [test_save_unreadable.py](tests/test_save_unreadable.py). The running API needs a restart for the damaged-file part. Committed with the redesign.
+
+---
+
+### [YYYY-MM-DD] Handoff from [Model] -->
 
 
 
@@ -22,7 +40,8 @@
 - Shares for moved and added players are Claude's own small values with `hand_edit=LOCK` in [season_long](data/overrides/2026/season_long): they will NOT follow the weekly blend until unlocked. McLaughlin's old LOCK had held 55% of CLE carries for a player who barely played.
 - Gipson's efficiency (ypc 6.5, yac 5.0, catch .68, adot 6.5) was set in the gitignored roster stores only; the next weekly refresh can overwrite it.
 - QB notice in [dk_roster_check.py](src/data_pipeline/dk_roster_check.py) now ignores practice-squad QBs and says "no injury tag" instead of "None". Test in [test_roster_check_and_ir.py](tests/test_roster_check_and_ir.py).
-- Still held out, not mentioned or left on purpose: Dyami Brown (played wk13, needs Cam's call), Dillon Gabriel, David Sills, Dont'e Thornton, Ja'Tavion Sanders. ETR projections not in yet. Nothing committed.
+- Dyami Brown released from IR on Cam's yes and HOU@WAS resimmed (existing LOCK share kept).
+- Still held out: Dillon Gabriel, David Sills, Dont'e Thornton, Ja'Tavion Sanders. ETR projections not in yet. Nothing committed.
 
 ---
 

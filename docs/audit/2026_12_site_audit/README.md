@@ -1,7 +1,7 @@
 # Site audit, December 2026
 
-Both sites, audited 2026-12-08 on the working copy after PR #4 was merged. Nothing here has been
-fixed. Pick the numbers you want done.
+Both sites, audited 2026-12-08 on the working copy after PR #4 was merged. Findings 1 and 3 were
+fixed the same day; the rest are open. Pick the numbers you want done.
 
 **How to read "evidence":** *seen* = observed in the browser, *measured* = checked against the
 source files, *code* = read in the code but not triggered.
@@ -18,9 +18,9 @@ was written those code changes were **not committed**.
 
 | # | Finding | Evidence | Size |
 |---|---|---|---|
-| 1 | Optimizer shows placeholder players when week data fails to load | seen | medium |
+| 1 | **Fixed.** Optimizer shows placeholder players when week data fails to load | seen | medium |
 | 2 | Game Explorer drops the first game's sim after a week change | seen, weeks 12 and 13 | small |
-| 3 | A failed load can be autosaved over saved optimizer work | code | small |
+| 3 | **Fixed.** A failed load can be autosaved over saved optimizer work | code | small |
 | 4 | Injury Report and roster toggle can hang on "Running..." | code | small |
 | 5 | Game Center "EPA per play" ignores points scored | seen + code | medium |
 | 6 | Rest of Season odds are older than the page says | measured | small |
