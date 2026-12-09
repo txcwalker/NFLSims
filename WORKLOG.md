@@ -9,6 +9,23 @@
 
 ---
 
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (DFS site audit: optimizers)
+
+- Merged the ETR Optimizer and ETR Showdown pages into their base optimizers behind an Our Sims / ETR switch; removed the Classic "Slate Focus" bar and moved Week, Platform and DK Slate into the page header. Frontend only; ETR saves still go to their own store.
+- `frontend_analysis` untouched. "Slate Focus" text still exists on Game Explorer and Slate DFS Summary.
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (week 14 roster-check cleanup)
+
+- Applied Cam's calls on the DK roster check. Moves: Wester BAL->NYG PS, McLaughlin CLE->LAC, Dobbins DEN->JAX, Daniel Jones IND->ATL PS, Kaytron Allen WAS->MIA. Cut: Ke'Shawn Williams, Jauan Jennings, Elijah Mitchell. PS: Cooper Rush (unconfirmed), Terrell Jennings. IR released: Jonathon Brooks, Iosivas, Raheim Sanders, Badie, McMillan. Activated: Skyy Moore, Marvin Harrison, Brevin Jordan, Runyon, Shipley, Demarcus Robinson. Out wk14: Vidal, Barion Brown. Added Gipson (NYG) and Aiyuk (WAS).
+- Shares for moved and added players are Claude's own small values with `hand_edit=LOCK` in [season_long](data/overrides/2026/season_long): they will NOT follow the weekly blend until unlocked. McLaughlin's old LOCK had held 55% of CLE carries for a player who barely played.
+- Gipson's efficiency (ypc 6.5, yac 5.0, catch .68, adot 6.5) was set in the gitignored roster stores only; the next weekly refresh can overwrite it.
+- QB notice in [dk_roster_check.py](src/data_pipeline/dk_roster_check.py) now ignores practice-squad QBs and says "no injury tag" instead of "None". Test in [test_roster_check_and_ir.py](tests/test_roster_check_and_ir.py).
+- Still held out, not mentioned or left on purpose: Dyami Brown (played wk13, needs Cam's call), Dillon Gabriel, David Sills, Dont'e Thornton, Ja'Tavion Sanders. ETR projections not in yet. Nothing committed.
+
+---
+
 ### [2026-12-08] Handoff from Claude Sonnet 5.5 (week 14 data, contest lookup, catch-up PR)
 
 - Both DK optimizers can load a full contest by link or ID once it has left the lobby ([ContestIdLookup.jsx](frontend/src/components/ContestIdLookup.jsx), [dk_scraper.py](src/scrapers/dk_scraper.py), `GET /api/dk/contest_lookup`). Tests added in [test_dk_contest_ledger.py](tests/test_dk_contest_ledger.py). Not tried in the browser or against live DraftKings.
