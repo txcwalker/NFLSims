@@ -2,7 +2,7 @@
 
 Effects are POINTS of score. `margin` effect = points of spread a unit gives its own team vs a league-average replacement (positive = helps that team). `total` effect = change in combined score when the unit is replaced by average (positive = unit raises the total). Defense = trench units only.
 
-League baseline (all units average): margin -0.38 (home field), total 43.9.
+League baseline (all units average): margin -0.49 (home field), total 44.0.
 
 ## MIN @ NE
 Sim margin -8.2 (home-away) / total 44.8  |  Vegas -4.5 / 39.5  |  noise floor +/-0.81 margin, 0.05 total; interaction residual +4.2
@@ -181,26 +181,26 @@ Sim margin +1.0 (home-away) / total 36.4  |  Vegas +3.0 / 41.5  |  noise floor +
 | IND | OL_RUN | -0.14 | -0.11 | -0.13 | +0.02 |
 
 ## HOU @ WAS
-Sim margin -4.2 (home-away) / total 44.5  |  Vegas -2.5 / 44.5  |  noise floor +/-0.21 margin, 0.49 total; interaction residual +6.8
+Sim margin -3.4 (home-away) / total 45.3  |  Vegas -2.5 / 44.5  |  noise floor +/-0.82 margin, 0.63 total; interaction residual +7.0
 
 | Team | Unit | Margin pts | Total pts | Own pts | Opp pts |
 |---|---|---|---|---|---|
-| HOU | QB | +3.23 | -0.00 | +1.61 | -1.62 |
-| HOU | PASS_CATCHERS | +1.53 | +0.19 | +0.86 | -0.67 |
-| HOU | OL_PASS | +1.24 | -0.13 | +0.55 | -0.69 |
-| WAS | DL_PASS | -1.12 | -0.10 | -0.61 | +0.51 |
-| HOU | DL_RUN | +0.98 | -0.41 | +0.28 | -0.70 |
-| WAS | QB | -0.85 | +0.75 | -0.05 | +0.80 |
-| HOU | COACH | +0.83 | -0.07 | +0.38 | -0.45 |
-| WAS | OL_RUN | +0.47 | +0.30 | +0.39 | -0.09 |
-| WAS | RB | -0.39 | +0.53 | +0.07 | +0.46 |
-| WAS | PASS_CATCHERS | -0.38 | +0.31 | -0.04 | +0.35 |
-| WAS | COACH | -0.38 | -0.32 | -0.35 | +0.03 |
-| WAS | DL_RUN | -0.13 | -0.26 | -0.19 | -0.07 |
-| HOU | DL_PASS | +0.11 | -0.38 | -0.13 | -0.25 |
-| HOU | OL_RUN | +0.10 | -0.44 | -0.17 | -0.27 |
-| WAS | OL_PASS | +0.07 | +0.37 | +0.22 | +0.15 |
-| HOU | RB | -0.05 | -0.53 | -0.29 | -0.24 |
+| HOU | QB | +2.75 | +0.93 | +1.84 | -0.91 |
+| HOU | OL_PASS | +1.47 | +0.52 | +1.00 | -0.47 |
+| WAS | QB | -1.08 | +0.40 | -0.34 | +0.74 |
+| HOU | PASS_CATCHERS | +1.03 | +0.76 | +0.90 | -0.13 |
+| HOU | DL_RUN | +0.82 | +0.26 | +0.54 | -0.28 |
+| WAS | COACH | -0.68 | +0.64 | -0.02 | +0.66 |
+| WAS | RB | -0.68 | +0.85 | +0.09 | +0.76 |
+| WAS | DL_PASS | -0.64 | +0.86 | +0.11 | +0.75 |
+| HOU | COACH | +0.55 | +1.10 | +0.83 | +0.28 |
+| WAS | OL_PASS | +0.50 | +0.40 | +0.45 | -0.05 |
+| HOU | OL_RUN | +0.34 | -0.01 | +0.16 | -0.17 |
+| HOU | RB | +0.31 | +0.36 | +0.33 | +0.02 |
+| WAS | OL_RUN | -0.26 | +0.55 | +0.15 | +0.41 |
+| HOU | DL_PASS | -0.06 | +0.35 | +0.15 | +0.21 |
+| WAS | PASS_CATCHERS | +0.05 | +1.01 | +0.53 | +0.48 |
+| WAS | DL_RUN | +0.03 | -0.16 | -0.06 | -0.09 |
 
 ## LAC @ LV
 Sim margin -3.4 (home-away) / total 38.7  |  Vegas +3.0 / 43.5  |  noise floor +/-0.30 margin, 0.32 total; interaction residual -0.3
@@ -338,24 +338,24 @@ Sim margin +3.8 (home-away) / total 44.0  |  Vegas +6.5 / 39.5  |  noise floor +
 
 | Unit | mean abs margin | mean abs total |
 |---|---|---|
-| QB | 2.36 | 0.88 |
-| PASS_CATCHERS | 1.16 | 0.82 |
-| DL_PASS | 1.04 | 0.69 |
-| OL_PASS | 0.93 | 0.44 |
-| DL_RUN | 0.72 | 0.54 |
-| OL_RUN | 0.66 | 0.41 |
-| RB | 0.39 | 0.44 |
-| COACH | 0.30 | 0.53 |
+| QB | 2.35 | 0.90 |
+| PASS_CATCHERS | 1.13 | 0.87 |
+| DL_PASS | 1.02 | 0.71 |
+| OL_PASS | 0.96 | 0.45 |
+| DL_RUN | 0.71 | 0.54 |
+| OL_RUN | 0.66 | 0.40 |
+| RB | 0.41 | 0.45 |
+| COACH | 0.30 | 0.57 |
 
 ## Replacement bias check: mean effect per unit across all teams (should be ~0)
 
 | Unit | mean margin | mean total |
 |---|---|---|
-| COACH | +0.11 | -0.34 |
-| DL_PASS | +0.35 | -0.38 |
-| DL_RUN | -0.00 | -0.09 |
-| OL_PASS | -0.02 | +0.00 |
-| OL_RUN | +0.06 | -0.06 |
-| PASS_CATCHERS | -0.30 | -0.23 |
-| QB | -0.13 | -0.22 |
-| RB | -0.06 | +0.14 |
+| COACH | +0.09 | -0.26 |
+| DL_PASS | +0.36 | -0.33 |
+| DL_RUN | -0.00 | -0.07 |
+| OL_PASS | +0.00 | +0.02 |
+| OL_RUN | +0.04 | -0.04 |
+| PASS_CATCHERS | -0.30 | -0.19 |
+| QB | -0.15 | -0.20 |
+| RB | -0.06 | +0.18 |
