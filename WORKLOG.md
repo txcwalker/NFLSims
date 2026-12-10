@@ -1,6 +1,19 @@
 # WORKLOG.md
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
-<!-- Format: ### [2026-12-10] Handoff from Claude Sonnet 5.5 (Levitan benchmark, season comparison)
+<!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
+
+### [2026-12-10] Handoff from Claude Sonnet 5.5 (Bankroll charts, page hidden from published builds)
+
+- Bankroll page is local only: published builds drop it ([pagesConfig.js](frontend/src/pagesConfig.js), [App.jsx](frontend/src/App.jsx)). Checked with a throwaway production build.
+- Added four charts ([BankrollCharts.jsx](frontend/src/components/BankrollCharts.jsx), [actual_bankroll_charts.py](src/api/actual_bankroll_charts.py)): net P&L over time with the simulated middle-80% range, expected vs actual ROI by contest / format / slate / buy-in, where lineups finished, and where players landed in their projected range. Charts / Contests buttons on the detail view.
+- Added the share of bankroll entered each week to the summary card and weekly table.
+- [lineup_stats.py](src/api/lineup_stats.py) can now return dollars won per sim iteration (`return_payouts`); nothing else calls it with that on.
+- Not done: per-week edge from projections vs results, hit/miss counts (waiting for a few more weeks). Committed, not pushed.
+- Tests: [test_actual_bankroll_charts.py](tests/test_actual_bankroll_charts.py); full suite passed (one test errored once and passed on rerun).
+
+---
+
+### [2026-12-10] Handoff from Claude Sonnet 5.5 (Levitan benchmark, season comparison)
 
 - Added Levitan's weeks 4-9 and 11-13 to [benchmark_cash_lineups.json](data/eval/2026/benchmark_cash_lineups.json) with his head-to-head win rates (week 10 not played). All 12 weeks grade to the scores he posted.
 - New "Season" table on Cash Lineups (`GET /api/eval/cash_season`, `season_row` / `season_totals`): our top, average and best build vs his lineup, per week.
@@ -24,7 +37,32 @@
 
 ---
 
-### [YYYY-MM-DD] Handoff from [Model] -->
+### [2026-12-10] Handoff from Claude Sonnet 5.5 (weekly ETR folders)
+
+- [snapshot_slate_salaries.py](scripts/dfs_ownership/snapshot_slate_salaries.py) now makes `data/etr/week N/{main_slate,TNF,SNF,MNF}/` on every run. Added as C6 in [RUNBOOK.md](RUNBOOK.md) and on the Ops Desk.
+- Week 14 main slate and TNF exports are picked up; SNF and MNF not uploaded yet.
+- Ops Desk A1 command was missing `--blend-mode two-store` (RUNBOOK already had it); added.
+- Not committed.
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (Sim Replays cuts)
+
+- Removed the whole-field columns (fixed by the contest, so projected always equals actual) and the Showdown Field Review section under the table, with `ShowdownFieldEval.jsx` and the `/api/eval/field` and `/api/eval/sim_replay` routes. [eval_field.py](scripts/dfs_ownership/eval_field.py) and [sim_replay_field.py](scripts/dfs_ownership/sim_replay_field.py) stay (other code imports the latter).
+- Seen, not fixed: the contest list took ~6 minutes to load the first time after an API restart.
+- Not committed. Shares `app.py`, `api.js`, `AGENTS.md` and this file with the uncommitted Bankroll work below.
+
+---
+
+### [2026-12-09] Handoff from Claude Sonnet 5.5 (Bankroll restart: actual account)
+
+- New [Bankroll page](frontend/src/pages/Bankroll.jsx) for the real-money account, graded from the DK standings files in `data/dfs_ownership/` ([actual_bankroll.py](src/api/actual_bankroll.py)); counts from week 13. Detail view: All / Classic / Showdown / Battle Royale, week selection, expected vs actual net P&L, ROI, top 1% and top 0.1%.
+- Picking a week lists its contests ([BankrollContests.jsx](frontend/src/components/BankrollContests.jsx)): your lineups with projection, actual score, place, sim ROI and total ownership; players with field ownership, your exposure, leverage, swing and play flags.
+- Fetched week 13 payout tables into the slates' `payouts.json`.
+- Not done: Battle Royale grading (no payout tables), main vs short slate split in the view, goal account. Old paper accounts are off the page; their data and endpoints are untouched. Nothing committed.
+- Tests: [test_actual_bankroll.py](tests/test_actual_bankroll.py).
+
+---
 
 ### [2026-12-08] Handoff from Claude Sonnet 5.5 (contest finishing-place math)
 

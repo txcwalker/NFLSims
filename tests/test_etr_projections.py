@@ -168,3 +168,23 @@ def test_showdown_export_format_ownership_and_classic_skips_it(tmp_path):
     assert "Defense_NE" in got["matches"]
     assert E.build_showdown_payload("BUF", "MIA", pool, etr_dir=str(tmp_path), week=13)["available"] is False
     assert E.select_csv(str(tmp_path), [("BUF", "NE")], {"BUF", "NE"}, 13) is None
+
+
+def test_snapshot_script_creates_etr_week_folders(tmp_path):
+    """The weekly snapshot command makes the ETR drop folders and never touches
+    what is already in them."""
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "snapshot_slate_salaries", os.path.join(root, "scripts", "dfs_ownership", "snapshot_slate_salaries.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    kept = tmp_path / "week 15" / "TNF" / "sd.csv"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("x", encoding="utf-8")
+
+    assert mod.create_etr_folders(15, str(tmp_path)) == ["main_slate", "SNF", "MNF"]
+    assert kept.read_text(encoding="utf-8") == "x"
+    assert mod.create_etr_folders(15, str(tmp_path)) == []
+    assert sorted(os.listdir(tmp_path / "week 15")) == ["MNF", "SNF", "TNF", "main_slate"]

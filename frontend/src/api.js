@@ -540,15 +540,6 @@ export const ApiService = {
     }
   },
 
-  async getFieldEval(slateId) {
-    try {
-      const res = await fetch(`${API_BASE}/eval/field?${new URLSearchParams({ slate_id: slateId })}`);
-      return res.ok ? await res.json() : { rows: [] };
-    } catch {
-      return { rows: [] };
-    }
-  },
-
   async getPaperResults(slateId) {
     try {
       const res = await fetch(`${API_BASE}/eval/paper?${new URLSearchParams({ slate_id: slateId })}`);
@@ -558,19 +549,9 @@ export const ApiService = {
     }
   },
 
-  async getSimReplay(slateId) {
-    try {
-      const res = await fetch(`${API_BASE}/eval/sim_replay?${new URLSearchParams({ slate_id: slateId })}`);
-      return res.ok ? await res.json() : { rows: [] };
-    } catch {
-      return { rows: [] };
-    }
-  },
-
   // ── Contest Replays (see src/api/sim_replay_store.py) -- your own entries,
   // auto-found by DK username in the archived standings CSVs, vs our sim's
-  // projected distribution for that exact lineup. Distinct from getSimReplay
-  // above (which needs a paper-entry flag + a full field rescore).
+  // projected distribution for that exact lineup.
   async listMyContests(year, week) {
     try {
       const params = {};
@@ -777,6 +758,30 @@ export const ApiService = {
   async deleteAccount(accountId) {
     try {
       const res = await fetch(`${API_BASE}/accounts/${accountId}`, { method: 'DELETE' });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+  // The real-money account (actual_bankroll.py). Returns the account payload,
+  // or { loadError }.
+  async getActualBankroll() {
+    return readSaved(`${API_BASE}/bankroll/actual`);
+  },
+  // One week's contests with my lineups and players, or { loadError }.
+  async getActualBankrollWeek(week) {
+    return readSaved(`${API_BASE}/bankroll/actual/week/${week}`);
+  },
+  // Chart figures for a format and comma-separated weeks ('' = all).
+  async getActualBankrollCharts(format, weeks) {
+    return readSaved(`${API_BASE}/bankroll/actual/charts?${new URLSearchParams({ format, weeks })}`);
+  },
+  async setActualStartingBankroll(value) {
+    try {
+      const res = await fetch(`${API_BASE}/bankroll/actual`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ starting_bankroll: value }),
+      });
       return res.ok;
     } catch {
       return false;

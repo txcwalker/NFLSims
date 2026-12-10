@@ -221,6 +221,8 @@ def compute_lineup_field_stats_batch(
     n_bins: int = 40,
     return_ranks: bool = False,
     own_rows=None,
+    return_payouts: bool = False,
+    draw_seed: int = 0,
 ):
     """Score every lineup against the whole field, iteration by iteration.
 
@@ -244,6 +246,11 @@ def compute_lineup_field_stats_batch(
     Output: one dict per lineup (same order): ITM%/Top1%/Top0.1%/EV%, score
     percentiles, expected 1st / top-10 counts and the finish-percentile
     histogram for the "range of outcomes" chart.
+
+    `return_payouts=True` (Bankroll luck range): adds an (n_lineups, n_sims)
+    array of dollars won in each iteration, to measure how widely results swing.
+    Exact fields split ties; sampled fields use the same concrete drawn place as
+    `return_ranks`, so one iteration can win a top prize or nothing.
 
     `return_ranks=True` (portfolio builder): returns `(results, ranks)`, an
     (n_lineups, n_sims) int32 matrix of a concrete finishing place per
@@ -284,7 +291,7 @@ def compute_lineup_field_stats_batch(
     else:
         n_opponents = n_field
         tables = rank_value_tables(n_field, total_entries, payout_structure, entry_fee,
-                                   paying_positions, rank_grid=512 if return_ranks else 0)
+                                   paying_positions, rank_grid=512 if return_ranks or return_payouts else 0)
 
     # Running totals, so "average over the places a tie covers" is one subtraction.
     cumulative = {name: np.concatenate([[0.0], np.cumsum(tables[name], dtype=np.float64)])
@@ -292,12 +299,23 @@ def compute_lineup_field_stats_batch(
     cash_percentile = round((1 - paying_positions / max(total_entries, 1)) * 100, 2)
 
     results = []
+    payouts = np.zeros((n_lineups, n_sims), dtype=np.float32) if return_payouts else None
+    if return_payouts and own_rows is None:
+        # A different `draw_seed` per contest keeps one contest's field-sampling
+        # luck independent of another's when their payouts are added up.
+        draw = np.random.default_rng(draw_seed).integers(0, tables['ranks'].shape[1], n_sims)
+        by_place = _payout_by_rank(payout_structure, entry_fee, total_entries, paying_positions,
+                                   max(int(total_entries), int(tables['ranks'].max())))
     for j in range(n_lineups):
         lineup_draws = lineup_matrix[j]
         start, stop = above[j], above[j] + tied[j] + 1
         per_run = {name: (c[stop] - c[start]) / (stop - start) for name, c in cumulative.items()}
         # % of the field this lineup beats in that same iteration (a tie is half).
         percentile = (n_opponents - above[j] - tied[j] / 2.0) / max(n_opponents, 1) * 100.0
+
+        if return_payouts:
+            payouts[j] = (per_run['ev'] if own_rows is not None
+                          else by_place[tables['ranks'][above[j] + tied[j] // 2, draw] - 1])
 
         ev_dollars = float(np.mean(per_run['ev']))
         counts, edges = np.histogram(percentile, bins=n_bins, range=(0, 100))
@@ -325,6 +343,8 @@ def compute_lineup_field_stats_batch(
             },
         })
 
+    if return_payouts:
+        return results, payouts
     if not return_ranks:
         return results
     middle = above + tied // 2

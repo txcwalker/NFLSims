@@ -57,6 +57,7 @@ from src.api import workspace_store
 from src.api import paper_store
 from src.api import sim_replay_store
 from src.api import account_store
+from src.api import actual_bankroll, actual_bankroll_charts
 from src.api import cash_pool_store
 from src.api import week_freeze
 from src.api import injury_report_job
@@ -2819,6 +2820,34 @@ def delete_account(account_id: str):
     return {"deleted": account_store.delete_account(account_id)}
 
 
+@app.get("/api/bankroll/actual")
+def get_actual_bankroll():
+    """The real-money account, graded from the standings files -- see
+    actual_bankroll.py. The first call after new files can take a minute."""
+    return actual_bankroll.load_account()
+
+
+@app.get("/api/bankroll/actual/week/{week}")
+def get_actual_bankroll_week(week: int):
+    """That week's contests with my lineups, ownership and leverage."""
+    return actual_bankroll.load_week(week)
+
+
+@app.get("/api/bankroll/actual/charts")
+def get_actual_bankroll_charts(format: str = "all", weeks: str = ""):
+    """Chart figures for a format and a comma-separated list of weeks."""
+    picked = [int(w) for w in weeks.split(",") if w.strip().isdigit()]
+    return actual_bankroll_charts.load_charts(format, picked)
+
+
+@app.patch("/api/bankroll/actual")
+def patch_actual_bankroll(patch: Dict[str, Any] = Body(...)):
+    try:
+        return actual_bankroll.save_starting_bankroll(patch.get("starting_bankroll"))
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.get("/api/bankroll")
 def get_bankroll():
     """Per-account roll-up across every week: cost (entry_fee x lineups,
@@ -3234,31 +3263,12 @@ def _read_parquet_rows(rel_path: str, slate_id: Optional[str] = None) -> list:
     return df.replace({np.nan: None}).to_dict("records")
 
 
-@app.get("/api/eval/field")
-def get_field_eval(slate_id: Optional[str] = None):
-    """Field analysis for settled contests -- see scripts/dfs_ownership/eval_field.py
-    (winner, percentile score cutoffs, hindsight-optimal lineup, top-finisher
-    ownership profile). Offline-built; empty until that script has run."""
-    return {"rows": _read_parquet_rows("field_eval.parquet", slate_id)}
-
-
 @app.get("/api/eval/paper")
 def get_paper_eval(slate_id: Optional[str] = None):
     """Settled paper-trade results -- see scripts/dfs_ownership/score_paper_entries.py
     (predicted vs actual score/ownership/rank for lineups you flagged as
     "actually entering"). Offline-built; empty until that script has run."""
     return {"rows": _read_parquet_rows("paper_results.parquet", slate_id)}
-
-
-@app.get("/api/eval/sim_replay")
-def get_sim_replay_eval(slate_id: Optional[str] = None):
-    """Post-lock sim replay -- see scripts/dfs_ownership/sim_replay_field.py
-    (real field lineups from a settled contest, rescored under OUR own
-    week's simulations instead of the real result, for every entry flagged
-    "actually entering"). Answers "how would this lineup have done against
-    the real field if our model were reality", not "how did it actually do"
-    (that's /api/eval/paper). Offline-built; empty until that script has run."""
-    return {"rows": _read_parquet_rows("sim_replay.parquet", slate_id)}
 
 
 _GAME_LINES_EVAL_CACHE: Dict[Any, Any] = {}
@@ -3748,14 +3758,12 @@ def get_polymarket_props(week: Optional[int] = None, year: int = 2026, refresh: 
 
 # -------------------------------------------------------------------------
 # SIM REPLAYS (2026-09-15) -- "how did MY submitted lineups do against what
-# our sim projected for them." NOT the same thing as /api/eval/sim_replay
-# above (that one rescores an entire real field with our sim, and needs a
-# paper_entries.json flag beforehand). This is simpler and needs neither:
-# it reads your own rows straight out of the archived standings CSVs
-# (matched by EntryName, see src/api/sim_replay_store.py), which already
-# carry both your real lineup and its real scored Points, then compares
-# each entry against our sim's own projected distribution for that exact
-# lineup. Configure your DK username(s) in data/dfs_ownership/config.json.
+# our sim projected for them." It reads your own rows straight out of the
+# archived standings CSVs (matched by EntryName, see
+# src/api/sim_replay_store.py), which already carry both your real lineup and
+# its real scored Points, then compares each entry against our sim's own
+# projected distribution for that exact lineup. Configure your DK username(s)
+# in data/dfs_ownership/config.json.
 # -------------------------------------------------------------------------
 @app.get("/api/sim_replay/contests")
 def list_sim_replay_contests(year: Optional[int] = None, week: Optional[int] = None):

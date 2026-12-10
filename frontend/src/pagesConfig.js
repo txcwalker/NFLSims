@@ -1,4 +1,7 @@
 // src/pagesConfig.js
+// A page wrapped in `...(import.meta.env.DEV ? [ ... ] : [])` exists only when you
+// run the site yourself (npm run dev); published builds (npm run build) drop it:
+// no nav link, no home card, no route.
 export const PAGES = [
   {
     id: 'home',
@@ -124,14 +127,16 @@ export const PAGES = [
     icon: '🔁',
     description: 'Pick a contest you actually entered and see your submitted lineup(s) -- real points and rank -- next to our sim\'s own pre-game projected distribution for that exact lineup. Also holds each showdown game\'s field analysis and field sim replay.'
   },
-  {
-    id: 'bankroll',
-    label: 'Bankroll',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '🏦',
-    description: 'Bankroll tracking across every paper and real account -- cost, settled winnings, net P&L, and ROI rolled up from the Builds tagged to each.'
-  },
+  ...(import.meta.env.DEV ? [
+    {
+      id: 'bankroll',
+      label: 'Bankroll',
+      showInNavbar: true,
+      category: 'tool',
+      icon: '🏦',
+      description: 'Real-money bankroll from your DraftKings contest standings: net P&L, ROI and top-finish rates by week, expected vs actual, for Classic and Showdown.'
+    }
+  ] : []),
   {
     id: 'cash_lineups',
     label: 'Cash Lineups',

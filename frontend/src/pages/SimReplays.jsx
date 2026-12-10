@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ApiService } from '../api';
 import LineupHistogramModal from '../components/LineupHistogramModal';
-import ShowdownFieldEval from '../components/ShowdownFieldEval';
 
 // ─── Shared visual language (matches Optimizer.jsx / ShowdownOptimizer.jsx / Bankroll.jsx) ──
 const cardStyle = { background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-glass)', borderRadius: '14px', padding: '16px' };
@@ -67,7 +66,7 @@ function fmtMoney(v) {
 }
 
 /**
- * Projected-vs-realized roll-up for one group of lineups (mine, or the field).
+ * Projected-vs-realized roll-up for a group of lineups (your entries).
  * Inputs:  rows -- field_stats entries (ev_pct/itm_pct/top1_pct/top01_pct
  *          projected; actual_roi_pct/cashed/top1_hit/top01_hit realized, see
  *          sim_replay_store._compute_contest_field_stats), entryFee (number).
@@ -99,66 +98,50 @@ function summarizeGroup(rows, entryFee) {
 }
 
 /**
- * "How did these lineups do vs what we projected" panel: one column pair
- * (Projected | Actual) per group; rows = ROI, then Cash / Top 1% / Top 0.1%.
- * Inputs: groups -- [{ title, note?, summary (summarizeGroup output or null) }].
- * Output: JSX card (null if every group is empty).
+ * "How did my lineups do vs what we projected" panel: Projected | Actual
+ * columns; rows = ROI, then Cash / Top 1% / Top 0.1%.
+ * There is deliberately no whole-field column: across a whole field every one
+ * of these is fixed by the contest itself (share paid, 1%, DK's rake), so the
+ * projected and actual values could only ever match.
+ * Inputs: summary -- summarizeGroup output, or null.
+ * Output: JSX card (null when there is nothing to summarize).
  */
-function ProjectedVsActual({ groups }) {
+function ProjectedVsActual({ summary }) {
   const cell = { padding: '5px 10px', whiteSpace: 'nowrap' };
-  const divider = { borderLeft: '1px solid rgba(255,255,255,0.08)' };
-  const shown = groups.filter(g => g.summary);
-  if (!shown.length) return null;
-  const rateLabels = shown[0].summary.rates.map(r => r.label);
+  if (!summary) return null;
   return (
     <div style={{ ...cardStyle, marginBottom: '18px' }}>
-      <div style={{ fontWeight: 700, color: 'var(--text-white)', marginBottom: '8px', fontSize: '0.9rem' }}>Projected vs Actual</div>
+      <div style={{ fontWeight: 700, color: 'var(--text-white)', marginBottom: '8px', fontSize: '0.9rem' }}>
+        My entries: projected vs actual <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>· {fmtInt(summary.n)} {summary.n === 1 ? 'lineup' : 'lineups'}</span>
+      </div>
       <div className="table-container" style={{ overflowX: 'auto' }}>
         <table style={{ fontSize: '0.8rem' }}>
           <thead>
-            <tr style={{ textAlign: 'left' }}>
-              <th style={cell} />
-              {shown.map(g => (
-                <th key={g.title} colSpan={2} style={{ ...cell, ...divider }}>
-                  {g.title} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>· {fmtInt(g.summary.n)} lineups</span>
-                  {g.note && <div style={{ fontSize: '0.66rem', color: '#f59e0b', fontWeight: 400 }}>{g.note}</div>}
-                </th>
-              ))}
-            </tr>
             <tr style={{ textAlign: 'left', fontSize: '0.68rem', color: 'var(--text-muted)' }}>
               <th style={cell} />
-              {shown.flatMap(g => [
-                <th key={`${g.title}-p`} style={{ ...cell, ...divider }}>Projected</th>,
-                <th key={`${g.title}-a`} style={cell}>Actual</th>,
-              ])}
+              <th style={cell}>Projected</th>
+              <th style={cell}>Actual</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td style={{ ...cell, color: 'var(--text-muted)' }}>ROI</td>
-              {shown.flatMap(g => [
-                <td key={`${g.title}-p`} style={{ ...cell, ...divider, color: evColor(g.summary.simRoi) }}>
-                  {fmtRoi(g.summary.simRoi)} <span style={{ color: 'var(--text-muted)' }}>({fmtMoney(g.summary.simNet)})</span>
-                </td>,
-                <td key={`${g.title}-a`} style={{ ...cell, fontWeight: 700, color: evColor(g.summary.actualRoi) }}>
-                  {fmtRoi(g.summary.actualRoi)} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({fmtMoney(g.summary.actualNet)})</span>
-                </td>,
-              ])}
+              <td style={{ ...cell, color: evColor(summary.simRoi) }}>
+                {fmtRoi(summary.simRoi)} <span style={{ color: 'var(--text-muted)' }}>({fmtMoney(summary.simNet)})</span>
+              </td>
+              <td style={{ ...cell, fontWeight: 700, color: evColor(summary.actualRoi) }}>
+                {fmtRoi(summary.actualRoi)} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({fmtMoney(summary.actualNet)})</span>
+              </td>
             </tr>
-            {rateLabels.map((label, ri) => (
-              <tr key={label}>
-                <td style={{ ...cell, color: 'var(--text-muted)' }}>{label}</td>
-                {shown.flatMap(g => {
-                  const r = g.summary.rates[ri];
-                  return [
-                    <td key={`${g.title}-p`} style={{ ...cell, ...divider }}>
-                      {fmt(r.projPct, 2)}% <span style={{ color: 'var(--text-muted)' }}>({fmt(r.projCount, 1)} exp)</span>
-                    </td>,
-                    <td key={`${g.title}-a`} style={{ ...cell, fontWeight: 700 }}>
-                      {fmt(r.actPct, 2)}% <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({fmtInt(r.actCount)})</span>
-                    </td>,
-                  ];
-                })}
+            {summary.rates.map(r => (
+              <tr key={r.label}>
+                <td style={{ ...cell, color: 'var(--text-muted)' }}>{r.label}</td>
+                <td style={cell}>
+                  {fmt(r.projPct, 2)}% <span style={{ color: 'var(--text-muted)' }}>({fmt(r.projCount, 1)} exp)</span>
+                </td>
+                <td style={{ ...cell, fontWeight: 700 }}>
+                  {fmt(r.actPct, 2)}% <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({fmtInt(r.actCount)})</span>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -179,16 +162,11 @@ function ProjectedVsActual({ groups }) {
  * OUR sim against the REAL field's real rosters (not a synthetic one) -- same
  * Sim ROI/Cash Rate/Ceiling/Top1%/histogram treatment the live optimizer
  * already gives freshly-generated lineups (LineupHistogramModal), just
- * applied to real submitted lineups instead. Distinct from the field "Sim
- * Replay" table in ShowdownFieldEval (bottom of this page, moved here from the
- * old Evaluation tab 2026-09-29), which needs a paper-entry flag and a
- * different (percentile-only) computation.
+ * applied to real submitted lineups instead.
  *
- * Inputs (props, from App.jsx -- only forwarded to ShowdownFieldEval):
- *   games, allSimResults, selectedWeek, weeks, setSelectedWeek -- the app-wide
- *   week's schedule + sims and the week picker's state.
+ * Inputs: none -- the contest picker lists every week on its own.
  */
-export default function SimReplays({ games = [], allSimResults = {}, selectedWeek, weeks = [], setSelectedWeek }) {
+export default function SimReplays() {
   const [contests, setContests] = useState([]);
   const [loadingContests, setLoadingContests] = useState(true);
   const [selectedKey, setSelectedKey] = useState('');
@@ -253,18 +231,10 @@ export default function SimReplays({ games = [], allSimResults = {}, selectedWee
   // entry against the whole real field, so no number changes with it.
   const visibleEntries = useMemo(() => (mineOnly ? entries.filter(e => e.is_mine) : entries), [entries, mineOnly]);
 
-  const summaryGroups = useMemo(() => {
-    const fee = meta?.entryFee || 0;
-    const wholeField = Number(meta?.topPct) >= 100;
-    return [
-      { title: 'My entries', summary: summarizeGroup(entries.filter(e => e.is_mine), fee) },
-      {
-        title: wholeField ? 'Whole field' : `Shown lineups (top ${meta?.topPct}% + mine)`,
-        note: wholeField ? null : 'Not the whole field -- set Top % of field to 100 for a fair baseline',
-        summary: summarizeGroup(entries, fee),
-      },
-    ];
-  }, [entries, meta]);
+  const mySummary = useMemo(
+    () => summarizeGroup(entries.filter(e => e.is_mine), meta?.entryFee || 0),
+    [entries, meta],
+  );
 
   const sortedEntries = useMemo(() => {
     const arr = [...visibleEntries];
@@ -362,7 +332,7 @@ export default function SimReplays({ games = [], allSimResults = {}, selectedWee
         <div style={{ ...cardStyle, textAlign: 'center', color: '#ef4444', padding: '40px' }}>{error}</div>
       ) : (
         <>
-        <ProjectedVsActual groups={summaryGroups} />
+        <ProjectedVsActual summary={mySummary} />
         <div style={cardStyle}>
           <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '0 0 10px 0' }}>
             Your entries (highlighted){Number(topPct) >= 100 ? ' plus the whole field' : ` plus the real top ${topPct}% of the field`} — every real submitted
@@ -448,9 +418,6 @@ export default function SimReplays({ games = [], allSimResults = {}, selectedWee
         </div>
         </>
       )}
-
-      <ShowdownFieldEval games={games} allSimResults={allSimResults} selectedWeek={selectedWeek}
-        weeks={weeks} setSelectedWeek={setSelectedWeek} />
 
       {modalLineup && <LineupHistogramModal lineup={modalLineup} onClose={() => setModalLineup(null)} />}
     </div>

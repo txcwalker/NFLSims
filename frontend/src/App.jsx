@@ -428,8 +428,7 @@ export default function App() {
         );
       case 'sim_replays':
         return (
-          <SimReplays games={games} allSimResults={allSimResults} selectedWeek={selectedWeek}
-            weeks={weeks} setSelectedWeek={setSelectedWeek} />
+          <SimReplays />
         );
       case 'slate_leaders':
         return <SlateLeaders />;
@@ -445,7 +444,8 @@ export default function App() {
           />
         );
       case 'bankroll':
-        return <Bankroll />;
+        // Local only (see pagesConfig): published builds drop the page entirely.
+        return import.meta.env.DEV ? <Bankroll /> : null;
       case 'leverage':
         return (
           <Leverage
