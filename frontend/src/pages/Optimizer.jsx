@@ -4,9 +4,10 @@ import { fmtSpreadNum } from '../bettingLines';
 import SlotSwitcher from '../components/SlotSwitcher';
 import ContestIdLookup from '../components/ContestIdLookup';
 import ClassicLineupAnalysis from '../components/ClassicLineupAnalysis';
+import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
 import {
   TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, labelStyle, sectionTitleStyle, pillBtnBase,
-  buildPlayerPool, applyEtrProjections, exportSummaryCSV, exportDkUploadCSV, slimLineup,
+  buildPlayerPool, applyEtrProjections, exportSummaryCSV, exportDkUploadCSV,
 } from '../optimizerShared';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 
@@ -760,7 +761,6 @@ export default function Optimizer({
   setOptimizerLineups,
   optimizerSettings,
   setOptimizerSettings,
-  setCurrentPage,
   dkSlates = [],
   selectedDraftGroupId = null,
   setSelectedDraftGroupId = () => {},
@@ -768,6 +768,7 @@ export default function Optimizer({
   // 'sim' (default) or 'etr': ETR mode swaps the projections for ETR's (mean + ceiling),
   // DK only, and keeps its own saved state/builds/save slots (store variant 'etr').
   projectionSource = 'sim',
+  setProjectionSource = () => {},
 }) {
   const isEtr = projectionSource === 'etr';
   const VARIANT = isEtr ? 'etr' : '';
@@ -813,10 +814,8 @@ export default function Optimizer({
   );
 
   useEffect(() => {
-    const wpList = Array.isArray(weekProjections) ? weekProjections : (weekProjections?.players || []);
-    if (wpList.length > 0 || Object.keys(allSimResults || {}).length > 0) {
-      setSimPool(buildPlayerPool(weekProjections, allSimResults, games, slateTeams));
-    }
+    // Rebuilt even when empty, so a failed week never keeps the last week's players.
+    setSimPool(buildPlayerPool(weekProjections, allSimResults, games, slateTeams));
   }, [weekProjections, allSimResults, games, slateTeams]);
 
   // ETR mode: fetch this week's ETR projections, then overlay them on the sim pool
@@ -1011,10 +1010,19 @@ export default function Optimizer({
   // build's (a new Optimize/Lab run, or switching save slots).
   const [restoredBuild, setRestoredBuild] = useState(null);
 
+  // Set when this week's saved state couldn't be read. hydratingRef stays true
+  // then, so the autosave below can't write defaults over what's on disk.
+  const [stateError, setStateError] = useState(null);
+  const [stateRetryTick, setStateRetryTick] = useState(0);
+
   useEffect(() => {
     if (!Number.isInteger(selectedWeek) || selectedWeek < 1 || selectedWeek > 22) return;
     let cancelled = false;
     hydratingRef.current = true;
+    // Hold the save slot until this week's state has landed, so the slot loads
+    // second (as on first mount) and isn't overwritten by the week-level state.
+    setWeekHydrated(false);
+    setStateError(null);
     setSaveStatus('idle');
     setLabRows([emptyLabRow()]); setLabOpen(false); setLabError('');
 
@@ -1031,12 +1039,13 @@ export default function Optimizer({
 
     ApiService.getOptimizerState(selectedWeek, OPTIMIZER_SEASON, VARIANT).then(st => {
       if (cancelled) return;
-      const nextOverlay = st && st.overlay ? st.overlay : emptyOverlay();
-      const nextAutosave = st && st.prefs && st.prefs.autosaveBuilds != null ? !!st.prefs.autosaveBuilds : true;
+      if (st.loadError) { setStateError(st.loadError); return; }
+      const nextOverlay = st.overlay ? st.overlay : emptyOverlay();
+      const nextAutosave = st.prefs && st.prefs.autosaveBuilds != null ? !!st.prefs.autosaveBuilds : true;
       setOverlay(nextOverlay);
       setAutosaveBuilds(nextAutosave);
       setSettings(prev => {
-        const merged = st && st.settings ? { ...prev, ...st.settings } : prev;
+        const merged = st.settings ? { ...prev, ...st.settings } : prev;
         const slate = { draft_group_id: selectedDraftGroupId, platform: merged.platform };
         savedBaselineRef.current = canonState(merged, nextOverlay, slate, { autosaveBuilds: nextAutosave });
         return merged;
@@ -1051,7 +1060,7 @@ export default function Optimizer({
       lastBuildHashRef.current = bs[0] ? bs[0].inputs_hash ?? null : null;
     });
     return () => { cancelled = true; };
-  }, [selectedWeek]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedWeek, stateRetryTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const slate = { draft_group_id: selectedDraftGroupId, platform: settings.platform };
@@ -1508,10 +1517,8 @@ export default function Optimizer({
           label: r.label?.trim() || `Lab lineup ${r.i + 1}`,
         })),
       });
-      // ApiService.optimizeLineups falls back to a random mock lineup set if
-      // the request fails (`!res.ok` after retries) -- mock responses never
-      // carry `mode`, so this also catches "the backend rejected the lab
-      // lineups" (e.g. a bad name) instead of silently showing fake ones.
+      // null = the request failed (backend down, or it rejected the lab
+      // lineups, e.g. a bad name).
       if (!res || !res.lineups || res.mode !== 'manual') {
         setLabError('Backend rejected the request or is unreachable — check the console / that it\'s running.');
         return;
@@ -1592,15 +1599,6 @@ export default function Optimizer({
     const hash = inputsFingerprint(settings, overlay, slate, { autosaveBuilds });
     await saveBuild(lastResult, hash, slate, 'manual');
     setBuildToast('Build saved');
-  };
-
-  // Send lineups to this week's Shortlist (data/optimizer/.../shortlist_classic.json).
-  // Duplicates (same players + slots) are skipped server-side.
-  const saveToShortlist = async (lus) => {
-    if (!lus || !lus.length) return;
-    const res = await ApiService.addToShortlist(selectedWeek, lus.map(slimLineup), 'classic');
-    if (!res) { setBuildToast('Could not save to shortlist (backend unreachable)'); return; }
-    setBuildToast(`Shortlist: +${res.added} saved${res.duplicates ? `, ${res.duplicates} already there` : ''} (${res.lineups.length} total)`);
   };
 
   const patchBuildRow = async (buildId, patch) => {
@@ -1684,98 +1682,82 @@ export default function Optimizer({
     // ── Wide container: override App's 1280px max-width for the optimizer
     <div style={{ flexGrow: 1, paddingBottom: '20px', width: '100%' }}>
 
-      {/* ── Control Bar */}
-      <div className="glass-panel flex-between" style={{
-        marginBottom: '20px',
-        padding: '12px 20px',
-        borderRadius: '12px',
-        border: '1px solid var(--border-glass)',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '15px'
-      }}>
-        {/* Slate selections */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Slate Focus:</span>
-            <div className="slate-selector">
-              <button className="slate-btn active">Traditional Multi-Game</button>
-              <button className="slate-btn" style={{ cursor: 'pointer' }}
-                onClick={() => setCurrentPage && setCurrentPage(isEtr ? 'showdown_optimizer_etr' : 'showdown_optimizer')}
-                title="Open the single-game Showdown optimizer">Showdown Single-Game ✧</button>
-            </div>
-          </div>
-          {weeks.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Week:</span>
-              <select
-                value={selectedWeek}
-                onChange={e => setSelectedWeek(Number(e.target.value))}
-                title="Each week has its own saved settings, projection adjustments and (Phase 3) builds"
-                style={{ ...pillBtnBase, padding: '6px 10px', cursor: 'pointer', background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)' }}
-              >
-                {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}
-              </select>
-            </div>
-          )}
-        </div>
-
-        {/* Platform -- an earlier, page-level choice than the in-Settings
-            contest numbers: it decides which pool/salary cap/scoring loads
-            at all, so it belongs up here rather than behind a Settings click. */}
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <span style={{fontWeight: 700, color: 'var(--text-white)', marginRight: '10px'}}>Platform:</span>
-          <div style={{ display: 'flex', gap: '6px' }}>
-            {(isEtr ? ['DK'] : ['DK', 'FD']).map(plat => (
-              <button key={plat}
-                onClick={() => setSettings(s => ({ ...s, platform: plat }))}
-                style={{
-                  ...pillBtnBase,
-                  background: settings.platform === plat ? 'rgba(0,242,254,0.15)' : 'rgba(255,255,255,0.04)',
-                  color: settings.platform === plat ? 'var(--accent-primary)' : 'var(--text-white)',
-                  borderColor: settings.platform === plat ? 'rgba(0,242,254,0.4)' : 'rgba(255,255,255,0.1)',
-                  padding: '6px 14px', cursor: 'pointer',
-                }}
-              >{plat}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* ── Page Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
         <div>
-          <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>{isEtr ? '⚡ ETR Optimizer' : '⚡ DFS Optimizer'}</h1>
-          <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-            Multi-Game Slate · DraftKings Traditional{isEtr ? ' · ETR projections' : ''}
-          </p>
-          {dkSlates.length > 0 && (
-            <div style={{ marginTop: '8px', maxWidth: '260px' }}>
-              <label style={labelStyle}>DK Slate</label>
-              <select
-                style={inputStyle}
-                value={selectedDraftGroupId ?? ''}
-                onChange={e => setSelectedDraftGroupId(e.target.value ? Number(e.target.value) : null)}
-              >
-                {dkSlates.map(s => (
-                  <option key={s.draft_group_id} value={s.draft_group_id}>
-                    {s.label}{s.contest_count != null ? ` (${s.contest_count} contest${s.contest_count === 1 ? '' : 's'})` : ''}
-                  </option>
-                ))}
-              </select>
-              {slateNote && (
-                <div style={{ fontSize: '0.7rem', color: slateNote.warn ? '#f59e0b' : 'var(--text-muted)', marginTop: '3px' }}>
-                  {slateNote.text}
-                </div>
-              )}
+          <h1 style={{ marginBottom: '8px', fontSize: '1.6rem' }}>⚡ DFS Optimizer</h1>
+
+          {/* What loads: week, platform, projections and DK slate decide the
+              pool itself, so they sit above everything that works on it. */}
+          <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+            {weeks.length > 0 && (
+              <div>
+                <label style={labelStyle}>Week</label>
+                <select
+                  value={selectedWeek}
+                  onChange={e => setSelectedWeek(Number(e.target.value))}
+                  title="Each week has its own saved settings, projection adjustments and builds"
+                  style={{ ...inputStyle, width: 'auto', cursor: 'pointer' }}
+                >
+                  {weeks.map(w => <option key={w} value={w}>Week {w}</option>)}
+                </select>
+              </div>
+            )}
+            <div>
+              <span style={labelStyle}>Platform</span>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {['DK', 'FD'].map(plat => {
+                  const unavailable = isEtr && plat === 'FD';
+                  return (
+                    <button key={plat}
+                      onClick={() => setSettings(s => ({ ...s, platform: plat }))}
+                      disabled={unavailable}
+                      title={unavailable ? 'ETR projections are DraftKings only' : undefined}
+                      style={{
+                        ...pillBtnBase,
+                        background: settings.platform === plat ? 'rgba(0,242,254,0.15)' : 'rgba(255,255,255,0.04)',
+                        color: settings.platform === plat ? 'var(--accent-primary)' : 'var(--text-white)',
+                        borderColor: settings.platform === plat ? 'rgba(0,242,254,0.4)' : 'rgba(255,255,255,0.1)',
+                        padding: '6px 14px',
+                        cursor: unavailable ? 'not-allowed' : 'pointer',
+                        opacity: unavailable ? 0.4 : 1,
+                      }}
+                    >{plat}</button>
+                  );
+                })}
+              </div>
             </div>
-          )}
+            <div>
+              <span style={labelStyle}>Projections</span>
+              <ProjectionSourceToggle value={projectionSource} onChange={setProjectionSource} disabled={isOptimizing} />
+            </div>
+            {dkSlates.length > 0 && (
+              <div style={{ width: '260px' }}>
+                <label style={labelStyle}>DK Slate</label>
+                <select
+                  style={inputStyle}
+                  value={selectedDraftGroupId ?? ''}
+                  onChange={e => setSelectedDraftGroupId(e.target.value ? Number(e.target.value) : null)}
+                >
+                  {dkSlates.map(s => (
+                    <option key={s.draft_group_id} value={s.draft_group_id}>
+                      {s.label}{s.contest_count != null ? ` (${s.contest_count} contest${s.contest_count === 1 ? '' : 's'})` : ''}
+                    </option>
+                  ))}
+                </select>
+                {slateNote && (
+                  <div style={{ fontSize: '0.7rem', color: slateNote.warn ? '#f59e0b' : 'var(--text-muted)', marginTop: '3px' }}>
+                    {slateNote.text}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           {classicSlateKey && (
             <div style={{ marginTop: '8px' }}>
               <SlotSwitcher slots={classicWorkspace.slots} active={classicWorkspace.active} saveStatus={classicWorkspace.saveStatus}
-                onSwitch={classicWorkspace.switchSlot} onRename={classicWorkspace.renameSlot} onClear={classicWorkspace.clearSlot} />
+                onSwitch={classicWorkspace.switchSlot} onRename={classicWorkspace.renameSlot} onClear={classicWorkspace.clearSlot}
+                loadError={classicWorkspace.loadError} onRetry={classicWorkspace.retryLoad} />
             </div>
           )}
         </div>
@@ -1874,7 +1856,21 @@ export default function Optimizer({
         </div>
       </div>
 
-      {isEtr && <EtrBanner etr={etr} week={selectedWeek} onReload={() => setEtrReloadTick(t => t + 1)} />}
+      {stateError && (
+        <div role="alert" style={{
+          background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.45)', borderRadius: '10px',
+          padding: '10px 16px', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '12px',
+          flexWrap: 'wrap', fontSize: '0.82rem', color: '#ef4444',
+        }}>
+          <span>⚠ Couldn’t load your saved Week {selectedWeek} settings and adjustments, so nothing is being saved. {stateError}</span>
+          <button onClick={() => setStateRetryTick(t => t + 1)} style={{
+            padding: '5px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700,
+            border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.15)', color: '#ef4444',
+          }}>Retry</button>
+        </div>
+      )}
+
+      {isEtr && !slateLoad.failed && <EtrBanner etr={etr} week={selectedWeek} onReload={() => setEtrReloadTick(t => t + 1)} />}
 
       {/* ── Progress text */}
       {optimizeProgress && (
@@ -1884,13 +1880,13 @@ export default function Optimizer({
       )}
 
       {/* ── No sim data banner */}
-      {!hasSimData && (
+      {!hasSimData && slateLoad.status === 'ready' && !slateLoad.failed && (
         <div style={{
           background: 'rgba(245,197,66,0.1)', border: '1px solid rgba(245,197,66,0.3)',
           borderRadius: '10px', padding: '10px 16px', marginBottom: '12px',
           display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.82rem', color: '#f5c542',
         }}>
-          ⚠️ Running on baseline projections — run simulations on the Game Explorer page for enhanced percentile data.
+          ⚠️ No players to show — Week {selectedWeek} has no simulations yet. Run them on the Game Explorer page.
         </div>
       )}
 
@@ -2401,20 +2397,13 @@ export default function Optimizer({
             salaryCap={salaryCap}
             resultsMode={resultsMode}
             autoExpandFirst={resultsMode === 'lab'}
-            rowActionHeader="Short"
-            rowAction={(lu) => (
-              <button onClick={() => saveToShortlist([lu])} title="Save this lineup to the Shortlist" style={{
-                border: '1px solid rgba(34,197,94,0.3)', background: 'rgba(34,197,94,0.08)', color: '#22c55e',
-                borderRadius: '6px', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 700, padding: '2px 7px',
-              }}>＋</button>
-            )}
             isLocked={(p) => !!overlay.players[`${p.name}_${p.team}`]?.locked}
             subtitleExtra={restoredBuild && (
               <span style={{ marginLeft: '8px', color: 'var(--accent-primary)' }}>
                 · viewing a saved build{restoredBuild.label ? ` "${restoredBuild.label}"` : ''}
               </span>
             )}
-            headerActions={({ sortedLineups, displayedLineups }) => (
+            headerActions={({ sortedLineups }) => (
               <>
                 {restoredBuild && (
                   <button onClick={restoreBuildSettings} title="Load this build's settings & projection adjustments as a checkpoint -- your current settings/overlay will be replaced" style={{
@@ -2423,11 +2412,6 @@ export default function Optimizer({
                     fontWeight: 600, fontSize: '0.82rem',
                   }}>↺ Restore Settings/Overlay</button>
                 )}
-                <button onClick={() => saveToShortlist(displayedLineups)} title="Save every lineup currently shown (respects the exposure filter) to this week's Shortlist" style={{
-                  padding: '7px 14px', background: 'rgba(34,197,94,0.1)', color: '#22c55e',
-                  border: '1px solid rgba(34,197,94,0.3)', borderRadius: '8px', cursor: 'pointer',
-                  fontWeight: 600, fontSize: '0.82rem',
-                }}>＋ Save {displayedLineups.length === sortedLineups.length ? 'all' : `${displayedLineups.length} shown`} to Shortlist</button>
                 <button onClick={() => exportSummaryCSV(sortedLineups)} title="Human-readable summary -- not accepted by DK's upload form" style={{
                   padding: '7px 14px', background: 'rgba(255,255,255,0.04)', color: 'var(--text-muted)',
                   border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', cursor: 'pointer',

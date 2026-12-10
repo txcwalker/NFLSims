@@ -29,6 +29,7 @@ import pulp
 from typing import Dict, List, Any, Literal, Optional, Tuple, Union
 from fastapi import FastAPI, HTTPException, Query, Body, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # Try loading environment variables from .env
@@ -52,7 +53,6 @@ from src.ownership.heuristic import _ownership_soft_cap, _compute_ownership, _co
 from src.ownership.model_inference import predict_classic_ownership, predict_showdown_ownership
 from src.api import optimizer_store
 from src.api import etr_projections
-from src.api import shortlist_store
 from src.api import workspace_store
 from src.api import paper_store
 from src.api import sim_replay_store
@@ -387,22 +387,15 @@ def _get_dfs_week_by_game_id(week: int) -> Optional[Dict[str, Tuple[Any, Any]]]:
 # -- see the implementation plan's "build/score cache split".
 FIELD_SAMPLE_CACHE: Dict[Tuple[int, Optional[int]], Dict[str, Any]] = {}
 
-# Synthetic field size for both optimizers' EV/ITM/Top% math -- as large as
-# benchmarked-sustainable, then percentiles against it get extrapolated to
-# the real `total_entries` (Cam: "up the sample... until it is unsustainable,
-# then base off of percentile" -- comparing against an actual 50k+-entry
-# field isn't tractable per-request, but the ranking math only needs the
-# field's *distribution* to be well-estimated, not its literal size).
+# Synthetic field size for both optimizers' EV/ITM/Top% math. Comparing against
+# an actual 50k+-entry field isn't tractable per request, so lineups are ranked
+# against this sample and lineup_stats.rank_value_tables works out where that
+# lands in the real `total_entries` contest.
 # Benchmarked on this machine: field CONSTRUCTION (one-time per week, then
 # cached in FIELD_SAMPLE_CACHE) scales ~2.6ms/lineup for the archetype
-# builder (K=5,000 -> ~13s once); RANKING (via
-# _compute_lineup_field_stats_batch's double-argsort, repeats every
-# optimize call across all generated lineups at once) took ~6s for 150
-# lineups at K=5,000, ~12.5s at K=10,000, and catastrophically degraded
-# (~6.5 MIN) at K=20,000 -- almost certainly a memory-pressure cliff from
-# the combined (n_field + n_lineups, n_sims) sort buffer, not a clean
-# asymptotic curve. 5,000 is chosen as comfortably on the sustainable side
-# of that cliff while still being 5x the old K=1,000's tail resolution.
+# builder (K=5,000 -> ~13s once). RANKING takes ~3s for 500 lineups at K=5,000
+# (2026-12-08). The older ranking code hit a memory cliff at K=20,000; the
+# current one has not been timed there.
 FIELD_SAMPLE_K = 5000
 
 # Full-response cache for /api/simulate, keyed on the exact request parameters
@@ -2243,6 +2236,53 @@ def _priced_pool_for_week(week: int, year: int) -> List[Dict[str, Any]]:
     ]
 
 
+def _cash_source(source: str) -> str:
+    """Validate the Cash Lineups projection-source param ("sim" or "etr")."""
+    if source not in cash_pool_store.SOURCES:
+        raise HTTPException(status_code=400, detail=f"unknown projection source {source!r}")
+    return source
+
+
+def _etr_cash_pool(week: int, year: int) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """(ETR player pool, file info) for the Cash Lineups page. The pool is empty,
+    with info["available"] False and a reason, when there is no usable export --
+    including a file that mostly lists another week's games, which would build
+    and later grade the wrong lineups."""
+    payload = get_etr_projections(week=week, year=year)
+    if not payload.get("available"):
+        return [], {"available": False, "reason": payload.get("reason")}
+    share = (payload.get("week_check") or {}).get("share", 0.0)
+    if share < etr_projections.WEEK_OK_SHARE:
+        return [], {"available": False,
+                    "reason": f"{payload['file']} does not look like week {week} "
+                              f"(only {share:.0%} of its games match)."}
+    rows = get_week_projections(week=week, year=year).get("players", [])
+    pool = etr_projections.build_cash_pool(payload, rows)
+    info = {"available": True, "file": payload["file"], "file_mtime": payload["file_mtime"],
+            "n_omitted": sum(1 for p in pool if p["etr_omitted"]),
+            "n_added": sum(1 for p in pool if p["etr_only"]),
+            "n_sim_fallback": sum(1 for p in pool if not p["etr"])}
+    return pool, info
+
+
+def _etr_cash_lineups(week: int, year: int, excluded: list, locked: list) -> Dict[str, Any]:
+    """The ETR version of _cash_lineups_with_pool: same 10-build solve and
+    exposure rules, ETR projections. Players ETR omits stay out unless locked.
+    The response also carries the pool (the page's table) and the file info."""
+    pool, info = _etr_cash_pool(week, year)
+    excluded_keys = {(e.get('name'), e.get('team')) for e in (excluded or [])}
+    locked_keys = {(e.get('name'), e.get('team')) for e in (locked or [])}
+    solve_pool = [p for p in pool if (p['name'], p['team']) not in excluded_keys
+                  and (not p['etr_omitted'] or (p['name'], p['team']) in locked_keys)]
+    _, n_generated, lineups = _generate_cash_consensus_lineups(
+        solve_pool, salary_cap=50000, pos_max_exposure={'DST': 0.5}, locked_keys=locked_keys,
+    )
+    return {
+        "week": week, "source": "etr", "lineups": lineups, "n_generated": n_generated,
+        "excluded": excluded or [], "locked": locked or [], "pool": pool, "etr": info,
+    }
+
+
 def _cash_lineups_with_pool(
     week: int, year: int, excluded: List[Dict[str, str]], locked: List[Dict[str, str]]
 ) -> Dict[str, Any]:
@@ -2265,7 +2305,7 @@ def _cash_lineups_with_pool(
 
 
 @app.get("/api/week_cash_lineups")
-def get_week_cash_lineups(week: int = 1, year: int = 2026):
+def get_week_cash_lineups(week: int = 1, year: int = 2026, source: str = "sim"):
     """This slate's own top-10 cash-optimal (pure median, zero-variance)
     lineups for the Cash Lineups page -- the same builds
     _generate_cash_consensus_lineups() already produces as an ownership
@@ -2277,8 +2317,14 @@ def get_week_cash_lineups(week: int = 1, year: int = 2026):
     plain reload, not just right after clicking Rerun. With no overrides
     saved, this is a cheap thin wrapper reusing get_week_sim_results' cache;
     with overrides, it re-solves the consensus builds (see
-    _cash_lineups_with_pool)."""
-    pool = cash_pool_store.read_pool(year, week)
+    _cash_lineups_with_pool).
+
+    source="etr" solves the same way on ETR's projections, with its own saved
+    pool overrides (see _etr_cash_lineups)."""
+    source = _cash_source(source)
+    pool = cash_pool_store.read_pool(year, week, source)
+    if source == "etr":
+        return _etr_cash_lineups(week, year, pool["excluded"], pool["locked"])
     if not pool["excluded"] and not pool["locked"]:
         week_data = get_week_sim_results(week=week, year=year)
         return {
@@ -2293,13 +2339,17 @@ def regenerate_week_cash_lineups(
     week: int = 1, year: int = 2026,
     excluded: List[Dict[str, str]] = Body(default=[]),
     locked: List[Dict[str, str]] = Body(default=[]),
+    source: str = "sim",
 ):
     """Button-triggered rerun for the Cash Lineups page: re-solves the
     consensus builds with `excluded` players removed and `locked` players
     forced in, and persists both lists (cash_pool_store) so they're still
     applied the next time this week is loaded via the GET above -- these
     calls don't need to be re-made every visit."""
-    cash_pool_store.write_pool(year, week, excluded, locked)
+    source = _cash_source(source)
+    cash_pool_store.write_pool(year, week, excluded, locked, source)
+    if source == "etr":
+        return _etr_cash_lineups(week, year, excluded, locked)
     return _cash_lineups_with_pool(week, year, excluded, locked)
 
 @app.get("/api/field_sample")
@@ -2533,6 +2583,12 @@ def _optimizer_variant(variant: str) -> str:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.exception_handler(optimizer_store.SaveUnreadableError)
+def _save_unreadable(request, exc):
+    """Optimizer state / save slots: tell the page, so it doesn't autosave over the file."""
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
+
+
 @app.get("/api/optimizer/state")
 def get_optimizer_state(week: int = Query(..., ge=1, le=22), season: int = 2026, variant: str = ""):
     """The DFS Optimizer's saved working state for a week (settings + manual
@@ -2584,46 +2640,6 @@ def create_optimizer_build(
     if rec is not None:
         build = {**build, "slate": {**slate, "secondary": True, "label": rec.get("label")}}
     return optimizer_store.write_build(season, week, build, _optimizer_variant(variant))
-
-
-# ── Shortlist: lineups hand-saved from the optimizers (src/api/shortlist_store.py)
-@app.get("/api/shortlist")
-def get_shortlist(week: int = Query(..., ge=1, le=22), fmt: str = "classic", season: int = 2026):
-    """Shortlisted lineups for a week + contest format ("classic" | "showdown")."""
-    try:
-        return shortlist_store.read_shortlist(season, week, fmt)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.post("/api/shortlist/add")
-def add_to_shortlist(
-    body: Dict[str, Any] = Body(...),
-    week: int = Query(..., ge=1, le=22),
-    fmt: str = "classic",
-    season: int = 2026,
-):
-    """Body: {lineups: [...], source_build_id?}. Duplicates (same players+slots) are skipped."""
-    try:
-        return shortlist_store.add_lineups(season, week, fmt, body.get("lineups") or [], body.get("source_build_id"))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.post("/api/shortlist/remove")
-def remove_from_shortlist(
-    body: Dict[str, Any] = Body(...),
-    week: int = Query(..., ge=1, le=22),
-    fmt: str = "classic",
-    season: int = 2026,
-):
-    """Body: {entry_ids: [...]} -- or {clear: true} to empty the shortlist."""
-    try:
-        if body.get("clear"):
-            return shortlist_store.clear_shortlist(season, week, fmt)
-        return shortlist_store.remove_lineups(season, week, fmt, body.get("entry_ids") or [])
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
 
 
 def _live_build_contest(settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -3436,7 +3452,7 @@ def post_refresh_player_actuals(year: int = 2026):
 _CASH_EVAL_CACHE: Dict[Any, Any] = {}
 
 
-def _cash_eval_input_token(week: int, year: int):
+def _cash_eval_input_token(week: int, year: int, source: str = "sim"):
     """mtimes of everything the cash-lineup grade reads -- the week's archived
     main-slate CSVs, the benchmark file, the week's sims, the nflverse
     fallback cache and the saved cash-pool overrides -- so a newly dropped
@@ -3445,12 +3461,15 @@ def _cash_eval_input_token(week: int, year: int):
     paths = sorted(glob.glob(os.path.join(folder, "*.csv")))
     paths += [cash_lineup_eval.benchmark_path(year), player_actuals_cache_path(year),
               os.path.join(BASE_DIR, "data", "interim", f"dfs_week_{week}_players.parquet"),
-              cash_pool_store._pool_path(year, week)]
+              cash_pool_store._pool_path(year, week, source),
+              cash_lineup_eval.cash_line_path(year)]
+    if source == "etr":
+        paths += sorted(etr_projections.list_csvs(etr_projections.ETR_DIR, week))
     return tuple((p, os.path.getmtime(p) if os.path.exists(p) else None) for p in paths)
 
 
 @app.get("/api/eval/cash_lineups")
-def get_cash_lineups_eval(week: int = 1, year: int = 2026):
+def get_cash_lineups_eval(week: int = 1, year: int = 2026, source: str = "sim"):
     """Grades this week's cash lineups (the same builds GET /api/week_cash_lineups
     serves, saved pool overrides applied) and any hand-entered benchmark cash
     lineups (data/eval/{year}/benchmark_cash_lineups.json) against real DK
@@ -3459,14 +3478,81 @@ def get_cash_lineups_eval(week: int = 1, year: int = 2026):
     Response: {"week", "gradable", "ours": [graded builds], "benchmarks":
     [graded benchmark lineups], "summary"}. gradable=False until a main-slate
     standings CSV is archived for the week. Cached on input mtimes."""
-    token = _cash_eval_input_token(week, year)
-    cached = _CASH_EVAL_CACHE.get((week, year))
+    source = _cash_source(source)
+    token = _cash_eval_input_token(week, year, source)
+    cached = _CASH_EVAL_CACHE.get((week, year, source))
     if not cached or cached[0] != token:
-        ours = get_week_cash_lineups(week=week, year=year).get("lineups", [])
-        result = cash_lineup_eval.build_cash_eval(year, week, ours, _priced_pool_for_week(week, year))
-        _CASH_EVAL_CACHE[(week, year)] = (token, {"week": week, **result})
-        cached = _CASH_EVAL_CACHE[(week, year)]
+        built = get_week_cash_lineups(week=week, year=year, source=source)
+        sim_means = None
+        if source == "etr":
+            pool = built["pool"]
+            sim_means = {cash_lineup_eval.player_key(p["name"], p["team"], p["pos"],
+                                                     cash_lineup_eval.normalize_player_name): p["projection"]
+                         for p in pool}
+        else:
+            pool = _priced_pool_for_week(week, year)
+        if source == "etr" and not built["etr"]["available"]:
+            result = {"gradable": False, "ours": [], "benchmarks": [], "summary": {}}
+        else:
+            result = cash_lineup_eval.build_cash_eval(year, week, built.get("lineups", []), pool,
+                                                      sim_means=sim_means)
+        _CASH_EVAL_CACHE[(week, year, source)] = (token, {"week": week, "source": source, **result})
+        cached = _CASH_EVAL_CACHE[(week, year, source)]
     return cached[1]
+
+
+_CASH_SEASON_CACHE: Dict[Any, Any] = {}
+
+
+@app.get("/api/eval/cash_season")
+def get_cash_season(year: int = 2026, source: str = "sim"):
+    """Week-by-week real points: our cash builds vs the benchmark lineup, for
+    every week with archived standings (ETR source: only weeks with an ETR file).
+
+    Response: {"source", "rows": [season_row + "rebuilt"], "totals", "errors"}.
+    "rebuilt" marks weeks whose sim snapshot was assembled after the games. A
+    week that fails to load is listed in "errors", never silently dropped.
+    The first call reads every week's standings files and takes a while."""
+    source = _cash_source(source)
+    weeks = [w for w in range(1, 23)
+             if cash_lineup_eval._standings_csvs(cash_lineup_eval.main_slate_dir(year, w))
+             and (source == "sim" or etr_projections.list_csvs(etr_projections.ETR_DIR, w))]
+    token = tuple((w, _cash_eval_input_token(w, year, source)) for w in weeks)
+    cached = _CASH_SEASON_CACHE.get((year, source))
+    if cached and cached[0] == token:
+        return cached[1]
+    rows, errors = [], []
+    for week in weeks:
+        try:
+            built = get_week_cash_lineups(week=week, year=year, source=source)
+            row = cash_lineup_eval.season_row(year, week, built.get("lineups", []))
+        except Exception as e:  # noqa: BLE001 -- reported to the page below
+            errors.append({"week": week, "error": str(getattr(e, "detail", e))})
+            continue
+        if row is None:
+            continue
+        meta = week_freeze.load_meta(year, week) or {}
+        kind = (meta.get("kinds") or {}).get("sim_results") or {}
+        row["rebuilt"] = source == "sim" and kind.get("source") == "backfill"
+        rows.append(row)
+    result = {"source": source, "rows": rows, "totals": cash_lineup_eval.season_totals(rows),
+              "errors": errors}
+    if not errors:
+        _CASH_SEASON_CACHE[(year, source)] = (token, result)
+    return result
+
+
+class CashLineRequest(BaseModel):
+    score: Optional[float] = None  # None clears the week's line
+
+
+@app.put("/api/eval/cash_line")
+def put_cash_line(req: CashLineRequest, week: int = Query(..., ge=1, le=22), year: int = 2026):
+    """Save (or clear) the lowest score that cashed in a week's cash contest,
+    typed in on the Cash Lineups page. One per week, used by both sources."""
+    if req.score is not None and not 0 <= req.score <= 400:
+        raise HTTPException(status_code=400, detail="cash line must be between 0 and 400 points")
+    return {"week": week, "cash_line": cash_lineup_eval.save_cash_line(year, week, req.score)}
 
 
 @app.get("/api/eval/tournament_pool")

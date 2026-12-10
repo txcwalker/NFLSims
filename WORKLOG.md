@@ -1,11 +1,73 @@
 # WORKLOG.md
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
-<!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
+<!-- Format: ### [2026-12-10] Handoff from Claude Sonnet 5.5 (Levitan benchmark, season comparison)
 
+- Added Levitan's weeks 4-9 and 11-13 to [benchmark_cash_lineups.json](data/eval/2026/benchmark_cash_lineups.json) with his head-to-head win rates (week 10 not played). All 12 weeks grade to the scores he posted.
+- New "Season" table on Cash Lineups (`GET /api/eval/cash_season`, `season_row` / `season_totals`): our top, average and best build vs his lineup, per week.
+- Our sims, 12 weeks: top build 118.8 actual (159.7 projected) vs his 138.4; beat his lineup 3 of 12; 42 of 120 builds beat him. Without the rebuilt weeks 1-4 (8 weeks): 115.4 vs 134.8, 2 of 8.
+- Tried estimating our head-to-head win rate from real contest fields; against his 12 known rates it missed by about 10-14 points on average (up to 35), so it is not built.
+- A benchmark lineup with a player we never priced (week 13, Rattler) now shows no projection instead of a partial one.
+- Tests: cash eval, ETR, week freeze, unreadable-save and tournament pool files, 57 passed. Full suite not run. Checked in the browser.
+- Committed and pushed on `fix/fourth-down-audit`.
 
+---
 
+### [2026-12-10] Handoff from Claude Sonnet 5.5 (Cash Lineups: ETR switch)
 
+- Cash Lineups has the Sims / ETR toggle, a side-by-side results table, and a hand-typed cash line (cashed count plus a mark per build). The page now follows the app-wide week.
+- ETR pool and solve are in the API (`build_cash_pool`, `source=` param), grading in `cash_lineup_eval.py`, locks/excludes saved per source.
+- Also: lineup cells show surnames instead of "III"; the column labelled "Median" was really the mean ("Proj" / "ETR" now).
+- Week 13 (one slate, provisional): ETR builds scored 132.3 on average, best 142.4; sim builds 157.8 projected, 114.2 actual, best 154.3. Sim numbers froze Friday night, the ETR file is Sunday morning. All 10 sim builds held Jayden Daniels (0.4) and Sam Roush (0.0).
+- Open: no cash line entered yet, week 14 grades after Sunday with a fresh ETR file.
+- Tests: cash eval, ETR, week freeze and unreadable-save files, 40 passed. Checked in the browser on weeks 13 and 14.
+- Committed and pushed on `fix/fourth-down-audit`.
 
+---
+
+### [YYYY-MM-DD] Handoff from [Model] -->
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (contest finishing-place math)
+
+- Fixed `compute_lineup_field_stats_batch` ([lineup_stats.py](src/api/lineup_stats.py)): Sim ROI / ITM / Top 1% in Sim Replays and both optimizers were wrong in both directions (a whole field against itself read -5% to -12% instead of the rake; sampled big contests could never award top places).
+- Sim Replays Actual ROI now splits prizes between tied entries. [score_paper_entries.py](scripts/dfs_ownership/score_paper_entries.py) and [tournament_pool_eval.py](src/evaluation/tournament_pool_eval.py) still pay each tied entry in full.
+- Saved builds and paper entries keep their old numbers until rebuilt. Optimizer ROI will often read much higher now; the sims are still overconfident at the top.
+- Tests: [test_lineup_field_ranking.py](tests/test_lineup_field_ranking.py).
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (site redesign: Shortlist, WAR, Leverage)
+
+- Cut the Shortlist (page, optimizer save buttons, API routes, store and its tests). Saved `shortlist_classic.json` files for weeks 4-6 are kept; nothing reads them.
+- Moved WAR to the analytics site as [War.jsx](frontend_analysis/src/pages/War.jsx). It is hand-typed sample numbers with a banner saying so; no WAR model exists.
+- Tagged Ownership Leverage WIP (nav, home card, page). Open, Cam's direction: ownership should depend on contest size and entry fee; later cut the columns right of Leverage.
+- `frontend/src/pages/InDevelopment.jsx` is now unreachable (no page has `isDevelopment`).
+- Cam's calls recorded in [FUTURE_DEVELOPMENT.md](docs/planning/FUTURE_DEVELOPMENT.md): keep the Shortlist idea, contest-aware ownership in the offseason, WAR moved to start of the 2027 season. Committed.
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (site audit fixes 1 and 3: failed loads)
+
+- Removed the placeholder player pool and every mock fallback in [api.js](frontend/src/api.js). A failed week load now shows an error with Retry on every page and disables lineup building in both optimizers.
+- A save that can't be read (backend down or damaged file) is no longer treated as empty: autosave stays off until a Retry works. Also fixed: changing week could save the week-level settings over a save slot.
+- Tested by forcing failures in the browser with writes blocked; new [test_save_unreadable.py](tests/test_save_unreadable.py). The running API needs a restart for the damaged-file part. Committed with the redesign.
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (DFS site audit: optimizers)
+
+- Merged the ETR Optimizer and ETR Showdown pages into their base optimizers behind an Our Sims / ETR switch; removed the Classic "Slate Focus" bar and moved Week, Platform and DK Slate into the page header. Frontend only; ETR saves still go to their own store.
+- `frontend_analysis` untouched. "Slate Focus" text still exists on Game Explorer and Slate DFS Summary.
+
+---
+
+### [2026-12-08] Handoff from Claude Sonnet 5.5 (week 14 roster-check cleanup)
+
+- Applied Cam's calls on the DK roster check. Moves: Wester BAL->NYG PS, McLaughlin CLE->LAC, Dobbins DEN->JAX, Daniel Jones IND->ATL PS, Kaytron Allen WAS->MIA. Cut: Ke'Shawn Williams, Jauan Jennings, Elijah Mitchell. PS: Cooper Rush (unconfirmed), Terrell Jennings. IR released: Jonathon Brooks, Iosivas, Raheim Sanders, Badie, McMillan. Activated: Skyy Moore, Marvin Harrison, Brevin Jordan, Runyon, Shipley, Demarcus Robinson. Out wk14: Vidal, Barion Brown. Added Gipson (NYG) and Aiyuk (WAS).
+- Shares for moved and added players are Claude's own small values with `hand_edit=LOCK` in [season_long](data/overrides/2026/season_long): they will NOT follow the weekly blend until unlocked. McLaughlin's old LOCK had held 55% of CLE carries for a player who barely played.
+- Gipson's efficiency (ypc 6.5, yac 5.0, catch .68, adot 6.5) was set in the gitignored roster stores only; the next weekly refresh can overwrite it.
+- QB notice in [dk_roster_check.py](src/data_pipeline/dk_roster_check.py) now ignores practice-squad QBs and says "no injury tag" instead of "None". Test in [test_roster_check_and_ir.py](tests/test_roster_check_and_ir.py).
+- Dyami Brown released from IR on Cam's yes and HOU@WAS resimmed (existing LOCK share kept).
+- Still held out: Dillon Gabriel, David Sills, Dont'e Thornton, Ja'Tavion Sanders. ETR projections not in yet. Nothing committed.
 
 ---
 

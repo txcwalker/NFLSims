@@ -66,14 +66,13 @@ Historical/resolved (kept for context, not currently live):
 
 ## 3. `frontend/` and `frontend_analysis/` — UI mock-data fallback
 
-Both React frontends use a deliberate **offline-fallback pattern**: `safeFetch()` hits the real backend first and only falls back to hardcoded mock data on failure, with a console warning and (in `frontend/`) a visible `SandboxBadge.jsx` indicator.
+Only `frontend_analysis/` still uses an **offline-fallback pattern** (hardcoded mock data when the backend can't be reached). The DFS site (`frontend/`) dropped it on 2026-12-08: a failed load there now shows an error.
 
 - **`frontend_analysis/src/api.js`** — `MOCK_GAMES` (5 fabricated live games, e.g. PHI@KC 24-27), `MOCK_PLAYOFF_ODDS`, `MOCK_PLAY_BY_PLAY`, `MOCK_FOURTH_DOWNS`, `MOCK_GAME_STATS`, `MOCK_CHESS_EVALUATOR`. Documented as intentional in that directory's `README.md`.
-- **`frontend/src/api.js`** — `MOCK_WEEKS`, `MOCK_GAMES`, `MOCK_ROSTERS`, `generateMockGames()`, `generateMockLineups()`, same fallback pattern for the DFS optimizer UI.
-- **`frontend/src/components/SandboxBadge.jsx`** — UI badge shown whenever a page is displaying mock/sandbox data instead of live backend data (see component's own `README.md:9`).
-- **`frontend/src/pages/InDevelopment.jsx`** — entirely mock/WIP page (its own `README.md:31`: "WIP placeholder"). Hardcoded `mockProps` (player prop bets), `mockFutures`, `mockWar` (WAR/salary table), and a hardcoded `optLineup` starter array — fabricated scaffolding for not-yet-built features.
+- **`frontend/src/pages/InDevelopment.jsx`**: mock previews (props, optimizer, 4th down bot). Unreachable since 2026-12-08: no page sets `isDevelopment`.
+- **`frontend_analysis/src/pages/War.jsx`**: `SAMPLE_ROWS`, hand-typed WAR and salary numbers, labelled as samples on the page.
 
-All frontend mock data is consistently `MOCK_`/`mock`-prefixed and gated behind fetch failure or an explicit WIP page — none of it is disguised as real.
+All frontend mock data is `MOCK_`/`mock`/`SAMPLE_`-prefixed and shown only on fetch failure (analytics site) or a labelled preview page.
 
 ---
 
@@ -109,5 +108,5 @@ All frontend mock data is consistently `MOCK_`/`mock`-prefixed and gated behind 
 | `src/api/app.py` `_compute_ownership` | Synthetic DFS ownership model | By design, self-labeled |
 | `src/api/app.py` pregame defaults | Hardcoded 1st&10 / 50-50 default | Intentional UX default |
 | `src/data_pipeline/rolling_stats_v_0_1_0.py` `contested_catch_rate` | One-time synthetic value | No real data source exists |
-| `frontend/`, `frontend_analysis/` `api.js` | `MOCK_*` fallback constants | Intentional offline-sandbox fallback |
-| `frontend/src/pages/InDevelopment.jsx` | Fully mocked WIP page | Placeholder UI for unbuilt features |
+| `frontend_analysis/src/api.js` | `MOCK_*` fallback constants | Offline fallback |
+| `frontend/src/pages/InDevelopment.jsx` | Fully mocked, unreachable | Old placeholder UI |

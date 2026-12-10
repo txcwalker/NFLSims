@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { PAGES } from './pagesConfig'
 import { ApiService } from './api'
 import Navbar from './components/Navbar'
@@ -12,7 +12,6 @@ import InDevelopment from './pages/InDevelopment'
 import DfsSummary from './pages/DfsSummary'
 import Optimizer from './pages/Optimizer'
 import ShowdownOptimizer from './pages/ShowdownOptimizer'
-import Shortlist from './pages/Shortlist'
 import EvaluationPage from './pages/EvaluationPage'
 import SimReplays from './pages/SimReplays'
 import CashLineups from './pages/CashLineups'
@@ -41,10 +40,16 @@ export default function App() {
   const [generatedLineups, setGeneratedLineups] = useState([]);
   const [optimizerLineups, setOptimizerLineups] = useState([]);
   const [optimizerSettings, setOptimizerSettings] = useState(null);
-  // ETR optimizer keeps its own lineups/settings so switching between the two
-  // optimizer pages never shows one's results on the other.
+  // ETR keeps its own lineups/settings so switching the projection source never
+  // shows one source's results under the other.
   const [etrOptimizerLineups, setEtrOptimizerLineups] = useState([]);
   const [etrOptimizerSettings, setEtrOptimizerSettings] = useState(null);
+  // Which projections both optimizers run on ('sim' | 'etr'); survives a reload.
+  const [projectionSource, setProjectionSource] = useState(
+    () => (localStorage.getItem('projectionSource') === 'etr' ? 'etr' : 'sim'));
+  useEffect(() => { localStorage.setItem('projectionSource', projectionSource); }, [projectionSource]);
+  // Showdown game pick, held here so it survives a source switch.
+  const [showdownGameId, setShowdownGameId] = useState('');
 
   // DK slate selection (Main Slate today; more slate types once DK has them
   // live -- e.g. Showdown/split-Sunday). Lifted here rather than kept local
@@ -62,6 +67,16 @@ export default function App() {
   const [loadedVersion, setLoadedVersion] = useState(null); // status.version the on-screen data came from
   const [refreshing, setRefreshing] = useState(false);      // refetch after a new run is in flight
   const [dataNonce, setDataNonce] = useState(0);            // bumped to refetch week data
+
+  // Load failures. A failed load leaves the data empty (never a placeholder),
+  // shows LoadErrorBanner and blocks lineup building until a retry works.
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [weeksFailed, setWeeksFailed] = useState(false);
+  const [gamesLoad, setGamesLoad] = useState(null);         // { week, failed } of `games`
+  const [resultsFailedWeek, setResultsFailedWeek] = useState(null);
+  const weeksLoadedRef = useRef(false);
+  const slatesWeekRef = useRef(null);
+  const resultsLoadedRef = useRef(null);                    // { week, nonce } of allSimResults
 
   useEffect(() => {
     // Passing selectedWeek lets the backend apply its sticky per-week
@@ -84,27 +99,36 @@ export default function App() {
     ApiService.getDkSlates(selectedWeek)
       .then(data => {
         if (cancelled) return;
-        setDkSlates(data.slates || []);
-        setSelectedDraftGroupId(data.default_draft_group_id ?? null);
+        const list = data.slates || [];
+        const sameWeek = slatesWeekRef.current === selectedWeek;
+        slatesWeekRef.current = selectedWeek;
+        setDkSlates(list);
+        // A retry of the same week keeps a manual slate pick.
+        setSelectedDraftGroupId(prev => (sameWeek && list.some(s => s.draft_group_id === prev))
+          ? prev : data.default_draft_group_id ?? null);
         setSlatesWeek(selectedWeek);
       })
       .catch(err => console.error("Error fetching DK slates:", err));
     return () => { cancelled = true; };
-  }, [selectedWeek]);
+  }, [selectedWeek, retryNonce]);
 
   // Global data fetching for weeks, games, and week projections. Also
   // defaults selectedWeek to the most recent available week (max of
   // /api/weeks) instead of always starting on Week 1 -- runs once on
   // mount, before the user could have picked a week themselves.
   useEffect(() => {
+    if (weeksLoadedRef.current) return;
     ApiService.getWeeks()
       .then(data => {
+        setWeeksFailed(!!data.failed);
+        if (data.failed) return;
+        weeksLoadedRef.current = true;
         const ws = data.weeks && data.weeks.length ? data.weeks : [1];
         setWeeks(ws);
         setSelectedWeek(Math.max(...ws));
       })
       .catch(err => console.error("Error fetching weeks:", err));
-  }, []);
+  }, [retryNonce]);
 
   // DK-salary-dependent fetches -- these alone need to react to a slate
   // switch. selectedWeek/selectedDraftGroupId both change in quick
@@ -122,6 +146,7 @@ export default function App() {
       .then(data => {
         if (cancelled) return;
         setGames(data.games || []);
+        setGamesLoad({ week: selectedWeek, failed: !!data.failed });
       })
       .catch(err => console.error("Error fetching games:", err));
 
@@ -133,11 +158,27 @@ export default function App() {
       })
       .catch(err => console.error("Error fetching week projections:", err));
     return () => { cancelled = true; };
-  }, [selectedWeek, selectedDraftGroupId, slatesWeek, dataNonce]);
+  }, [selectedWeek, selectedDraftGroupId, slatesWeek, dataNonce, retryNonce]);
 
-  // Are the prices on screen the selected slate's? A smaller slate takes a
-  // while to price, and until it lands weekProjections still holds the previous
-  // slate -- `blocked` stops the Optimizer building lineups from that.
+  const failedParts = [
+    weeksFailed && 'the week list',
+    gamesLoad?.failed && gamesLoad.week === selectedWeek && 'games',
+    loadedSlate?.failed && loadedSlate.week === selectedWeek && 'projections',
+    resultsFailedWeek === selectedWeek && 'sim results',
+  ].filter(Boolean);
+
+  const retryLoad = () => {
+    setWeeksFailed(false);
+    setGamesLoad(g => (g?.failed ? null : g));
+    setLoadedSlate(s => (s?.failed ? null : s));
+    setResultsFailedWeek(null);
+    setRetryNonce(n => n + 1);
+  };
+
+  // Are the games and prices on screen the selected week's and slate's? A
+  // smaller slate takes a while to price, and until it lands weekProjections
+  // still holds the previous one -- `blocked` stops the Optimizer building
+  // lineups from stale, missing or failed data.
   const slateLoad = (() => {
     const isSmaller = (id) => dkSlates.some(s => s.draft_group_id === id && !s.is_default);
     const keyOf = (id) => (isSmaller(id) ? id : 'main');
@@ -148,10 +189,13 @@ export default function App() {
       : loadedSlate.failed ? 'error'
       : loadedSlate.info?.priced === false ? 'unpriced'
       : 'ready';
+    const gamesReady = gamesLoad?.week === selectedWeek && !gamesLoad.failed;
     return {
       status,
       secondary: wantSmaller,
-      blocked: status !== 'ready' && (wantSmaller || !!loadedSlate?.info?.secondary),
+      blocked: status === 'loading' || status === 'error' || !gamesReady || weeksFailed || resultsFailedWeek === selectedWeek
+        || (status === 'unpriced' && (wantSmaller || !!loadedSlate?.info?.secondary)),
+      failed: failedParts.length > 0,
       info: status === 'ready' ? loadedSlate.info : null,
     };
   })();
@@ -166,11 +210,27 @@ export default function App() {
     // minutes-long) results request, so if another run lands mid-request the
     // recorded version is already stale and the poll triggers one more refresh.
     let cancelled = false;
-    const isRefresh = dataNonce > 0;
+    const prior = resultsLoadedRef.current;
+    // Refresh = same week, newer run. A week change or a retry is not one.
+    const isRefresh = prior?.week === selectedWeek && prior.nonce !== dataNonce;
     (async () => {
+      // Another week's results must never stand in for this week's while it
+      // loads, or after it fails to.
+      if (prior && prior.week !== selectedWeek) {
+        resultsLoadedRef.current = null;
+        setAllSimResults({});
+        setHasSimResults(false);
+      }
       const status = await ApiService.getSimStatus(selectedWeek);
       const data = await ApiService.getWeekSimResults(selectedWeek);
       if (cancelled) return;
+      if (data.failed) {
+        setResultsFailedWeek(selectedWeek);
+        setRefreshing(false);
+        return;
+      }
+      resultsLoadedRef.current = { week: selectedWeek, nonce: dataNonce };
+      setResultsFailedWeek(null);
       const gameResults = data.games || {};
       // Results are keyed by game_id, and game_ids are unique per week. Merging
       // the previous week's pile into the new one (the old `{...gameResults,
@@ -198,7 +258,7 @@ export default function App() {
       setRefreshing(false);
     })().catch(err => { console.error("Error fetching week sim results:", err); setRefreshing(false); });
     return () => { cancelled = true; };
-  }, [selectedWeek, dataNonce]);
+  }, [selectedWeek, dataNonce, retryNonce]);
 
   // --- AUTO-REFRESH ON NEW SIM RUNS (2026-09-23) ---
   // Poll the cheap GET /api/sim_status every 20s. When its version moves past
@@ -234,7 +294,14 @@ export default function App() {
       const hash = window.location.hash.replace('#', '');
       // '#evaluation' was the single Evaluation tab before the 2026-09-29 split;
       // old bookmarks land on its first page instead of bouncing to Home.
-      const baseHash = hash.split('?')[0] === 'evaluation' ? 'eval_games' : hash.split('?')[0];
+      let baseHash = hash.split('?')[0] === 'evaluation' ? 'eval_games' : hash.split('?')[0];
+      // The ETR optimizers were separate pages until 2026-12-08; old bookmarks
+      // open the merged page with ETR selected.
+      if (baseHash === 'optimizer_etr' || baseHash === 'showdown_optimizer_etr') {
+        setProjectionSource('etr');
+        baseHash = baseHash.replace('_etr', '');
+        window.history.replaceState(null, '', `#${baseHash}`);
+      }
       const validPages = PAGES.map(p => p.id);
       if (validPages.includes(baseHash)) {
         setCurrentPage(baseHash);
@@ -303,9 +370,13 @@ export default function App() {
             setCurrentPage={setCurrentPage}
           />
         );
-      case 'optimizer':
+      case 'optimizer': {
+        const isEtr = projectionSource === 'etr';
         return (
           <Optimizer
+            key={projectionSource}
+            projectionSource={projectionSource}
+            setProjectionSource={setProjectionSource}
             allSimResults={allSimResults}
             simResults={simResults}
             weekProjections={weekProjections}
@@ -313,67 +384,26 @@ export default function App() {
             weeks={weeks}
             selectedWeek={selectedWeek}
             setSelectedWeek={setSelectedWeek}
-            optimizerLineups={optimizerLineups}
-            setOptimizerLineups={setOptimizerLineups}
-            optimizerSettings={optimizerSettings}
-            setOptimizerSettings={setOptimizerSettings}
-            setCurrentPage={setCurrentPage}
+            optimizerLineups={isEtr ? etrOptimizerLineups : optimizerLineups}
+            setOptimizerLineups={isEtr ? setEtrOptimizerLineups : setOptimizerLineups}
+            optimizerSettings={isEtr ? etrOptimizerSettings : optimizerSettings}
+            setOptimizerSettings={isEtr ? setEtrOptimizerSettings : setOptimizerSettings}
             dkSlates={dkSlates}
             selectedDraftGroupId={selectedDraftGroupId}
             slateLoad={slateLoad}
             setSelectedDraftGroupId={setSelectedDraftGroupId}
           />
         );
-      case 'optimizer_etr':
-        return (
-          <Optimizer
-            key="optimizer_etr"
-            projectionSource="etr"
-            allSimResults={allSimResults}
-            simResults={simResults}
-            weekProjections={weekProjections}
-            games={games}
-            weeks={weeks}
-            selectedWeek={selectedWeek}
-            setSelectedWeek={setSelectedWeek}
-            optimizerLineups={etrOptimizerLineups}
-            setOptimizerLineups={setEtrOptimizerLineups}
-            optimizerSettings={etrOptimizerSettings}
-            setOptimizerSettings={setEtrOptimizerSettings}
-            setCurrentPage={setCurrentPage}
-            dkSlates={dkSlates}
-            selectedDraftGroupId={selectedDraftGroupId}
-            slateLoad={slateLoad}
-            setSelectedDraftGroupId={setSelectedDraftGroupId}
-          />
-        );
-      case 'shortlist':
-        return (
-          <Shortlist
-            allSimResults={allSimResults}
-            weekProjections={weekProjections}
-            games={games}
-            weeks={weeks}
-            selectedWeek={selectedWeek}
-            setSelectedWeek={setSelectedWeek}
-          />
-        );
+      }
       case 'showdown_optimizer':
         return (
           <ShowdownOptimizer
-            simVersion={simStatus?.sims_updated_at ?? null}
-            allSimResults={allSimResults}
-            games={games}
-            weeks={weeks}
-            selectedWeek={selectedWeek}
-            setSelectedWeek={setSelectedWeek}
-          />
-        );
-      case 'showdown_optimizer_etr':
-        return (
-          <ShowdownOptimizer
-            key="showdown_optimizer_etr"
-            projectionSource="etr"
+            key={projectionSource}
+            dataFailed={slateLoad.failed}
+            projectionSource={projectionSource}
+            setProjectionSource={setProjectionSource}
+            initialGameId={showdownGameId}
+            onGameChange={setShowdownGameId}
             simVersion={simStatus?.sims_updated_at ?? null}
             allSimResults={allSimResults}
             games={games}
@@ -404,7 +434,16 @@ export default function App() {
       case 'slate_leaders':
         return <SlateLeaders />;
       case 'cash_lineups':
-        return <CashLineups />;
+        return (
+          <CashLineups
+            key={projectionSource}
+            projectionSource={projectionSource}
+            setProjectionSource={setProjectionSource}
+            weeks={weeks}
+            selectedWeek={selectedWeek}
+            setSelectedWeek={setSelectedWeek}
+          />
+        );
       case 'bankroll':
         return <Bankroll />;
       case 'leverage':
@@ -440,7 +479,7 @@ export default function App() {
       display: 'flex',
       flexDirection: 'column',
       minHeight: '100vh',
-      maxWidth: (currentPage === 'optimizer' || currentPage === 'optimizer_etr' || currentPage === 'showdown_optimizer' || currentPage === 'showdown_optimizer_etr' || currentPage === 'shortlist' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
+      maxWidth: (currentPage === 'optimizer' || currentPage === 'showdown_optimizer' || currentPage === 'injury_report' || currentPage.startsWith('eval_')) ? '1680px' : '1280px',
       margin: '0 auto',
       padding: '20px',
       boxSizing: 'border-box'
@@ -458,6 +497,7 @@ export default function App() {
       <main style={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
         <SimStatusBanner status={simStatus} week={selectedWeek}
                          rebuilding={refreshing || (loadedVersion == null && simStatus && !simStatus.results_ready)} />
+        <LoadErrorBanner parts={failedParts} week={selectedWeek} onRetry={retryLoad} />
         {renderPageContent()}
       </main>
 
@@ -465,6 +505,28 @@ export default function App() {
       <ProgressFooter setCurrentPage={setCurrentPage} />
     </div>
   )
+}
+
+/**
+ * Shown on every page when week data failed to load.
+ * Inputs: parts (string[] of what failed; empty renders nothing), week
+ *   (selected week), onRetry (fn -> refetches).
+ */
+function LoadErrorBanner({ parts, week, onRetry }) {
+  if (!parts.length) return null;
+  return (
+    <div role="alert" style={{
+      margin: '8px 16px', padding: '10px 14px', borderRadius: '8px', fontSize: '0.84rem',
+      background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.45)', color: '#ef4444',
+      display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap',
+    }}>
+      <span>⚠ Couldn’t load {parts.join(', ')} for Week {week}. Check that the API is running on port 8002.</span>
+      <button onClick={onRetry} style={{
+        padding: '5px 14px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700,
+        border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.15)', color: '#ef4444',
+      }}>Retry</button>
+    </div>
+  );
 }
 
 /**

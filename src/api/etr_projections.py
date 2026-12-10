@@ -314,6 +314,53 @@ def build_showdown_payload(away: str, home: str, pool_rows: List[Dict[str, Any]]
     }
 
 
+def build_cash_pool(payload: Dict[str, Any], pool_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The ETR player pool for the Cash Lineups page, built with the same rules
+    the ETR Optimizer applies in the browser (applyEtrProjections in
+    frontend/src/optimizerShared.js -- change both together).
+
+    Inputs: payload (build_payload output, available=True); pool_rows (the
+    week's /api/week_projections players).
+    Output: [{name, team, pos, salary, opponent, projection, sim_mean,
+    etr, etr_omitted, etr_only}] -- main-slate, priced players only.
+      matched        projection = ETR's mean
+      omitted        ETR covers the team but not the player: projection 0
+      team uncovered projection = our sim mean (etr False)
+      etr_only       ETR rows with no pool player, added with ETR's salary/mean
+    Unlike the Optimizer, which rescales the sim curve and optimizes its median,
+    this uses ETR's mean directly: the cash page's sim builds maximize the sim
+    MEAN, so the two sources are compared like for like.
+    """
+    main = [p for p in pool_rows
+            if p.get("is_main") and p.get("salary") is not None
+            and str(p.get("pos") or "").upper() in OPT_POSITIONS]
+    matches = payload.get("matches") or {}
+    covered = set(payload.get("teams") or [])
+    opp_by_team = {p["team"]: p.get("opponent") for p in main}
+
+    out: List[Dict[str, Any]] = []
+    for p in main:
+        m = matches.get(f"{p['name']}_{p['team']}")
+        sim_mean = p.get("dk_score")
+        row = {"name": p["name"], "team": p["team"], "pos": str(p["pos"]).upper(),
+               "salary": p["salary"], "opponent": p.get("opponent"), "sim_mean": sim_mean,
+               "etr": False, "etr_omitted": False, "etr_only": False, "projection": sim_mean or 0.0}
+        if m and m.get("mean") is not None:
+            row.update(etr=True, projection=float(m["mean"]))
+        elif p["team"] in covered:
+            row.update(etr=True, etr_omitted=True, projection=0.0)
+        out.append(row)
+
+    have = {(r["name"], r["team"]) for r in out}
+    for e in payload.get("etr_only") or []:
+        if e["team"] not in opp_by_team or (e["name"], e["team"]) in have:
+            continue  # off this slate, or already in the pool
+        out.append({"name": e["name"], "team": e["team"], "pos": e["pos"], "salary": e["salary"],
+                    "opponent": opp_by_team[e["team"]], "sim_mean": None, "etr": True,
+                    "etr_omitted": False, "etr_only": True, "projection": float(e["mean"])})
+    return out
+
+
 def build_payload(week: int, pool_rows: List[Dict[str, Any]], games: Iterable[Tuple[str, str]],
                   etr_dir: str = ETR_DIR, min_pool_mean: float = 3.0) -> Dict[str, Any]:
     """Everything the frontend needs for ETR mode. `available` is False (with a

@@ -37,23 +37,7 @@ export const PAGES = [
     showInNavbar: true,
     category: 'tool',
     icon: '⚡',
-    description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on simulated projections.'
-  },
-  {
-    id: 'optimizer_etr',
-    label: 'ETR Optimizer',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '⚡',
-    description: 'The Classic DFS Optimizer fed by ETR (Establish The Run) projections instead of our sims -- DraftKings only, with its own saved builds. Needs the weekly ETR CSV in data/etr/.'
-  },
-  {
-    id: 'shortlist',
-    label: 'Shortlist',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '🗂️',
-    description: 'Lineups you saved from the Optimizer during the week, cut down into your final entries with the same exposure and drill-down tools and a DK upload export.'
+    description: 'Build optimal DraftKings and FanDuel lineups using mathematical constraints (knapsack solver) on our simulated projections or ETR\'s (DraftKings only).'
   },
   {
     id: 'showdown_optimizer',
@@ -61,15 +45,7 @@ export const PAGES = [
     showInNavbar: true,
     category: 'tool',
     icon: '✧',
-    description: 'Single-game Showdown (CPT + 5 FLEX) lineup builder with a leverage dial that trades ceiling for lower total lineup ownership.'
-  },
-  {
-    id: 'showdown_optimizer_etr',
-    label: 'ETR Showdown',
-    showInNavbar: true,
-    category: 'tool',
-    icon: '✧',
-    description: 'The Showdown Optimizer fed by ETR (Establish The Run) projections, with its own save slots. Needs an ETR CSV in data/etr/ that covers the game.'
+    description: 'Single-game Showdown (CPT + 5 FLEX) lineup builder with a leverage dial that trades ceiling for lower total lineup ownership. Runs on our sims or ETR projections.'
   },
   // Evaluation dropdown (2026-09-29): one page per model-accuracy grader,
   // all rendered by pages/EvaluationPage.jsx. DFS contest review lives on
@@ -169,6 +145,7 @@ export const PAGES = [
     label: 'Ownership Leverage',
     showInNavbar: true,
     category: 'tool',
+    wip: true,   // real page, shown with a WIP tag (isDevelopment would swap in a preview)
     icon: '🎯',
     description: 'Median, ceiling, optimal-lineup rate, projected ownership, and box-score volume stats (attempts/yards/TDs/catches) for every player -- leverage = optimal% - own%.'
   },
@@ -189,16 +166,6 @@ export const PAGES = [
     // The old isDevelopment mock preview in InDevelopment.jsx no longer renders for this id.
     icon: '🎯',
     description: 'Compare our simulated player-stat probabilities with live prediction-market prop prices (Polymarket US first; Kalshi later).'
-  },
-  {
-    id: 'war',
-    label: 'WAR Metric',
-    showInNavbar: true,
-    category: 'tool',
-    isDevelopment: true,
-    targetDate: 'Jan 2027',
-    icon: '🛡️',
-    description: 'Evaluate individual player impact on team wins compared to a replacement-level baseline in the NFL.'
   },
   {
     id: 'about',

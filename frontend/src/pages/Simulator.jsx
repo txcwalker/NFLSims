@@ -716,6 +716,7 @@ function GameSimulatorWorkspace({
 
   // --- OVERRIDES & SETTINGS STATE ---
   const [rosterData, setRosterData] = useState(null);
+  const [rosterError, setRosterError] = useState('');
   const [teamOverrides, setTeamOverrides] = useState(saved.teamOverrides || {});
   const [playerOverrides, setPlayerOverrides] = useState(saved.playerOverrides || []);
   const [playerPercentiles, setPlayerPercentiles] = useState({});
@@ -936,6 +937,7 @@ function GameSimulatorWorkspace({
         })
         .catch(err => {
           console.error("Error fetching rosters:", err);
+          setRosterError(err.message);
           setIsSimulating(false);
         });
       return;
@@ -1004,6 +1006,7 @@ function GameSimulatorWorkspace({
       })
       .catch(err => {
         console.error("Error fetching rosters:", err);
+        setRosterError(err.message);
         setIsSimulating(false);
       });
   }, [selectedGame, selectedWeek]);
@@ -1099,7 +1102,8 @@ function GameSimulatorWorkspace({
             rec_td_share: fresh.rec_td_share || 0.0,
           } : p;
         }));
-      });
+      })
+      .catch(err => setRosterError(err.message));
   }, [freshRosterVersion, selectedGame.away_team, selectedGame.home_team, selectedWeek]);
 
   const resetAllOverrides = () => {
@@ -1646,6 +1650,11 @@ function GameSimulatorWorkspace({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {rosterError && (
+        <div role="alert" style={{ color: '#ef4444', fontSize: '0.84rem' }}>
+          ⚠ {rosterError} Pick the game again once the API is back.
+        </div>
+      )}
       {/* MAIN MATCHUP SUMMARY BANNER */}
       <div className="glass-panel" style={{ 
         marginBottom: '20px', 
