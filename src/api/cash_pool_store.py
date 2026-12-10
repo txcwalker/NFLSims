@@ -5,11 +5,13 @@ Single user, no auth, no database -- just JSON on disk under
 
 Layout::
 
-    data/cash_lineups/<season>/week_<NN>/pool.json
+    data/cash_lineups/<season>/week_<NN>/pool.json      (our sims)
+    data/cash_lineups/<season>/week_<NN>/pool_etr.json  (ETR projections)
 
 Inputs
     season : int        -- e.g. 2026
     week   : int         -- 1..22
+    source : str         -- "sim" (default) or "etr"; each keeps its own pool
     pool   : dict        -- {"excluded": [{"name", "team"}, ...],
                               "locked":   [{"name", "team"}, ...]}
 
@@ -44,8 +46,13 @@ def _week_dir(season: int, week: int) -> str:
     return os.path.join(_BASE, str(int(season)), f"week_{int(week):02d}")
 
 
-def _pool_path(season: int, week: int) -> str:
-    return os.path.join(_week_dir(season, week), "pool.json")
+SOURCES = ("sim", "etr")
+
+
+def _pool_path(season: int, week: int, source: str = "sim") -> str:
+    if source not in SOURCES:
+        raise ValueError(f"unknown projection source {source!r}")
+    return os.path.join(_week_dir(season, week), "pool.json" if source == "sim" else f"pool_{source}.json")
 
 
 def _atomic_write_json(path: str, data: Any) -> None:
@@ -71,10 +78,10 @@ def _clean_list(items: List[Dict[str, str]]) -> List[Dict[str, str]]:
     ]
 
 
-def read_pool(season: int, week: int) -> Dict[str, List[Dict[str, str]]]:
+def read_pool(season: int, week: int, source: str = "sim") -> Dict[str, List[Dict[str, str]]]:
     """Returns the saved {"excluded": [...], "locked": [...]} for a week, or
     both empty if nothing has been saved yet."""
-    path = _pool_path(season, week)
+    path = _pool_path(season, week, source)
     if not os.path.exists(path):
         return {"excluded": [], "locked": []}
     try:
@@ -91,10 +98,11 @@ def read_pool(season: int, week: int) -> Dict[str, List[Dict[str, str]]]:
 
 
 def write_pool(
-    season: int, week: int, excluded: List[Dict[str, str]], locked: List[Dict[str, str]]
+    season: int, week: int, excluded: List[Dict[str, str]], locked: List[Dict[str, str]],
+    source: str = "sim",
 ) -> Dict[str, List[Dict[str, str]]]:
     """Persists the exclude/lock lists for a week. Returns them cleaned, for
     the endpoint echo."""
     pool = {"excluded": _clean_list(excluded), "locked": _clean_list(locked)}
-    _atomic_write_json(_pool_path(season, week), pool)
+    _atomic_write_json(_pool_path(season, week, source), pool)
     return pool

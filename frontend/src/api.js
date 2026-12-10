@@ -154,17 +154,39 @@ export const ApiService = {
     return safeFetch(`${API_BASE}/sim_status?week=${week}`, {}, null);
   },
 
-  async getWeekCashLineups(week) {
-    const fallback = { week: week, lineups: [], excluded: [], locked: [] };
-    return safeFetch(`${API_BASE}/week_cash_lineups?week=${week}`, {}, fallback);
+  // source: 'sim' (our projections) or 'etr'. The ETR response also carries
+  // `pool` (the player table) and `etr` ({available, reason, file, ...}).
+  async getWeekCashLineups(week, source = 'sim') {
+    const fallback = { week: week, lineups: [], excluded: [], locked: [], failed: true };
+    return safeFetch(`${API_BASE}/week_cash_lineups?week=${week}&source=${source}`, {}, fallback);
   },
 
   // Cash Lineups grading (src/evaluation/cash_lineup_eval.py): this week's
   // cash builds + hand-entered benchmark lineups vs real DK scores.
   // gradable=false until the week's main-slate standings CSVs are archived.
-  async getCashLineupsEval(week, year = 2026) {
-    const fallback = { week, gradable: false, ours: [], benchmarks: [], summary: {} };
-    return safeFetch(`${API_BASE}/eval/cash_lineups?week=${week}&year=${year}`, {}, fallback);
+  async getCashLineupsEval(week, source = 'sim', year = 2026) {
+    const fallback = { week, gradable: false, ours: [], benchmarks: [], summary: {}, failed: true };
+    return safeFetch(`${API_BASE}/eval/cash_lineups?week=${week}&year=${year}&source=${source}`, {}, fallback);
+  },
+
+  // Week-by-week: our cash builds vs the benchmark lineup, or { loadError }.
+  // The first call reads every week's standings and can take a minute.
+  async getCashSeason(source = 'sim', year = 2026) {
+    return readSaved(`${API_BASE}/eval/cash_season?year=${year}&source=${source}`);
+  },
+
+  // The lowest score that cashed that week, typed in by hand (null clears it).
+  async putCashLine(week, score, year = 2026) {
+    const res = await fetch(`${API_BASE}/eval/cash_line?week=${week}&year=${year}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ score }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(typeof body.detail === 'string' ? body.detail : `HTTP ${res.status}`);
+    }
+    return res.json();
   },
 
   // Tournament Pool grading (src/evaluation/tournament_pool_eval.py): every
@@ -196,8 +218,8 @@ export const ApiService = {
   // lists server-side for this week. Not routed through safeFetch, same
   // reasoning as refreshVegasLines: a silent fallback would tell the
   // user the rerun succeeded when it didn't.
-  async regenerateCashLineups(week, { excluded = [], locked = [] } = {}, year = 2026) {
-    const res = await fetch(`${API_BASE}/week_cash_lineups?week=${week}&year=${year}`, {
+  async regenerateCashLineups(week, { excluded = [], locked = [] } = {}, source = 'sim', year = 2026) {
+    const res = await fetch(`${API_BASE}/week_cash_lineups?week=${week}&year=${year}&source=${source}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ excluded, locked }),

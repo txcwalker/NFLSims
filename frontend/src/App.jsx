@@ -434,7 +434,16 @@ export default function App() {
       case 'slate_leaders':
         return <SlateLeaders />;
       case 'cash_lineups':
-        return <CashLineups />;
+        return (
+          <CashLineups
+            key={projectionSource}
+            projectionSource={projectionSource}
+            setProjectionSource={setProjectionSource}
+            weeks={weeks}
+            selectedWeek={selectedWeek}
+            setSelectedWeek={setSelectedWeek}
+          />
+        );
       case 'bankroll':
         return <Bankroll />;
       case 'leverage':

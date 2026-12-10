@@ -1,6 +1,30 @@
 # WORKLOG.md
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
-<!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
+<!-- Format: ### [2026-12-10] Handoff from Claude Sonnet 5.5 (Levitan benchmark, season comparison)
+
+- Added Levitan's weeks 4-9 and 11-13 to [benchmark_cash_lineups.json](data/eval/2026/benchmark_cash_lineups.json) with his head-to-head win rates (week 10 not played). All 12 weeks grade to the scores he posted.
+- New "Season" table on Cash Lineups (`GET /api/eval/cash_season`, `season_row` / `season_totals`): our top, average and best build vs his lineup, per week.
+- Our sims, 12 weeks: top build 118.8 actual (159.7 projected) vs his 138.4; beat his lineup 3 of 12; 42 of 120 builds beat him. Without the rebuilt weeks 1-4 (8 weeks): 115.4 vs 134.8, 2 of 8.
+- Tried estimating our head-to-head win rate from real contest fields; against his 12 known rates it missed by about 10-14 points on average (up to 35), so it is not built.
+- A benchmark lineup with a player we never priced (week 13, Rattler) now shows no projection instead of a partial one.
+- Tests: cash eval, ETR, week freeze, unreadable-save and tournament pool files, 57 passed. Full suite not run. Checked in the browser.
+- Committed and pushed on `fix/fourth-down-audit`.
+
+---
+
+### [2026-12-10] Handoff from Claude Sonnet 5.5 (Cash Lineups: ETR switch)
+
+- Cash Lineups has the Sims / ETR toggle, a side-by-side results table, and a hand-typed cash line (cashed count plus a mark per build). The page now follows the app-wide week.
+- ETR pool and solve are in the API (`build_cash_pool`, `source=` param), grading in `cash_lineup_eval.py`, locks/excludes saved per source.
+- Also: lineup cells show surnames instead of "III"; the column labelled "Median" was really the mean ("Proj" / "ETR" now).
+- Week 13 (one slate, provisional): ETR builds scored 132.3 on average, best 142.4; sim builds 157.8 projected, 114.2 actual, best 154.3. Sim numbers froze Friday night, the ETR file is Sunday morning. All 10 sim builds held Jayden Daniels (0.4) and Sam Roush (0.0).
+- Open: no cash line entered yet, week 14 grades after Sunday with a fresh ETR file.
+- Tests: cash eval, ETR, week freeze and unreadable-save files, 40 passed. Checked in the browser on weeks 13 and 14.
+- Committed and pushed on `fix/fourth-down-audit`.
+
+---
+
+### [YYYY-MM-DD] Handoff from [Model] -->
 
 ### [2026-12-08] Handoff from Claude Sonnet 5.5 (contest finishing-place math)
 
