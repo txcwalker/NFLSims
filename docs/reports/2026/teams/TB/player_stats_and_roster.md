@@ -8,181 +8,190 @@
 
 | Player | Pos | Rush Att | Rush Yds | Rush TDs |
 | :--- | :---: | :---: | :---: | :---: |
-| **Bucky Irving** | RB | 283.0 | 1389.0 | 12.0 |
-| **Baker Mayfield** | QB | 48.0 | 280.0 | 2.0 |
-| **Sean Tucker** | RB | 32.0 | 147.0 | 2.0 |
-| **Kenneth Gainwell** | RB | 31.0 | 132.0 | 0.0 |
-| **Emeka Egbuka** | WR | 6.0 | 25.0 | 1.0 |
-| **Tez Johnson** | WR | 6.0 | 32.0 | 0.0 |
-| **Chris Godwin** | WR | 3.0 | 13.0 | 0.0 |
-| **Total** | — | 409.0 | 2018.0 | 17.0 |
+| **Bucky Irving** | RB | 322.0 | 1512.5 | 13.0 |
+| **Baker Mayfield** | QB | 47.5 | 245.0 | 3.0 |
+| **Sean Tucker** | RB | 25.0 | 118.0 | 2.0 |
+| **Sean Tucker** | RB | 17.0 | 88.0 | 2.0 |
+| **Kenneth Gainwell** | RB | 16.0 | 69.0 | 0.0 |
+| **Tez Johnson** | WR | 6.0 | 15.0 | 0.0 |
+| **Tez Johnson** | WR | 5.0 | 11.0 | 0.0 |
+| **Emeka Egbuka** | WR | 4.0 | 15.0 | 1.0 |
+| **Chris Godwin** | WR | 1.0 | 3.0 | 0.0 |
+| **Total** | — | 443.5 | 2076.5 | 21.0 |
 
 **By Targets (season median)**
 
 | Player | Pos | Targets | Rec | Rec Yds | Rec TDs |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Emeka Egbuka** | WR | 97.0 | 56.0 | 543.0 | 4.0 |
-| **Cade Otton** | TE | 69.0 | 38.0 | 362.0 | 1.0 |
-| **Bucky Irving** | RB | 51.0 | 39.0 | 239.0 | 2.0 |
-| **Tez Johnson** | WR | 42.0 | 24.0 | 387.0 | 1.0 |
-| **Kenneth Gainwell** | RB | 17.0 | 12.0 | 88.0 | 0.0 |
-| **Chris Godwin** | WR | 16.0 | 10.0 | 72.0 | 0.0 |
-| **Ted Hurst** | WR | 15.0 | 5.0 | 61.0 | 0.0 |
-| **Bauer Sharp** | TE | 10.0 | 6.0 | 76.5 | 0.0 |
-| **Kameron Johnson** | WR | 9.0 | 4.0 | 27.0 | 0.0 |
-| **Bauer Sharp** | TE | 6.0 | 4.0 | 57.0 | 0.0 |
-| **Chris Godwin** | WR | 6.0 | 4.0 | 34.0 | 0.0 |
-| **Payne Durham** | TE | 5.0 | 2.0 | 14.0 | 0.0 |
-| **Jalen McMillan** | WR | 4.0 | 1.0 | 3.0 | 0.0 |
-| **Sean Tucker** | RB | 3.0 | 3.0 | 17.0 | 0.0 |
-| **Ted Hurst** | WR | 3.0 | 2.0 | 18.0 | 0.0 |
-| **Payne Durham** | TE | 2.0 | 1.0 | 5.0 | 0.0 |
-| **Total** | — | 355.0 | 211.0 | 2003.5 | 8.0 |
+| **Emeka Egbuka** | WR | 102.0 | 62.0 | 604.0 | 4.0 |
+| **Cade Otton** | TE | 72.0 | 45.0 | 458.0 | 1.0 |
+| **Bucky Irving** | RB | 54.0 | 43.0 | 277.0 | 3.0 |
+| **Tez Johnson** | WR | 33.0 | 18.0 | 344.0 | 1.0 |
+| **Tez Johnson** | WR | 28.0 | 15.0 | 300.0 | 1.0 |
+| **Chris Godwin** | WR | 21.0 | 15.0 | 137.0 | 1.0 |
+| **Ted Hurst** | WR | 16.0 | 9.0 | 120.0 | 1.0 |
+| **Bauer Sharp** | TE | 11.0 | 8.0 | 97.0 | 0.0 |
+| **Kenneth Gainwell** | RB | 10.0 | 8.0 | 53.0 | 0.0 |
+| **Bauer Sharp** | TE | 8.0 | 6.0 | 75.0 | 0.0 |
+| **Kameron Johnson** | WR | 8.0 | 4.0 | 27.0 | 0.0 |
+| **Jalen McMillan** | WR | 7.0 | 3.0 | 33.0 | 0.0 |
+| **Jalen McMillan** | WR | 5.0 | 1.0 | 9.0 | 0.0 |
+| **Payne Durham** | TE | 5.0 | 3.0 | 23.0 | 0.0 |
+| **Kameron Johnson** | WR | 2.0 | 1.0 | 3.0 | 0.0 |
+| **Sean Tucker** | RB | 1.0 | 1.0 | 9.0 | 0.0 |
+| **Sean Tucker** | RB | 1.0 | 1.0 | 9.0 | 0.0 |
+| **Total** | — | 384.0 | 243.0 | 2578.0 | 12.0 |
 
 ## Quarterbacks
 
 | Player | Slot | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Baker Mayfield** | QB | Pass Yds | 1831.0 | 2072.9 | 2190.8 | **2278.0** | 2363.2 | 2497.0 | 2655.0 |
-| **Baker Mayfield** | QB | Pass TDs | 6.0 | 8.0 | 10.0 | **11.0** | 13.0 | 15.0 | 21.0 |
-| **Baker Mayfield** | QB | Cmp % | 42.4 | 47.3 | 50.6 | **53.2** | 55.7 | 59.4 | 71.4 |
-| **Baker Mayfield** | QB | INTs | 6.0 | 7.0 | 9.0 | **10.0** | 12.0 | 14.0 | 20.0 |
-| **Baker Mayfield** | QB | Std Fantasy | 94.6 | 111.4 | 127.4 | **137.5** | 147.8 | 165.3 | 189.1 |
-| **Baker Mayfield** | QB | DK Fantasy | 120.6 | 136.9 | 152.3 | **161.9** | 172.5 | 188.8 | 212.5 |
-| **Team Total** | — | Pass Yds | 399.0 | 640.9 | 758.8 | **846.0** | 931.2 | 1065.0 | 1223.0 |
-| **Team Total** | — | Pass TDs | 0.0 | 2.0 | 4.0 | **5.0** | 7.0 | 9.0 | 15.0 |
-| **Team Total** | — | Cmp % | 42.4 | 47.3 | 50.6 | **53.2** | 55.7 | 59.4 | 71.4 |
-| **Team Total** | — | INTs | 0.0 | 1.0 | 3.0 | **4.0** | 6.0 | 8.0 | 14.0 |
-| **Team Total** | — | Std Fantasy | 15.7 | 32.6 | 48.5 | **58.7** | 69.0 | 86.5 | 110.2 |
-| **Team Total** | — | DK Fantasy | 24.7 | 41.0 | 56.5 | **66.0** | 76.6 | 92.9 | 116.6 |
+| **Baker Mayfield** | QB | Pass Yds | 2199.0 | 2405.9 | 2532.8 | **2612.0** | 2693.2 | 2824.3 | 3050.0 |
+| **Baker Mayfield** | QB | Pass TDs | 7.0 | 10.0 | 12.0 | **13.0** | 15.0 | 17.0 | 20.0 |
+| **Baker Mayfield** | QB | Cmp % | 50.3 | 55.2 | 59.2 | **61.8** | 64.4 | 68.0 | 76.2 |
+| **Baker Mayfield** | QB | INTs | 7.0 | 7.0 | 8.0 | **9.0** | 11.0 | 13.0 | 15.0 |
+| **Baker Mayfield** | QB | Std Fantasy | 127.9 | 141.6 | 157.2 | **167.5** | 177.7 | 191.7 | 226.6 |
+| **Baker Mayfield** | QB | DK Fantasy | 152.9 | 165.4 | 179.5 | **190.2** | 200.5 | 214.6 | 248.6 |
+| **Team Total** | — | Pass Yds | 533.0 | 739.9 | 866.8 | **946.0** | 1027.2 | 1158.3 | 1384.0 |
+| **Team Total** | — | Pass TDs | 0.0 | 3.0 | 5.0 | **6.0** | 8.0 | 10.0 | 13.0 |
+| **Team Total** | — | Cmp % | 50.3 | 55.2 | 59.2 | **61.8** | 64.4 | 68.0 | 76.2 |
+| **Team Total** | — | INTs | 0.0 | 0.0 | 1.0 | **2.0** | 4.0 | 6.0 | 8.0 |
+| **Team Total** | — | Std Fantasy | 29.7 | 43.4 | 58.9 | **69.2** | 79.5 | 93.4 | 128.4 |
+| **Team Total** | — | DK Fantasy | 36.7 | 49.1 | 63.3 | **74.0** | 84.2 | 98.4 | 132.4 |
 
 ## Running Backs
 
 | Player | Slot | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Bucky Irving** | RB1 | Rush Att | 253.0 | 265.0 | 275.0 | **283.0** | 291.0 | 303.0 | 329.0 |
-| **Bucky Irving** | RB1 | Rush Yds | 1167.0 | 1279.0 | 1343.0 | **1389.0** | 1436.0 | 1519.0 | 1635.0 |
-| **Bucky Irving** | RB1 | Rush TDs | 10.0 | 10.0 | 11.0 | **12.0** | 13.0 | 15.0 | 19.0 |
-| **Bucky Irving** | RB1 | Receptions | 30.0 | 34.0 | 37.0 | **39.0** | 42.0 | 45.0 | 54.0 |
-| **Bucky Irving** | RB1 | Std Fantasy | 213.7 | 230.8 | 243.2 | **253.3** | 265.0 | 282.9 | 323.0 |
-| **Bucky Irving** | RB1 | DK Fantasy | 243.2 | 260.9 | 274.8 | **286.4** | 299.3 | 319.8 | 362.5 |
-| **Kenneth Gainwell** | RB2 | Rush Att | 16.0 | 22.0 | 27.0 | **31.0** | 35.0 | 41.0 | 51.0 |
-| **Kenneth Gainwell** | RB2 | Rush Yds | 43.0 | 76.0 | 106.8 | **132.0** | 162.0 | 212.0 | 337.0 |
-| **Kenneth Gainwell** | RB2 | Rush TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 4.0 |
-| **Kenneth Gainwell** | RB2 | Receptions | 3.0 | 7.0 | 9.0 | **12.0** | 14.0 | 18.0 | 28.0 |
-| **Kenneth Gainwell** | RB2 | Std Fantasy | 7.5 | 18.8 | 27.0 | **33.2** | 40.3 | 53.3 | 79.1 |
-| **Kenneth Gainwell** | RB2 | DK Fantasy | 10.5 | 23.5 | 33.0 | **39.6** | 47.3 | 62.3 | 89.6 |
-| **Sean Tucker** | RB3 | Rush Att | 21.0 | 25.0 | 29.0 | **32.0** | 35.0 | 39.0 | 49.0 |
-| **Sean Tucker** | RB3 | Rush Yds | 87.0 | 111.0 | 130.0 | **147.0** | 168.0 | 200.0 | 283.0 |
+| **Bucky Irving** | RB1 | Rush Att | 292.0 | 303.0 | 314.0 | **322.0** | 330.0 | 342.0 | 374.0 |
+| **Bucky Irving** | RB1 | Rush Yds | 1312.0 | 1399.0 | 1464.0 | **1512.5** | 1564.0 | 1649.0 | 1796.0 |
+| **Bucky Irving** | RB1 | Rush TDs | 10.0 | 10.0 | 12.0 | **13.0** | 14.0 | 16.0 | 20.0 |
+| **Bucky Irving** | RB1 | Receptions | 34.0 | 38.0 | 41.0 | **43.0** | 46.0 | 50.0 | 55.0 |
+| **Bucky Irving** | RB1 | Std Fantasy | 237.7 | 258.8 | 273.6 | **284.8** | 296.8 | 315.4 | 354.6 |
+| **Bucky Irving** | RB1 | DK Fantasy | 267.7 | 293.1 | 309.2 | **321.9** | 335.4 | 357.2 | 396.6 |
+| **Kenneth Gainwell** | RB2 | Rush Att | 4.0 | 10.0 | 13.0 | **16.0** | 19.0 | 23.0 | 36.0 |
+| **Kenneth Gainwell** | RB2 | Rush Yds | 10.0 | 29.0 | 50.0 | **69.0** | 89.0 | 130.0 | 214.0 |
+| **Kenneth Gainwell** | RB2 | Rush TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 3.0 |
+| **Kenneth Gainwell** | RB2 | Receptions | 0.0 | 3.0 | 6.0 | **8.0** | 9.0 | 12.0 | 20.0 |
+| **Kenneth Gainwell** | RB2 | Std Fantasy | 3.2 | 9.2 | 14.0 | **18.8** | 24.6 | 34.6 | 54.0 |
+| **Kenneth Gainwell** | RB2 | DK Fantasy | 4.7 | 11.7 | 17.5 | **22.8** | 29.1 | 40.1 | 63.5 |
+| **Sean Tucker** | RB2 | Rush Att | 15.0 | 15.0 | 16.0 | **17.0** | 19.0 | 21.0 | 25.0 |
+| **Sean Tucker** | RB2 | Rush Yds | 70.0 | 80.0 | 83.0 | **88.0** | 97.0 | 115.0 | 190.0 |
+| **Sean Tucker** | RB2 | Rush TDs | 2.0 | 2.0 | 2.0 | **2.0** | 2.0 | 3.0 | 4.0 |
+| **Sean Tucker** | RB2 | Receptions | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 4.0 |
+| **Sean Tucker** | RB2 | Std Fantasy | 19.5 | 21.4 | 21.8 | **22.5** | 23.7 | 28.5 | 38.8 |
+| **Sean Tucker** | RB2 | DK Fantasy | 20.9 | 21.9 | 22.3 | **23.0** | 24.4 | 29.0 | 41.9 |
+| **Sean Tucker** | RB3 | Rush Att | 16.0 | 19.0 | 22.8 | **25.0** | 27.0 | 30.0 | 38.0 |
+| **Sean Tucker** | RB3 | Rush Yds | 75.0 | 90.0 | 106.0 | **118.0** | 133.0 | 166.0 | 226.0 |
 | **Sean Tucker** | RB3 | Rush TDs | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 4.0 | 5.0 |
-| **Sean Tucker** | RB3 | Receptions | 1.0 | 1.0 | 2.0 | **3.0** | 4.0 | 5.0 | 8.0 |
-| **Sean Tucker** | RB3 | Std Fantasy | 22.0 | 25.9 | 29.3 | **33.5** | 38.3 | 46.6 | 61.0 |
-| **Sean Tucker** | RB3 | DK Fantasy | 23.0 | 26.8 | 30.7 | **35.0** | 40.1 | 48.3 | 62.0 |
-| **Team Total** | — | Rush Att | 94.0 | 107.0 | 122.0 | **132.0** | 141.0 | 159.0 | 181.0 |
-| **Team Total** | — | Rush Yds | 292.0 | 414.8 | 500.0 | **558.0** | 626.0 | 728.0 | 860.0 |
-| **Team Total** | — | Rush TDs | 0.0 | 1.0 | 2.0 | **3.0** | 4.0 | 6.0 | 11.0 |
-| **Team Total** | — | Receptions | 12.0 | 18.0 | 22.0 | **26.0** | 29.0 | 35.0 | 46.0 |
-| **Team Total** | — | Std Fantasy | 49.4 | 82.2 | 98.9 | **113.1** | 127.9 | 150.0 | 203.6 |
-| **Team Total** | — | DK Fantasy | 56.9 | 94.7 | 113.2 | **128.1** | 144.9 | 169.9 | 228.1 |
+| **Sean Tucker** | RB3 | Receptions | 1.0 | 1.0 | 1.0 | **1.0** | 2.0 | 3.0 | 5.0 |
+| **Sean Tucker** | RB3 | Std Fantasy | 20.8 | 22.8 | 24.8 | **27.1** | 31.3 | 38.0 | 50.4 |
+| **Sean Tucker** | RB3 | DK Fantasy | 21.4 | 23.4 | 25.4 | **28.0** | 32.0 | 38.7 | 51.9 |
+| **Team Total** | — | Rush Att | 80.0 | 100.0 | 111.0 | **120.0** | 129.2 | 145.0 | 176.0 |
+| **Team Total** | — | Rush Yds | 267.0 | 385.9 | 456.8 | **512.0** | 578.0 | 670.0 | 912.0 |
+| **Team Total** | — | Rush TDs | 0.0 | 1.0 | 2.0 | **3.0** | 5.0 | 7.0 | 11.0 |
+| **Team Total** | — | Receptions | 9.0 | 14.0 | 18.0 | **21.0** | 25.0 | 30.0 | 39.0 |
+| **Team Total** | — | Std Fantasy | 54.8 | 76.0 | 92.5 | **105.2** | 119.8 | 141.0 | 172.9 |
+| **Team Total** | — | DK Fantasy | 66.4 | 88.0 | 106.8 | **120.9** | 137.0 | 160.1 | 194.5 |
 
 ## Wide Receivers & Tight Ends
 
 | Player | Slot | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Bauer Sharp** | WR6 | Targets | 6.0 | 7.0 | 9.0 | **10.0** | 11.0 | 14.0 | 19.0 |
-| **Bauer Sharp** | WR6 | Receptions | 4.0 | 4.0 | 5.0 | **6.0** | 7.0 | 8.0 | 11.0 |
-| **Bauer Sharp** | WR6 | Rec Yds | 52.0 | 57.0 | 63.0 | **76.5** | 96.0 | 136.0 | 211.0 |
-| **Bauer Sharp** | WR6 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 1.0 |
-| **Bauer Sharp** | WR6 | Std Fantasy | 7.7 | 7.7 | 8.9 | **10.5** | 13.0 | 19.7 | 27.8 |
-| **Bauer Sharp** | WR6 | DK Fantasy | 9.7 | 9.7 | 11.4 | **13.5** | 16.5 | 23.5 | 32.4 |
-| **Bauer Sharp** | WR7 | Targets | 6.0 | 6.0 | 6.0 | **6.0** | 6.0 | 7.0 | 9.0 |
-| **Bauer Sharp** | WR7 | Receptions | 4.0 | 4.0 | 4.0 | **4.0** | 4.0 | 5.0 | 7.0 |
-| **Bauer Sharp** | WR7 | Rec Yds | 52.0 | 57.0 | 57.0 | **57.0** | 57.0 | 67.0 | 120.0 |
-| **Bauer Sharp** | WR7 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
-| **Bauer Sharp** | WR7 | Std Fantasy | 7.7 | 7.7 | 7.7 | **7.7** | 7.7 | 9.2 | 19.7 |
-| **Bauer Sharp** | WR7 | DK Fantasy | 9.7 | 9.7 | 9.7 | **9.7** | 9.7 | 11.7 | 22.7 |
-| **Cade Otton** | TE1 | Targets | 56.0 | 62.0 | 66.0 | **69.0** | 72.0 | 77.0 | 86.0 |
-| **Cade Otton** | TE1 | Receptions | 31.0 | 34.0 | 36.0 | **38.0** | 40.0 | 43.0 | 53.0 |
-| **Cade Otton** | TE1 | Rec Yds | 281.0 | 310.0 | 339.0 | **362.0** | 391.0 | 438.1 | 530.0 |
-| **Cade Otton** | TE1 | Rec TDs | 0.0 | 0.0 | 0.0 | **1.0** | 1.0 | 2.0 | 4.0 |
-| **Cade Otton** | TE1 | Std Fantasy | 40.1 | 44.9 | 49.9 | **55.2** | 61.0 | 71.0 | 87.5 |
-| **Cade Otton** | TE1 | DK Fantasy | 60.8 | 66.9 | 73.2 | **79.4** | 85.9 | 97.0 | 119.0 |
-| **Chris Godwin** | WR2 | Targets | 0.0 | 2.0 | 4.0 | **6.0** | 8.0 | 11.0 | 18.0 |
-| **Chris Godwin** | WR2 | Receptions | 0.0 | 1.0 | 2.0 | **4.0** | 5.0 | 7.0 | 12.0 |
-| **Chris Godwin** | WR2 | Rec Yds | -7.0 | 0.0 | 18.0 | **34.0** | 55.0 | 83.0 | 183.0 |
-| **Chris Godwin** | WR2 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
-| **Chris Godwin** | WR2 | Std Fantasy | -0.2 | 0.9 | 3.3 | **5.6** | 8.9 | 15.0 | 31.8 |
-| **Chris Godwin** | WR2 | DK Fantasy | -0.2 | 1.5 | 4.6 | **7.7** | 11.3 | 18.0 | 38.8 |
-| **Chris Godwin** | WR3 | Targets | 5.0 | 10.0 | 14.0 | **16.0** | 19.0 | 22.0 | 30.0 |
-| **Chris Godwin** | WR3 | Receptions | 2.0 | 6.0 | 8.0 | **10.0** | 13.0 | 16.0 | 21.0 |
-| **Chris Godwin** | WR3 | Rec Yds | -5.0 | 25.0 | 50.0 | **72.0** | 98.0 | 148.0 | 226.0 |
-| **Chris Godwin** | WR3 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 4.0 |
-| **Chris Godwin** | WR3 | Std Fantasy | 2.2 | 7.5 | 12.4 | **16.8** | 22.0 | 32.0 | 49.0 |
-| **Chris Godwin** | WR3 | DK Fantasy | 4.6 | 10.8 | 17.1 | **22.3** | 28.1 | 38.9 | 59.0 |
-| **Emeka Egbuka** | WR1 | Targets | 83.0 | 89.0 | 93.0 | **97.0** | 101.0 | 106.0 | 117.0 |
-| **Emeka Egbuka** | WR1 | Receptions | 45.0 | 50.0 | 53.0 | **56.0** | 59.0 | 63.0 | 70.0 |
-| **Emeka Egbuka** | WR1 | Rec Yds | 375.0 | 450.9 | 503.0 | **543.0** | 584.0 | 660.0 | 854.0 |
-| **Emeka Egbuka** | WR1 | Rec TDs | 3.0 | 3.0 | 3.0 | **4.0** | 5.0 | 6.0 | 8.0 |
-| **Emeka Egbuka** | WR1 | Std Fantasy | 88.5 | 99.5 | 108.3 | **115.6** | 124.0 | 138.8 | 161.5 |
-| **Emeka Egbuka** | WR1 | DK Fantasy | 114.0 | 128.0 | 138.6 | **146.8** | 156.9 | 174.3 | 201.5 |
-| **Jalen McMillan** | WR8 | Targets | 1.0 | 2.0 | 3.0 | **4.0** | 6.0 | 8.0 | 13.0 |
-| **Jalen McMillan** | WR8 | Receptions | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 4.0 | 6.0 |
-| **Jalen McMillan** | WR8 | Rec Yds | -7.0 | -2.0 | 0.0 | **3.0** | 13.0 | 30.0 | 70.0 |
-| **Jalen McMillan** | WR8 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 1.0 | 3.0 |
-| **Jalen McMillan** | WR8 | Std Fantasy | -0.6 | 0.0 | 0.0 | **1.2** | 6.0 | 10.8 | 25.7 |
-| **Jalen McMillan** | WR8 | DK Fantasy | 0.0 | 0.0 | 0.0 | **2.0** | 6.5 | 12.2 | 28.7 |
-| **Kameron Johnson** | WR5 | Targets | 3.0 | 5.0 | 7.0 | **9.0** | 11.0 | 14.0 | 18.0 |
-| **Kameron Johnson** | WR5 | Receptions | 1.0 | 2.0 | 3.0 | **4.0** | 6.0 | 8.0 | 13.0 |
-| **Kameron Johnson** | WR5 | Rec Yds | -1.0 | 3.0 | 15.0 | **27.0** | 43.0 | 70.0 | 166.0 |
-| **Kameron Johnson** | WR5 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
-| **Kameron Johnson** | WR5 | Std Fantasy | 0.1 | 1.5 | 3.3 | **4.8** | 6.9 | 11.1 | 29.1 |
-| **Kameron Johnson** | WR5 | DK Fantasy | 1.3 | 2.6 | 5.0 | **7.1** | 9.8 | 14.8 | 35.6 |
-| **Payne Durham** | WR6 | Targets | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 4.0 | 6.0 |
-| **Payne Durham** | WR6 | Receptions | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 5.0 |
-| **Payne Durham** | WR6 | Rec Yds | 0.0 | 5.0 | 5.0 | **5.0** | 5.0 | 24.0 | 92.0 |
-| **Payne Durham** | WR6 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
-| **Payne Durham** | WR6 | Std Fantasy | -0.7 | 1.0 | 1.0 | **1.0** | 1.0 | 3.5 | 16.7 |
-| **Payne Durham** | WR6 | DK Fantasy | 1.3 | 1.5 | 1.5 | **1.5** | 1.5 | 4.6 | 18.2 |
-| **Payne Durham** | WR7 | Targets | 2.0 | 3.0 | 4.0 | **5.0** | 6.0 | 8.0 | 12.0 |
-| **Payne Durham** | WR7 | Receptions | 1.0 | 1.0 | 2.0 | **2.0** | 3.0 | 5.0 | 7.0 |
-| **Payne Durham** | WR7 | Rec Yds | -2.0 | 5.0 | 6.0 | **14.0** | 24.0 | 47.0 | 93.0 |
-| **Payne Durham** | WR7 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
-| **Payne Durham** | WR7 | Std Fantasy | 1.0 | 1.0 | 1.6 | **2.6** | 4.1 | 7.0 | 12.8 |
-| **Payne Durham** | WR7 | DK Fantasy | 1.5 | 1.5 | 2.7 | **3.9** | 5.8 | 9.2 | 16.3 |
-| **Ted Hurst** | WR2 | Targets | 5.0 | 9.0 | 12.0 | **15.0** | 18.0 | 21.0 | 29.0 |
-| **Ted Hurst** | WR2 | Receptions | 0.0 | 2.0 | 4.0 | **5.0** | 7.0 | 9.0 | 15.0 |
-| **Ted Hurst** | WR2 | Rec Yds | -4.0 | 16.0 | 39.8 | **61.0** | 88.0 | 139.0 | 237.0 |
-| **Ted Hurst** | WR2 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 3.0 |
-| **Ted Hurst** | WR2 | Std Fantasy | 0.0 | 2.4 | 6.4 | **9.4** | 13.7 | 22.3 | 38.5 |
-| **Ted Hurst** | WR2 | DK Fantasy | 0.0 | 3.6 | 8.4 | **12.1** | 16.9 | 26.3 | 47.7 |
-| **Ted Hurst** | WR3 | Targets | 0.0 | 1.0 | 2.0 | **3.0** | 5.0 | 7.0 | 10.0 |
-| **Ted Hurst** | WR3 | Receptions | 0.0 | 0.0 | 1.0 | **2.0** | 3.0 | 4.0 | 8.0 |
-| **Ted Hurst** | WR3 | Rec Yds | -5.0 | 0.0 | 5.0 | **18.0** | 35.0 | 71.0 | 147.0 |
-| **Ted Hurst** | WR3 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 3.0 |
-| **Ted Hurst** | WR3 | Std Fantasy | -1.0 | 0.0 | 1.1 | **3.0** | 6.4 | 12.1 | 30.6 |
-| **Ted Hurst** | WR3 | DK Fantasy | 0.0 | 0.0 | 1.6 | **3.9** | 7.5 | 13.8 | 35.6 |
-| **Tez Johnson** | WR4 | Targets | 30.0 | 36.0 | 39.0 | **42.0** | 44.0 | 49.0 | 55.0 |
-| **Tez Johnson** | WR4 | Receptions | 16.0 | 19.0 | 22.0 | **24.0** | 26.0 | 29.0 | 36.0 |
-| **Tez Johnson** | WR4 | Rec Yds | 295.0 | 325.9 | 358.0 | **387.0** | 419.0 | 485.0 | 612.0 |
-| **Tez Johnson** | WR4 | Rec TDs | 1.0 | 1.0 | 1.0 | **1.0** | 2.0 | 3.0 | 5.0 |
-| **Tez Johnson** | WR4 | Std Fantasy | 47.4 | 52.9 | 58.1 | **63.2** | 69.5 | 80.0 | 94.3 |
-| **Tez Johnson** | WR4 | DK Fantasy | 58.9 | 66.3 | 72.6 | **78.5** | 85.4 | 96.6 | 118.3 |
-| **Team Total** | — | Targets | 94.0 | 105.0 | 116.0 | **124.0** | 133.0 | 145.0 | 160.0 |
-| **Team Total** | — | Receptions | 42.0 | 52.0 | 60.0 | **65.0** | 71.0 | 79.0 | 88.0 |
-| **Team Total** | — | Rec Yds | 328.0 | 472.0 | 569.0 | **641.5** | 718.2 | 848.0 | 1032.0 |
-| **Team Total** | — | Rec TDs | 0.0 | 1.0 | 3.0 | **4.0** | 5.0 | 7.0 | 14.0 |
-| **Team Total** | — | Std Fantasy | 61.6 | 91.8 | 110.6 | **124.5** | 140.3 | 161.6 | 221.6 |
-| **Team Total** | — | DK Fantasy | 85.6 | 120.8 | 142.3 | **158.3** | 175.8 | 201.6 | 265.1 |
+| **Bauer Sharp** | WR6 | Targets | 7.0 | 7.0 | 7.0 | **8.0** | 9.0 | 10.0 | 13.0 |
+| **Bauer Sharp** | WR6 | Receptions | 5.0 | 5.0 | 5.0 | **6.0** | 6.0 | 8.0 | 11.0 |
+| **Bauer Sharp** | WR6 | Rec Yds | 67.0 | 72.0 | 72.0 | **75.0** | 88.0 | 105.0 | 157.0 |
+| **Bauer Sharp** | WR6 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Bauer Sharp** | WR6 | Std Fantasy | 9.7 | 9.7 | 9.7 | **10.5** | 12.1 | 16.8 | 23.9 |
+| **Bauer Sharp** | WR6 | DK Fantasy | 12.2 | 12.2 | 12.2 | **13.5** | 15.2 | 20.5 | 28.9 |
+| **Bauer Sharp** | WR7 | Targets | 7.0 | 8.0 | 10.0 | **11.0** | 13.0 | 15.0 | 18.0 |
+| **Bauer Sharp** | WR7 | Receptions | 5.0 | 6.0 | 7.0 | **8.0** | 9.0 | 11.0 | 15.0 |
+| **Bauer Sharp** | WR7 | Rec Yds | 67.0 | 72.0 | 83.0 | **97.0** | 114.2 | 147.0 | 252.0 |
+| **Bauer Sharp** | WR7 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
+| **Bauer Sharp** | WR7 | Std Fantasy | 9.0 | 9.9 | 11.9 | **14.2** | 17.5 | 23.3 | 43.7 |
+| **Bauer Sharp** | WR7 | DK Fantasy | 12.2 | 12.9 | 15.4 | **18.3** | 21.9 | 28.1 | 50.2 |
+| **Cade Otton** | TE1 | Targets | 59.0 | 65.0 | 69.0 | **72.0** | 76.0 | 80.0 | 87.0 |
+| **Cade Otton** | TE1 | Receptions | 34.0 | 40.0 | 43.0 | **45.0** | 48.0 | 51.0 | 58.0 |
+| **Cade Otton** | TE1 | Rec Yds | 341.0 | 393.0 | 427.0 | **458.0** | 492.0 | 546.0 | 638.0 |
+| **Cade Otton** | TE1 | Rec TDs | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 5.0 |
+| **Cade Otton** | TE1 | Std Fantasy | 47.4 | 56.6 | 63.7 | **70.2** | 77.2 | 87.3 | 105.6 |
+| **Cade Otton** | TE1 | DK Fantasy | 69.4 | 82.4 | 90.5 | **97.8** | 105.6 | 118.4 | 139.6 |
+| **Chris Godwin** | WR2 | Targets | 9.0 | 14.0 | 18.0 | **21.0** | 24.0 | 29.0 | 39.0 |
+| **Chris Godwin** | WR2 | Receptions | 4.0 | 9.0 | 12.0 | **15.0** | 17.0 | 21.0 | 30.0 |
+| **Chris Godwin** | WR2 | Rec Yds | 26.0 | 66.0 | 106.0 | **137.0** | 174.0 | 239.0 | 367.0 |
+| **Chris Godwin** | WR2 | Rec TDs | 0.0 | 0.0 | 0.0 | **1.0** | 1.0 | 3.0 | 4.0 |
+| **Chris Godwin** | WR2 | Std Fantasy | 6.9 | 13.3 | 20.2 | **26.4** | 32.9 | 44.8 | 68.2 |
+| **Chris Godwin** | WR2 | DK Fantasy | 9.3 | 18.4 | 26.9 | **33.6** | 41.6 | 55.1 | 90.2 |
+| **Emeka Egbuka** | WR1 | Targets | 84.0 | 94.0 | 98.0 | **102.0** | 106.0 | 111.0 | 119.0 |
+| **Emeka Egbuka** | WR1 | Receptions | 49.0 | 56.0 | 59.0 | **62.0** | 64.0 | 69.0 | 77.0 |
+| **Emeka Egbuka** | WR1 | Rec Yds | 438.0 | 517.0 | 568.0 | **604.0** | 651.0 | 713.1 | 835.0 |
+| **Emeka Egbuka** | WR1 | Rec TDs | 3.0 | 3.0 | 4.0 | **4.0** | 5.0 | 7.0 | 9.0 |
+| **Emeka Egbuka** | WR1 | Std Fantasy | 93.9 | 107.0 | 116.4 | **123.9** | 131.2 | 144.4 | 160.9 |
+| **Emeka Egbuka** | WR1 | DK Fantasy | 124.1 | 139.5 | 150.2 | **159.3** | 167.7 | 183.4 | 203.1 |
+| **Jalen McMillan** | WR4 | Targets | 3.0 | 3.0 | 4.0 | **5.0** | 6.0 | 7.0 | 10.0 |
+| **Jalen McMillan** | WR4 | Receptions | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 5.0 |
+| **Jalen McMillan** | WR4 | Rec Yds | -10.0 | 0.0 | 0.0 | **9.0** | 21.0 | 42.0 | 108.0 |
+| **Jalen McMillan** | WR4 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Jalen McMillan** | WR4 | Std Fantasy | 0.0 | 0.0 | 0.0 | **1.5** | 3.0 | 5.7 | 18.3 |
+| **Jalen McMillan** | WR4 | DK Fantasy | 0.0 | 0.0 | 0.0 | **2.0** | 3.9 | 7.1 | 22.8 |
+| **Jalen McMillan** | WR6 | Targets | 3.0 | 4.0 | 6.0 | **7.0** | 9.0 | 11.0 | 16.0 |
+| **Jalen McMillan** | WR6 | Receptions | 0.0 | 0.0 | 2.0 | **3.0** | 4.0 | 6.0 | 12.0 |
+| **Jalen McMillan** | WR6 | Rec Yds | -3.0 | 0.0 | 16.0 | **33.0** | 55.0 | 95.0 | 166.0 |
+| **Jalen McMillan** | WR6 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
+| **Jalen McMillan** | WR6 | Std Fantasy | -1.1 | 0.0 | 2.5 | **4.7** | 7.9 | 13.6 | 25.2 |
+| **Jalen McMillan** | WR6 | DK Fantasy | 0.0 | 0.0 | 3.4 | **6.1** | 9.7 | 16.1 | 30.1 |
+| **Kameron Johnson** | WR5 | Targets | 2.0 | 4.0 | 6.0 | **8.0** | 10.0 | 12.0 | 17.0 |
+| **Kameron Johnson** | WR5 | Receptions | 1.0 | 2.0 | 3.0 | **4.0** | 5.0 | 7.0 | 11.0 |
+| **Kameron Johnson** | WR5 | Rec Yds | -4.0 | 3.0 | 13.0 | **27.0** | 45.0 | 75.0 | 160.0 |
+| **Kameron Johnson** | WR5 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
+| **Kameron Johnson** | WR5 | Std Fantasy | 0.8 | 0.8 | 2.8 | **4.7** | 7.1 | 12.4 | 21.9 |
+| **Kameron Johnson** | WR5 | DK Fantasy | 1.3 | 1.8 | 4.2 | **6.6** | 9.8 | 15.4 | 27.4 |
+| **Kameron Johnson** | WR7 | Targets | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 4.0 | 6.0 |
+| **Kameron Johnson** | WR7 | Receptions | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 5.0 |
+| **Kameron Johnson** | WR7 | Rec Yds | -2.0 | 3.0 | 3.0 | **3.0** | 3.0 | 20.0 | 80.0 |
+| **Kameron Johnson** | WR7 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Kameron Johnson** | WR7 | Std Fantasy | 0.8 | 0.8 | 0.8 | **0.8** | 0.8 | 3.0 | 15.7 |
+| **Kameron Johnson** | WR7 | DK Fantasy | 1.3 | 1.3 | 1.3 | **1.3** | 1.3 | 4.1 | 18.2 |
+| **Payne Durham** | WR8 | Targets | 2.0 | 3.0 | 4.0 | **5.0** | 6.0 | 8.0 | 12.0 |
+| **Payne Durham** | WR8 | Receptions | 1.0 | 1.0 | 2.0 | **3.0** | 4.0 | 5.0 | 9.0 |
+| **Payne Durham** | WR8 | Rec Yds | 0.0 | 5.0 | 11.0 | **23.0** | 36.0 | 70.0 | 136.0 |
+| **Payne Durham** | WR8 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 2.0 |
+| **Payne Durham** | WR8 | Std Fantasy | 0.3 | 1.0 | 2.2 | **3.8** | 5.5 | 10.6 | 20.8 |
+| **Payne Durham** | WR8 | DK Fantasy | 1.5 | 1.5 | 3.3 | **5.3** | 7.5 | 13.2 | 25.2 |
+| **Ted Hurst** | WR3 | Targets | 6.0 | 10.0 | 13.0 | **16.0** | 19.0 | 24.0 | 33.0 |
+| **Ted Hurst** | WR3 | Receptions | 1.0 | 5.0 | 7.0 | **9.0** | 12.0 | 15.0 | 20.0 |
+| **Ted Hurst** | WR3 | Rec Yds | 10.0 | 44.0 | 86.0 | **120.0** | 157.0 | 214.0 | 342.0 |
+| **Ted Hurst** | WR3 | Rec TDs | 0.0 | 0.0 | 0.0 | **1.0** | 1.0 | 3.0 | 5.0 |
+| **Ted Hurst** | WR3 | Std Fantasy | 0.3 | 8.5 | 15.7 | **22.1** | 28.7 | 39.5 | 61.5 |
+| **Ted Hurst** | WR3 | DK Fantasy | 2.3 | 11.4 | 19.7 | **27.3** | 34.4 | 47.5 | 74.0 |
+| **Tez Johnson** | WR4 | Targets | 26.0 | 29.0 | 32.0 | **33.0** | 36.0 | 38.0 | 44.0 |
+| **Tez Johnson** | WR4 | Receptions | 14.0 | 15.0 | 17.0 | **18.0** | 20.0 | 22.0 | 26.0 |
+| **Tez Johnson** | WR4 | Rec Yds | 290.0 | 299.0 | 322.0 | **344.0** | 368.2 | 422.0 | 516.0 |
+| **Tez Johnson** | WR4 | Rec TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 4.0 |
+| **Tez Johnson** | WR4 | Std Fantasy | 43.5 | 45.4 | 49.1 | **52.4** | 57.0 | 66.8 | 82.3 |
+| **Tez Johnson** | WR4 | DK Fantasy | 53.5 | 56.3 | 60.7 | **64.9** | 70.0 | 80.4 | 97.3 |
+| **Tez Johnson** | WR5 | Targets | 26.0 | 26.0 | 27.0 | **28.0** | 29.0 | 30.0 | 33.0 |
+| **Tez Johnson** | WR5 | Receptions | 14.0 | 14.0 | 14.0 | **15.0** | 16.0 | 17.0 | 20.0 |
+| **Tez Johnson** | WR5 | Rec Yds | 286.0 | 294.0 | 294.0 | **300.0** | 311.0 | 334.0 | 378.0 |
+| **Tez Johnson** | WR5 | Rec TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 1.0 | 2.0 |
+| **Tez Johnson** | WR5 | Std Fantasy | 41.7 | 43.5 | 43.5 | **44.9** | 46.4 | 50.3 | 59.6 |
+| **Tez Johnson** | WR5 | DK Fantasy | 53.0 | 53.5 | 53.6 | **55.4** | 57.3 | 61.4 | 72.1 |
+| **Team Total** | — | Targets | 81.0 | 98.0 | 107.0 | **115.0** | 123.0 | 134.0 | 161.0 |
+| **Team Total** | — | Receptions | 48.0 | 59.0 | 67.0 | **72.0** | 78.0 | 86.0 | 105.0 |
+| **Team Total** | — | Rec Yds | 289.0 | 602.0 | 703.0 | **779.0** | 862.0 | 980.0 | 1189.0 |
+| **Team Total** | — | Rec TDs | 0.0 | 2.0 | 3.8 | **5.0** | 6.0 | 8.0 | 12.0 |
+| **Team Total** | — | Std Fantasy | 69.4 | 112.4 | 130.7 | **146.4** | 161.2 | 181.8 | 224.9 |
+| **Team Total** | — | DK Fantasy | 96.4 | 144.8 | 166.3 | **183.4** | 200.7 | 225.9 | 280.4 |
 
 ## Defense & Special Teams
 
 | DST Team | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Defense** | Sacks | 0.0 | 3.0 | 5.0 | **7.0** | 9.0 | 12.0 | 19.0 |
-| **Defense** | INTs | 0.0 | 1.0 | 3.0 | **4.0** | 5.0 | 7.0 | 10.0 |
-| **Defense** | Fumble Rec | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 5.0 |
-| **Defense** | TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 5.0 |
-| **Defense** | Pts Allowed | 75.0 | 98.0 | 122.0 | **138.0** | 155.0 | 182.0 | 227.0 |
-| **Defense** | Std Fantasy | -5.0 | 6.0 | 15.0 | **22.0** | 29.0 | 39.0 | 70.0 |
-| **Defense** | DK Fantasy | -5.0 | 6.0 | 15.0 | **22.0** | 29.0 | 39.0 | 70.0 |
+| **Defense** | Sacks | 1.0 | 5.0 | 7.0 | **10.0** | 12.0 | 15.0 | 22.0 |
+| **Defense** | INTs | 0.0 | 0.0 | 2.0 | **3.0** | 4.0 | 6.0 | 11.0 |
+| **Defense** | Fumble Rec | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 6.0 |
+| **Defense** | TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 3.0 |
+| **Defense** | Pts Allowed | 38.0 | 66.0 | 85.8 | **98.0** | 114.0 | 134.0 | 163.0 |
+| **Defense** | Std Fantasy | 0.0 | 11.0 | 19.0 | **26.0** | 33.0 | 44.0 | 72.0 |
+| **Defense** | DK Fantasy | 0.0 | 11.0 | 19.0 | **26.0** | 33.0 | 44.0 | 72.0 |
 
