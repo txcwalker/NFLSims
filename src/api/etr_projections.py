@@ -10,8 +10,10 @@ Inputs
                        (columns: Player, Pos|DK Pos, Team, Opp, DK Proj, ..., DK Ceiling,
                        FD Ceiling, Slate). Several files may sit side by side;
                        which one is used depends on the caller (see select_csv).
-                       The 2026-12-06 export also carries DK Salary, Small/Large Field
-                       ownership and an id -- parsed by nothing yet.
+                       Newer exports also carry DK Salary, Small/Large Field
+                       ownership and an id. Large Field ownership is used (it
+                       replaces our model's in ETR mode, main slate only); Small
+                       Field and id are not.
                        The folder is gitignored (paid content, public repo).
                        ETR's SHOWDOWN export differs: Player, Pos, Team, Salary,
                        Proj, Ceiling, Total Own, CPT Own, CPT Salary, CPT Proj,
@@ -36,10 +38,11 @@ Outputs
         Showdown page posts (sim players + DK kickers + other DK-priced players).
 
 Purpose
-    ETR gives ONE mean per player plus a ceiling -- no distribution, no salary, no
-    ownership. The frontend uses `mean` to rescale each player's own sim
-    distribution (shape + correlation stay ours) and `ceiling` as the objective's
-    ceiling; everything else (salary, ownership, field sim) is unchanged.
+    ETR gives ONE mean per player plus a ceiling -- no distribution. The frontend
+    uses `mean` to rescale each player's own sim distribution (shape + correlation
+    stay ours) and `ceiling` as the objective's ceiling. When the file carries
+    ownership, it replaces our model's, and /api/optimize builds the contest field
+    to match it (field_simulator.build_field_sample_matched). Salary stays DK's.
 
 Notes
     Name matching is exact-after-normalization first, then difflib within the same
@@ -177,6 +180,7 @@ def match_to_pool(etr_rows: Iterable[Dict[str, Any]], pool_rows: List[Dict[str, 
             return  # two ETR rows for one player: keep the better match
         matches[key] = {"etr_name": e["name"], "mean": e["mean"], "ceiling": e["ceiling"],
                         "slate": e["slate"], "score": round(score, 3),
+                        "own": e.get("own"),  # Classic: ETR's Large Field ownership
                         "own_total": e.get("own_total"), "own_cpt": e.get("own_cpt")}
         if how != "exact":
             fuzzy.append({"etr": f"{e['name']} ({e['team']})", "pool": f"{p['name']} ({p['team']})",
@@ -403,6 +407,7 @@ def build_payload(week: int, pool_rows: List[Dict[str, Any]], games: Iterable[Tu
         # when his team is in this set (a team ETR doesn't cover isn't "omitted").
         "teams": sorted({e["team"] for e in rows}),
         "week_check": week_check(rows, games),
+        "has_ownership": any(e.get("own") is not None for e in rows),
         "matches": m["matches"],
         "fuzzy": m["fuzzy"],
         "unmatched": [{"name": e["name"], "team": e["team"], "pos": e["pos"], "mean": e["mean"]}

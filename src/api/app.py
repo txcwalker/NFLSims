@@ -41,7 +41,8 @@ except ImportError:
 
 from src.nfl_sim.batch import BatchSimulator, StatAggregator
 from src.nfl_sim.scoring import calculate_fantasy_points
-from src.nfl_sim.field_simulator import build_field_sample, score_field_at_iteration, load_archetype_params
+from src.nfl_sim.field_simulator import (build_field_sample, build_field_sample_matched,
+                                      score_field_at_iteration, load_archetype_params)
 from src.scrapers import dk_classic_slates
 from src.scrapers.dk_scraper import (
     get_dk_salaries, get_dk_contests, get_dk_contest_payout, lookup_dk_contest, get_dk_slates, resolve_dk_salary,
@@ -886,6 +887,10 @@ class OptimizeRequest(BaseModel):
     # The DK Slate dropdown's draft group. Only changes anything for a smaller
     # Classic slate: its own field sample, and DK's 2-game rule.
     draft_group_id: Optional[int] = None
+    # 'etr' (ETR mode, main slate): build the contest field so its ownership
+    # matches the players' ownership_pct, instead of using the cached field
+    # built on our own ownership model.
+    field_ownership: Optional[str] = None
     # When set, skip lineup generation entirely and just run these hand-built
     # lineups through the same field sim + EV/ITM/Top%/portfolio scoring --
     # the classic-optimizer "Lineup Lab" (see ManualShowdownLineup for the
@@ -1809,6 +1814,44 @@ def _build_secondary_payload(week, week_games_df, base, salaries, dk_ids, dk_nam
         own = p["ownership_proj"]
         p["ownership_leverage"] = round(p["dk_score"] / own, 2) if own else 0.0
     return result
+
+
+# ETR-mode fields, keyed by the exact pool (salary, projection, ownership) they
+# were built from. Small: a new entry only when the pool or ownership changes.
+ETR_FIELD_CACHE: Dict[str, list] = {}
+ETR_FIELD_CACHE_SIZE = 4
+
+
+def _etr_matched_field(all_players: list, filled_players: list, salary_cap: int,
+                       week: Optional[int]) -> Optional[list]:
+    """The contest field for ETR mode: lineups whose ownership matches the
+    players' ownership_pct (ETR's numbers, hand edits on top).
+    Inputs: all_players (every request player), filled_players (the same
+    request's players after missing ownership was modelled in), cap, week (seed).
+    Output: lineup list, or None if none could be built (caller falls back)."""
+    filled = {(p["name"], p["team"]): p.get("ownership_pct") for p in filled_players}
+    pool, target = [], {}
+    for p in all_players:
+        if p.get("salary") is None or not (p.get("projection") or 0) > 0:
+            continue
+        key = (p["name"], p["team"])
+        own = p.get("ownership_pct")
+        own = filled.get(key) if own is None else own
+        if own:
+            pool.append(p)
+            target[key] = float(own)
+    sig = "|".join(f"{p['name']}:{p['team']}:{p['salary']}:{p['projection']}:{target[(p['name'], p['team'])]}"
+                   for p in sorted(pool, key=lambda p: (p["name"], p["team"])))
+    cache_key = hashlib.md5(f"{week}|{salary_cap}|{sig}".encode()).hexdigest()
+    if cache_key not in ETR_FIELD_CACHE:
+        field = build_field_sample_matched(pool, target, salary_cap=salary_cap, K=FIELD_SAMPLE_K, seed=week)
+        print(f"ETR field: {field['k_built']} lineups, ownership off by {field['ownership_error']} pts (5%+ players)")
+        if not field["lineups"]:
+            return None
+        while len(ETR_FIELD_CACHE) >= ETR_FIELD_CACHE_SIZE:
+            ETR_FIELD_CACHE.pop(next(iter(ETR_FIELD_CACHE)))
+        ETR_FIELD_CACHE[cache_key] = field["lineups"]
+    return ETR_FIELD_CACHE[cache_key]
 
 
 def _drop_single_game_lineups(field: Dict[str, Any]) -> Dict[str, Any]:
@@ -7163,7 +7206,11 @@ def optimize_lineups(req: OptimizeRequest):
     # in the SAME game-environment draw, iteration by iteration. See
     # _compute_lineup_field_stats for how this gets turned into ITM/Top1%/EV%.
     field_lineups_cached = None
-    if req.week is not None:
+    if req.field_ownership == 'etr' and slate_dg is None:
+        # The public's lineups don't change with this user's exclusions, so the
+        # field draws on the whole request pool (ETR-omitted players project 0).
+        field_lineups_cached = _etr_matched_field(all_players_dict, active_players, req.salary_cap, req.week)
+    if field_lineups_cached is None and req.week is not None:
         cached_field = FIELD_SAMPLE_CACHE.get((req.week, slate_dg))
         if cached_field and cached_field.get('lineups'):
             field_lineups_cached = cached_field['lineups']

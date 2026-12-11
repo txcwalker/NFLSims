@@ -114,7 +114,7 @@ const pruneOverlay = (ov) => {
 // week's file, how many pool players it covered, and the rows worth eyeballing
 // (fuzzy name matches, ETR players the sim pool has no one for, pool players ETR
 // has no row for -- those keep their sim projection).
-function EtrBanner({ etr, week, onReload }) {
+function EtrBanner({ etr, week, onReload, usesOwnership }) {
   const [open, setOpen] = useState(false);
   const reloadBtn = (
     <button onClick={onReload} disabled={!etr} title="Re-read the newest CSV in data/etr/ (use after replacing the file)"
@@ -161,7 +161,11 @@ function EtrBanner({ etr, week, onReload }) {
       <div style={{ color: 'var(--text-muted)', marginTop: '4px' }}>
         ETR gives a mean and ceiling only: each player's own sim distribution is rescaled so its mean equals ETR's, and the
         ceiling objective uses ETR's ceiling. Players ETR leaves out (on a team it covers) are zeroed and excluded; players ETR has and the sim lacks are added.
-        Salary and ownership are unchanged (ETR has no ownership).
+        Salary is unchanged. {usesOwnership
+          ? "Ownership is ETR's Large Field number (your Own% edits and Freeze still win), and the contest field is built to match it."
+          : etr.has_ownership
+            ? "Ownership is our model: ETR's numbers are for the main slate only."
+            : 'Ownership is our model: this file has no ownership columns.'}
       </div>
       {open && (
         <>
@@ -830,9 +834,14 @@ export default function Optimizer({
     ApiService.getEtrProjections(selectedWeek).then(r => { if (!cancelled) setEtr(r); });
     return () => { cancelled = true; };
   }, [isEtr, selectedWeek, weekProjections, etrReloadTick]);
+  // ETR's ownership is main-slate only, so a smaller DK slate keeps ours. When it
+  // is on, /api/optimize also builds the contest field to match (field_ownership).
+  const useEtrOwnership = isEtr && !!etr?.available && !!etr.has_ownership && !slateLoad.secondary;
+  const fieldOwnership = useEtrOwnership ? 'etr' : null;
   const playerPool = useMemo(
-    () => (isEtr && etr?.available ? applyEtrProjections(simPool, etr) : simPool),
-    [isEtr, etr, simPool]
+    () => (isEtr && etr?.available
+      ? applyEtrProjections(simPool, etr, { useOwnership: !slateLoad.secondary }) : simPool),
+    [isEtr, etr, simPool, slateLoad.secondary]
   );
 
   // ── Overlay: the user's manual layer on top of the sim pool.
@@ -1367,6 +1376,7 @@ export default function Optimizer({
         paying_positions: settings.payingPositions,
         week: selectedWeek,
         draft_group_id: selectedDraftGroupId,
+        field_ownership: fieldOwnership,
         flex_position_weights: {
           RB: settings.flexRB || 0, WR: settings.flexWR || 0,
           TE: settings.flexTE || 0, ANY: settings.flexAny || 0,
@@ -1442,6 +1452,7 @@ export default function Optimizer({
       payout_structure: settings.payoutStructure || undefined,
       week: selectedWeek,
       draft_group_id: selectedDraftGroupId,
+      field_ownership: fieldOwnership,
     };
 
     try {
@@ -1512,6 +1523,7 @@ export default function Optimizer({
         payout_structure: settings.payoutStructure || undefined,
         week: selectedWeek,
         draft_group_id: selectedDraftGroupId,
+        field_ownership: fieldOwnership,
         manual_lineups: rows.map(r => ({
           qb: r.qb, rb: r.rb, wr: r.wr, te: r.te, flex: r.flex, dst: r.dst,
           label: r.label?.trim() || `Lab lineup ${r.i + 1}`,
@@ -1870,7 +1882,7 @@ export default function Optimizer({
         </div>
       )}
 
-      {isEtr && !slateLoad.failed && <EtrBanner etr={etr} week={selectedWeek} onReload={() => setEtrReloadTick(t => t + 1)} />}
+      {isEtr && !slateLoad.failed && <EtrBanner etr={etr} week={selectedWeek} usesOwnership={useEtrOwnership} onReload={() => setEtrReloadTick(t => t + 1)} />}
 
       {/* ── Progress text */}
       {optimizeProgress && (
