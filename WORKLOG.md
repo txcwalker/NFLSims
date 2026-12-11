@@ -2,6 +2,15 @@
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
 <!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
 
+### [2026-12-11] Handoff from Claude Sonnet 5.5 (Post Mortem page)
+
+- New Evaluation > Post Mortem page ([PostMortem.jsx](frontend/src/pages/PostMortem.jsx), [post_mortem.py](src/api/post_mortem.py)): latest slate, ETR and my entries by default; views for my paper lineups, ShaidyAdvice and youdacao; takeaways, side by side, head to head, players, contests, notes, and a season habits tab. Local only.
+- Saved DK payout tables for the 14 MIN @ NE contests.
+- Noticed, not fixed: `score_paper_entries.py` cannot match a paper contest like "Millionaire" when two files share its entry fee (the new page matches by name).
+- Tests: [test_post_mortem.py](tests/test_post_mortem.py) and the full suite: 754 passed.
+
+---
+
 ### [2026-12-10] Handoff from Claude Sonnet 5.5 (Bankroll charts, page hidden from published builds)
 
 - Bankroll page is local only: published builds drop it ([pagesConfig.js](frontend/src/pagesConfig.js), [App.jsx](frontend/src/App.jsx)). Checked with a throwaway production build.

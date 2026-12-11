@@ -16,6 +16,7 @@ import EvaluationPage from './pages/EvaluationPage'
 import SimReplays from './pages/SimReplays'
 import CashLineups from './pages/CashLineups'
 import Bankroll from './pages/Bankroll'
+import PostMortem from './pages/PostMortem'
 import Leverage from './pages/Leverage'
 import PropMarkets from './pages/PropMarkets'
 import PickemLines from './pages/PickemLines'
@@ -412,6 +413,9 @@ export default function App() {
             setSelectedWeek={setSelectedWeek}
           />
         );
+      case 'eval_postmortem':
+        // Money and ETR figures: local only, like the Bankroll page.
+        return import.meta.env.DEV ? <PostMortem /> : null;
       case 'eval_games':
       case 'eval_thinking':
       case 'eval_players':

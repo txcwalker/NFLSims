@@ -28,10 +28,10 @@ const signedPct = (v, digits = 0) => {
 const money = (v) => (v == null ? '—' : `$${v.toFixed(2)}`);
 
 const FLAGS = {
-  hit: { label: 'Hit', color: GOOD, help: 'You had more of him than the field and he boomed' },
-  good_fade: { label: 'Good fade', color: GOOD, help: 'You had less of him than the field and he busted' },
-  miss: { label: 'Miss', color: BAD, help: 'You had more of him than the field and he busted' },
-  missed: { label: 'Missed out', color: '#f59e0b', help: 'You had less of him than the field and he boomed' },
+  hit: { label: 'Hit', color: GOOD, help: 'More of him than the field, and he boomed' },
+  good_fade: { label: 'Good fade', color: GOOD, help: 'Less of him than the field, and he busted' },
+  miss: { label: 'Miss', color: BAD, help: 'More of him than the field, and he busted' },
+  missed: { label: 'Missed out', color: '#f59e0b', help: 'Less of him than the field, and he boomed' },
 };
 
 function Flag({ flag }) {
@@ -56,7 +56,7 @@ function LineupPlayers({ lineup, players, format }) {
   return (
     <table style={{ ...table, fontSize: '0.76rem', background: 'rgba(0,0,0,0.2)' }}>
       <thead>
-        <Headers columns={[['Slot', null, true], ['Player', null, true], ['Salary'], ['Proj'], ['Actual'], ['Field own'], ['Leverage', 'Your share of lineups minus the field’s'], ['', null, true]]} />
+        <Headers columns={[['Slot', null, true], ['Player', null, true], ['Salary'], ['Proj'], ['Actual'], ['Field own'], ['Leverage', 'Share of these lineups minus the field’s'], ['', null, true]]} />
       </thead>
       <tbody>
         {[...lineup.slots].sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot)).map(({ slot, id }, index) => {
@@ -139,13 +139,13 @@ const PLAYER_COLUMNS = [
   ['actual', 'Actual', null, v => num(v)],
   ['pct', 'Outcome', 'Where his real score landed in his own pre-lock range (100% = best case)', v => pct(v)],
   ['own', 'Field own', 'Share of the contest that rostered him', v => pct(v, 1)],
-  ['mine', 'Yours', 'Share of your lineups', v => pct(v)],
-  ['leverage', 'Leverage', 'Yours minus the field’s', v => signedPct(v), true],
-  ['swing', 'Swing', 'Points per lineup you gained or lost on the field because he beat or missed his projection', v => signed(v), true],
+  ['mine', 'Yours', 'Share of these lineups', v => pct(v)],
+  ['leverage', 'Leverage', 'Lineup share minus the field’s', v => signedPct(v), true],
+  ['swing', 'Swing', 'Points per lineup gained or lost on the field because he beat or missed his projection', v => signed(v), true],
   ['flag', 'Flag', null, null],
 ];
 
-function Players({ contest }) {
+function Players({ contest, owner }) {
   const [sort, setSort] = useState({ key: 'swing', dir: -1 });
   const columns = PLAYER_COLUMNS.filter(([key]) => contest.format !== 'battle_royale' || !['salary', 'proj', 'pct', 'swing', 'flag'].includes(key));
   const key = columns.some(c => c[0] === sort.key) ? sort.key : 'mine';
@@ -165,7 +165,7 @@ function Players({ contest }) {
               <th key={k} title={help || undefined} style={{ ...(k === 'name' || k === 'flag' ? textCell : cell), position: 'sticky', top: 0, background: '#111827', cursor: 'pointer' }}
                 aria-sort={key === k ? (sort.dir > 0 ? 'ascending' : 'descending') : undefined}
                 onClick={() => setSort({ key: k, dir: key === k ? -sort.dir : (k === 'name' || k === 'flag' ? 1 : -1) })}>
-                {label}{key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}
+                {k === 'mine' && owner ? 'Theirs' : label}{key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}
               </th>
             ))}
           </tr>
@@ -196,8 +196,10 @@ function Stat({ label, value, color, help }) {
   );
 }
 
-function ContestCard({ contest }) {
+// `owner` names someone else's entries; leave it out for your own.
+export function ContestCard({ contest, owner = null }) {
   const [open, setOpen] = useState(false);
+  const whose = owner ? `${owner}’s` : 'Your';
   const net = contest.winnings == null ? null : contest.winnings - contest.cost;
   const roi = net == null || !contest.cost ? null : net / contest.cost;
   const gap = contest.my_avg == null ? null : contest.my_avg - contest.field_avg;
@@ -222,15 +224,15 @@ function ContestCard({ contest }) {
           <Stat label="Best lineup" value={num(Math.max(...contest.lineups.map(l => l.points)), 2)} />
           <Stat label="Cash line" value={num(contest.cash_line, 2)} />
           <Stat label="Winning score" value={num(contest.top_score, 2)} />
-          {gap != null && <Stat label="Your avg vs field" value={signed(gap)} color={signColor(gap)} help={`Your lineups averaged ${num(contest.my_avg)}, the field ${num(contest.field_avg)}`} />}
+          {gap != null && <Stat label={`${whose} avg vs field`} value={signed(gap)} color={signColor(gap)} help={`${whose} lineups averaged ${num(contest.my_avg)}, the field ${num(contest.field_avg)}`} />}
         </div>
       </button>
       {open && (
         <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {gap != null && contest.proj_edge != null && (
             <div style={mutedText}>
-              Your lineups averaged <b>{num(contest.my_avg)}</b> against the field&apos;s <b>{num(contest.field_avg)}</b>.{' '}
-              <span style={{ color: signColor(contest.proj_edge) }}>{signed(contest.proj_edge)}</span> came from what you leaned into before lock (projection),{' '}
+              {whose} lineups averaged <b>{num(contest.my_avg)}</b> against the field&apos;s <b>{num(contest.field_avg)}</b>.{' '}
+              <span style={{ color: signColor(contest.proj_edge) }}>{signed(contest.proj_edge)}</span> came from what was leaned into before lock (projection),{' '}
               <span style={{ color: signColor(contest.result_edge) }}>{signed(contest.result_edge)}</span> from how players did against that projection.
             </div>
           )}
@@ -248,13 +250,13 @@ function ContestCard({ contest }) {
             </div>
           )}
           <div>
-            <h3 style={{ fontSize: '0.88rem', margin: '0 0 6px' }}>Your lineups</h3>
+            <h3 style={{ fontSize: '0.88rem', margin: '0 0 6px' }}>{whose} lineups</h3>
             <Lineups contest={contest} />
           </div>
           <div>
             <h3 style={{ fontSize: '0.88rem', margin: '0 0 6px' }}>Players</h3>
-            <div style={{ ...mutedText, marginBottom: '6px' }}>Everyone you used, plus anyone 10%+ of the field used (faded rows are players you skipped). Click a column to sort.</div>
-            <Players contest={contest} />
+            <div style={{ ...mutedText, marginBottom: '6px' }}>Everyone used here, plus anyone 10%+ of the field used (faded rows are skipped players). Click a column to sort.</div>
+            <Players contest={contest} owner={owner} />
           </div>
         </div>
       )}

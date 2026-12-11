@@ -280,13 +280,16 @@ def _flag(pct: Optional[float], leverage: float) -> Optional[str]:
     return None
 
 
-def _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected, tiers) -> Dict[str, Any]:
+def _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected, tiers,
+                    n_real=None) -> Dict[str, Any]:
     """Everything the page shows for one contest: my lineups and the players.
 
     Inputs:  df (standings rows), parsed (_parse_lineups of every row), mine
              (my row indices), entries (their graded dicts, same order),
              summary (_summary), pool (salaries), draws/unprojected
-             (player_draws, or None/empty when there is no sim), tiers.
+             (player_draws, or None/empty when there is no sim), tiers,
+             n_real (rows past this one are lineups that were never really
+             entered: they are left out of ownership, dupes and field size).
     Output:  {field_size, field_avg, my_avg, proj_edge, result_edge, cash_line,
              top_score, players: [...], lineups: [...]}. JSON-ready.
 
@@ -296,7 +299,8 @@ def _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected
     + sum(e * (actual - projection))  [how the surprises fell]."""
     points = pd.to_numeric(df["points"], errors="coerce").fillna(0.0).to_numpy() if "points" in df else np.zeros(len(df))
     rank = pd.to_numeric(df["rank"], errors="coerce")
-    field = [row for row in parsed if row]
+    n_real = len(df) if n_real is None else n_real
+    field = [row for row in parsed[:n_real] if row]
     n_field, n_mine = len(field), len(mine)
 
     def tally(rows):
@@ -386,7 +390,7 @@ def _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected
             "total_own": sum((own_cpt.get(k, 0.0) if s == "CPT" else own.get(k, 0.0) - own_cpt.get(k, 0.0))
                              for s, k in row),
             "salary": sum(salaries) if salaries and None not in salaries else None,
-            "dupes": max(duplicates[signature(row)] - 1, 0) if row else 0,
+            "dupes": max(duplicates[signature(row)] - int(i < n_real), 0) if row else 0,
             "slots": [{"slot": slot, "id": ids[key]} for slot, key in row],
         })
 
@@ -394,7 +398,7 @@ def _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected
     cashing = points[(rank <= paid).to_numpy()] if paid else []
     scored = bool(summary)
     return {
-        "field_size": len(df), "n_field_lineups": n_field, "n_mine": n_mine,
+        "field_size": n_real, "n_field_lineups": n_field, "n_mine": n_mine,
         "field_avg": field_avg if scored else None, "my_avg": my_avg if scored else None,
         "proj_edge": proj_edge if scored and draws is not None else None,
         "result_edge": result_edge if scored and draws is not None else None,
@@ -416,8 +420,19 @@ def _contest_title(folder: str, stem: str, field_size: int, tiers: Optional[list
     return stem.replace("_", " ")
 
 
-def grade_contest(path: str, season: int, week: int, usernames: set) -> Dict[str, Any]:
+def grade_contest(path: str, season: int, week: int, usernames: set, projections: str = "etr",
+                  extra: Optional[List[Dict[str, Any]]] = None,
+                  extra_summary: Optional[Dict[tuple, tuple]] = None) -> Dict[str, Any]:
     """Grade every entry of mine in one standings file.
+
+    The Post Mortem page also uses this for other players and paper lineups:
+    projections   "etr" (ETR where it covers the slate), "sim", or "none"
+                  (skip projections and expected values -- much faster).
+    extra         lineups never really entered, [{"entry_id", "row": [(SLOT,
+                  player_key), ...]}]. When given, they are the entries graded
+                  (usernames is ignored), scored from the file's player block
+                  (extra_summary fills players nobody in this contest used) and
+                  placed as if they had been added to the field.
 
     Output: {"entries": [...], "missing_payout": bool, "unprojected": int,
     "projections": "etr" | "sim" | None, "detail": {...} | None}. Empty entries
@@ -430,18 +445,37 @@ def grade_contest(path: str, season: int, week: int, usernames: set) -> Dict[str
     def column(name):
         return lambda c: c.strip().lstrip("\ufeff").lower() == name
 
-    names = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig",
-                        usecols=column("entryname"))
-    if names.empty or not len(names.columns):
-        return result
-    if not names.iloc[:, 0].map(lambda n: _is_mine(n, usernames)).any():
-        return result
+    if extra is None:
+        names = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig",
+                            usecols=column("entryname"))
+        if names.empty or not len(names.columns):
+            return result
+        if not names.iloc[:, 0].map(lambda n: _is_mine(n, usernames)).any():
+            return result
 
     full = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
     full.columns = [c.strip().lstrip("\ufeff").lower() for c in full.columns]
     summary = _summary(full)
     df = full[full["entryid"].str.strip() != ""].reset_index(drop=True)
-    is_mine = df["entryname"].map(lambda n: _is_mine(n, usernames)).to_numpy()
+    n_real = len(df)
+    if extra is None:
+        is_mine = df["entryname"].map(lambda n: _is_mine(n, usernames)).to_numpy()
+    else:
+        summary = {**(extra_summary or {}), **summary}
+        real_points = pd.to_numeric(df["points"], errors="coerce").fillna(0.0).to_numpy()
+        scores = np.array([round(sum(_mult(s) * summary.get(k, (None, 0.0))[1] for s, k in e["row"]), 2)
+                           for e in extra])
+        everyone = np.sort(np.concatenate([real_points, scores]))
+        added = pd.DataFrame({
+            "entryid": [str(e["entry_id"]) for e in extra],
+            "entryname": [f"paper ({i + 1}/{len(extra)})" for i in range(len(extra))],
+            "points": scores.astype(str),
+            # DK-style place: one more than the number of scores strictly above.
+            "rank": (1 + len(everyone) - np.searchsorted(everyone, scores + 1e-6, side="right")).astype(str),
+            "timeremaining": "0", "lineup": "",
+        })
+        df = pd.concat([df, added], ignore_index=True).fillna("")
+        is_mine = np.arange(len(df)) >= n_real
     mine = np.where(is_mine)[0]
 
     meta = parse_filename(stem)
@@ -449,7 +483,7 @@ def grade_contest(path: str, season: int, week: int, usernames: set) -> Dict[str
            else "showdown" if slate.startswith("showdown_") else "classic")
     gradeable = fmt != "battle_royale" and meta is not None
     fee = meta["entry_fee"] if meta else None
-    field_size = len(df)
+    field_size = n_real
     base = {"week": week, "format": fmt, "slate": slate,
             "slate_kind": "short" if slate.startswith("classic_") else fmt if fmt != "classic" else "main",
             "contest": meta["contest_name"] if meta else stem}
@@ -479,18 +513,25 @@ def grade_contest(path: str, season: int, week: int, usernames: set) -> Dict[str
 
     slot_re = _BR_SLOT_RE if fmt == "battle_royale" else slot_re_for(fmt)
     parsed = _parse_lineups(df["lineup"], slot_re)
+    if extra is not None:
+        parsed[n_real:] = [list(e["row"]) for e in extra]
     pool = _slate_pool(folder)
 
     # Projections and, with a payout table, expected values.
     draws, unprojected = None, set()
-    if gradeable:
+    if gradeable and projections != "none":
         keys = {key for row in parsed for _slot, key in row}
         sim, n_iter = _load_sim_scores(week, keys)
         if n_iter:
-            etr = _etr_payload(week, season, slate, pool)
+            etr = _etr_payload(week, season, slate, pool) if projections == "etr" else None
             draws, unprojected = player_draws(keys, pool, etr, sim, n_iter)
             result["projections"] = "etr" if etr else "sim"
             result["unprojected"] = sum(1 for i in mine for _s, key in parsed[i] if key in unprojected)
+            # My average lineup score in each sim iteration (the points luck range).
+            filled = [i for i in mine if parsed[i]]
+            if filled:
+                result["score_draws"] = sum(
+                    _mult(slot) * draws[key] for i in filled for slot, key in parsed[i]) / len(filled)
             if tiers is not None:
                 pool_rows = np.where(~is_mine)[0]
                 if field_size > FIELD_SAMPLE:
@@ -503,7 +544,7 @@ def grade_contest(path: str, season: int, week: int, usernames: set) -> Dict[str
                 for entry, value in zip(entries, values):
                     entry.update(value)
 
-    detail = _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected, tiers)
+    detail = _contest_detail(df, parsed, mine, entries, summary, pool, draws, unprojected, tiers, n_real)
     if fmt == "battle_royale":
         # A snake draft: no salaries, and bench points don't score, so the
         # "average lineup" figures would not mean anything.
@@ -562,6 +603,7 @@ def _grade_all(season: int, start_week: int) -> Dict[str, Dict[str, Any]]:
             weeks_loaded.add(week)
         graded = grade_contest(path, season, week, usernames)
         # Dollars won per sim iteration: 10,000 numbers, so kept beside the cache.
+        graded.pop("score_draws", None)  # only the Post Mortem page uses it
         sim_won = graded.pop("sim_won", None)
         if sim_won is not None:
             graded["sim_file"] = f"sim_won/{key.replace('/', '__')[:-4]}.npy"

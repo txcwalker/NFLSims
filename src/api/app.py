@@ -56,6 +56,7 @@ from src.api import optimizer_store
 from src.api import etr_projections
 from src.api import workspace_store
 from src.api import paper_store
+from src.api import post_mortem
 from src.api import sim_replay_store
 from src.api import account_store
 from src.api import actual_bankroll, actual_bankroll_charts
@@ -3621,6 +3622,41 @@ def get_tournament_pool_eval(week: int = 4, year: int = 2026):
     "top_lineups", "most_regenerated"}. The first call after a new build or
     standings file takes ~20-40s, then it is cached on input mtimes."""
     return tournament_pool_eval.web_payload(year, week)
+
+
+# Post Mortem: one slate's contests for me, my paper lineups and the players in
+# config.json's tracked_users -- see src/api/post_mortem.py. Local pages only.
+@app.get("/api/postmortem/slates")
+def get_postmortem_slates():
+    return {"slates": post_mortem.list_slates(),
+            "people": [{k: p[k] for k in ("key", "label", "kind")} for p in post_mortem.people()]}
+
+
+@app.get("/api/postmortem/report")
+def get_postmortem_report(week: int, slate: str, view: str = "me", projections: str = "etr",
+                          min_fee: float = 0.0, bench_fee: float = 100.0):
+    """The slate view. The first call after new files takes about half a minute."""
+    try:
+        return post_mortem.report(week, slate, view, "sim" if projections == "sim" else "etr", min_fee, bench_fee)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/postmortem/habits")
+def get_postmortem_habits(format: str = "showdown", min_fee: float = 100.0):
+    """Construction and results across every downloaded slate of one format."""
+    return post_mortem.habits("classic" if format == "classic" else "showdown", min_fee)
+
+
+@app.put("/api/postmortem/notes")
+def put_postmortem_notes(week: int, slate: str, body: Dict[str, Any] = Body(...)):
+    return post_mortem.save_notes(week, slate, body.get("text") or "")
+
+
+@app.post("/api/postmortem/payouts")
+def post_postmortem_payouts(week: int):
+    """DK payout tables for the contests whose zips are in ~/Downloads."""
+    return post_mortem.fetch_payouts(week)
 
 
 @app.get("/api/eval/contest_structures")

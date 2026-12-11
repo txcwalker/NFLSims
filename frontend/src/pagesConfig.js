@@ -53,6 +53,16 @@ export const PAGES = [
   // Evaluation dropdown (2026-09-29): one page per model-accuracy grader,
   // all rendered by pages/EvaluationPage.jsx. DFS contest review lives on
   // Sim Replays; paper-trade results on Bankroll.
+  ...(import.meta.env.DEV ? [
+    {
+      id: 'eval_postmortem',
+      label: 'Post Mortem',
+      showInNavbar: true,
+      category: 'eval',
+      icon: '🔬',
+      description: 'How the latest slate went: your entries and paper lineups against the players you want to learn from, what was a mistake before lock and what was luck.'
+    }
+  ] : []),
   {
     id: 'eval_games',
     label: 'Game Lines',

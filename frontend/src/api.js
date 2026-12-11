@@ -768,6 +768,34 @@ export const ApiService = {
   async getActualBankroll() {
     return readSaved(`${API_BASE}/bankroll/actual`);
   },
+  // Post Mortem page (post_mortem.py). Each returns the payload or { loadError }.
+  async getPostMortemSlates() {
+    return readSaved(`${API_BASE}/postmortem/slates`);
+  },
+  async getPostMortemReport(params) {
+    return readSaved(`${API_BASE}/postmortem/report?${new URLSearchParams(params)}`);
+  },
+  async getPostMortemHabits(format, minFee) {
+    return readSaved(`${API_BASE}/postmortem/habits?${new URLSearchParams({ format, min_fee: minFee })}`);
+  },
+  async savePostMortemNotes(week, slate, text) {
+    try {
+      const res = await fetch(`${API_BASE}/postmortem/notes?${new URLSearchParams({ week, slate })}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+      });
+      return res.ok ? await res.json() : { loadError: `HTTP ${res.status}` };
+    } catch {
+      return { loadError: 'Backend unreachable.' };
+    }
+  },
+  async fetchPostMortemPayouts(week) {
+    try {
+      const res = await fetch(`${API_BASE}/postmortem/payouts?week=${week}`, { method: 'POST' });
+      return res.ok ? await res.json() : { loadError: `HTTP ${res.status}` };
+    } catch {
+      return { loadError: 'Backend unreachable.' };
+    }
+  },
   // One week's contests with my lineups and players, or { loadError }.
   async getActualBankrollWeek(week) {
     return readSaved(`${API_BASE}/bankroll/actual/week/${week}`);
