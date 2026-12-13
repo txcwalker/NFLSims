@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiService } from '../api';
 import { ContestCard } from '../components/BankrollContests';
+import PlayerLeaderboard from '../components/PlayerLeaderboard';
 
 // Evaluation > Post Mortem: how one slate went for me, my paper lineups and the
 // players in config.json's tracked_users (src/api/post_mortem.py). Local only:
@@ -370,7 +371,7 @@ export default function PostMortem() {
       <div className="glass-panel" style={{ padding: '12px 20px', borderRadius: '12px', border: '1px solid var(--border-glass)', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>🔬 Post Mortem</span>
         <div style={{ display: 'flex', gap: '4px' }}>
-          {[['slate', 'This slate'], ['habits', 'Season habits']].map(([id, label]) => (
+          {[['slate', 'This slate'], ['habits', 'Season habits'], ['players', 'Players']].map(([id, label]) => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} style={toggle(tab === id)}>{label}</button>
           ))}
         </div>
@@ -394,12 +395,13 @@ export default function PostMortem() {
             {!isPro && feeSelect('Your buy-ins', myFee, setMyFee)}
           </>
         )}
-        {feeSelect('Pros’ buy-ins', proFee, setProFee)}
+        {tab !== 'players' && feeSelect('Pros’ buy-ins', proFee, setProFee)}
       </div>
 
       {!index ? <div style={mutedText}>Loading slates…</div>
         : index.loadError ? <div style={{ color: BAD }}>Could not load: {index.loadError}</div>
-          : tab === 'habits' ? <Habits proFee={proFee} />
+          : tab === 'players' ? <PlayerLeaderboard people={index.people || []} onPeopleChange={() => setReload(n => n + 1)} />
+            : tab === 'habits' ? <Habits proFee={proFee} />
             : !current ? <div style={cardStyle}>No contest standings downloaded yet.</div>
               : !data ? <div style={mutedText}>Grading {current.label}. The first look at a slate takes about a minute.</div>
                 : data.loadError ? <div style={{ color: BAD }}>Could not load this slate: {data.loadError}</div>

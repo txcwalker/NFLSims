@@ -788,6 +788,20 @@ export const ApiService = {
       return { loadError: 'Backend unreachable.' };
     }
   },
+  async getPostMortemLeaderboard(params) {
+    return readSaved(`${API_BASE}/postmortem/leaderboard?${new URLSearchParams(params)}`);
+  },
+  async getPostMortemPlayer(params) {
+    return readSaved(`${API_BASE}/postmortem/player?${new URLSearchParams(params)}`);
+  },
+  async trackPostMortemPlayer(user, on) {
+    try {
+      const res = await fetch(`${API_BASE}/postmortem/track?${new URLSearchParams({ user, on })}`, { method: 'POST' });
+      return res.ok ? await res.json() : { loadError: `HTTP ${res.status}` };
+    } catch {
+      return { loadError: 'Backend unreachable.' };
+    }
+  },
   async fetchPostMortemPayouts(week) {
     try {
       const res = await fetch(`${API_BASE}/postmortem/payouts?week=${week}`, { method: 'POST' });

@@ -2,6 +2,15 @@
 <!-- Reverse-chronological session ledger. Newest entry at top. -->
 <!-- Format: ### [YYYY-MM-DD] Handoff from [Model] -->
 
+### [2026-12-12] Handoff from Claude Sonnet 5.5 (Post Mortem: season history and leaderboard)
+
+- New Post Mortem "Players" tab ([PlayerLeaderboard.jsx](frontend/src/components/PlayerLeaderboard.jsx), [player_leaderboard.py](src/api/player_leaderboard.py)): season history for any player (week table, contests per week, cumulative net chart with a random-entrant luck band) and a leaderboard of everyone in the downloaded contests with filters (format, buy-in, leave out Millionaire contests, ignore each player's biggest cash, contest types, minimums) and a "beat random entry" luck column. `Track` adds a player to the page's people.
+- Backfilled DK payout tables for weeks without them (DK still serves settled contests) so money exists for the whole season; contests with no saved table, or not final, are left out of the money and counted in the page's coverage line.
+- Not built: sim-graded expected value for arbitrary players (still only on the slate tab for tracked people), `classic_*` short-slate payouts, untracking.
+- Tests: [test_player_leaderboard.py](tests/test_player_leaderboard.py) (9).
+
+---
+
 ### [2026-12-11] Handoff from Claude Sonnet 5.5 (Post Mortem page)
 
 - New Evaluation > Post Mortem page ([PostMortem.jsx](frontend/src/pages/PostMortem.jsx), [post_mortem.py](src/api/post_mortem.py)): latest slate, ETR and my entries by default; views for my paper lineups, ShaidyAdvice and youdacao; takeaways, side by side, head to head, players, contests, notes, and a season habits tab. Local only.

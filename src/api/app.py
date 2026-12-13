@@ -57,6 +57,7 @@ from src.api import etr_projections
 from src.api import workspace_store
 from src.api import paper_store
 from src.api import post_mortem
+from src.api import player_leaderboard
 from src.api import sim_replay_store
 from src.api import account_store
 from src.api import actual_bankroll, actual_bankroll_charts
@@ -3646,6 +3647,40 @@ def get_postmortem_report(week: int, slate: str, view: str = "me", projections: 
 def get_postmortem_habits(format: str = "showdown", min_fee: float = 100.0):
     """Construction and results across every downloaded slate of one format."""
     return post_mortem.habits("classic" if format == "classic" else "showdown", min_fee)
+
+
+def _csv_list(text: str) -> List[str]:
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+
+@app.get("/api/postmortem/leaderboard")
+def get_postmortem_leaderboard(format: str = "all", min_fee: float = 0.0, exclude_millionaire: bool = False,
+                               exclude: str = "", drop_best: bool = False, min_contests: int = 5,
+                               min_spent: float = 100.0, week_from: int = 1, week_to: int = 99,
+                               sort: str = "net", desc: bool = True, limit: int = 100, q: str = ""):
+    """Everyone who played a downloaded contest, ranked by profit, with a luck
+    check. The first call after new files starts a background scan (status.scan)."""
+    return player_leaderboard.leaderboard(
+        fmt=format, min_fee=min_fee, exclude_millionaire=exclude_millionaire, exclude=_csv_list(exclude),
+        drop_best=drop_best, min_contests=min_contests, min_spent=min_spent, week_from=week_from,
+        week_to=week_to, sort=sort, descending=desc, limit=min(max(limit, 1), 500), query=q,
+        known=post_mortem.known_usernames())
+
+
+@app.get("/api/postmortem/player")
+def get_postmortem_player(user: str, format: str = "all", min_fee: float = 0.0, exclude_millionaire: bool = False,
+                          exclude: str = "", drop_best: bool = False, week_from: int = 1, week_to: int = 99):
+    """One player's season, week by week and contest by contest."""
+    return player_leaderboard.player_history(
+        user, fmt=format, min_fee=min_fee, exclude_millionaire=exclude_millionaire, exclude=_csv_list(exclude),
+        drop_best=drop_best, week_from=week_from, week_to=week_to)
+
+
+@app.post("/api/postmortem/track")
+def post_postmortem_track(user: str, on: bool = True):
+    """Add (or remove) a player to the Post Mortem's people list."""
+    player_leaderboard.set_tracked(user, on)
+    return {"people": [{k: p[k] for k in ("key", "label", "kind")} for p in post_mortem.people()]}
 
 
 @app.put("/api/postmortem/notes")

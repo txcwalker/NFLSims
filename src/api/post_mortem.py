@@ -37,6 +37,7 @@ import numpy as np
 
 from src.api import actual_bankroll as ab
 from src.api import paper_store
+from src.api import player_leaderboard
 from src.scrapers.dk_scraper import normalize_player_name
 from scripts.dfs_ownership.sim_replay_field import _WEEK_PARQUET_CACHE
 from scripts.dfs_ownership.snapshot_contest_payouts import contest_slug
@@ -84,9 +85,24 @@ def people() -> List[Dict[str, Any]]:
     out = [{"key": "me", "label": "Me", "kind": "real",
             "usernames": [str(u).lower() for u in cfg.get("my_usernames") or []]},
            {"key": "paper", "label": "My paper", "kind": "paper", "usernames": []}]
-    for name in cfg.get("tracked_users") or []:
+    seen = set()
+    # config.json's list first, then players added from the leaderboard.
+    for name in list(cfg.get("tracked_users") or []) + player_leaderboard.tracked_extra():
+        if str(name).lower() in seen:
+            continue
+        seen.add(str(name).lower())
         out.append({"key": str(name).lower(), "label": str(name), "kind": "pro",
                     "usernames": [str(name).lower()]})
+    return out
+
+
+def known_usernames() -> Dict[str, str]:
+    """{username lower: "me" | "pro"} for the leaderboard's badges."""
+    out = {}
+    for p in people():
+        if p["kind"] in ("real", "pro"):
+            for u in p["usernames"]:
+                out[u] = "me" if p["kind"] == "real" else "pro"
     return out
 
 
