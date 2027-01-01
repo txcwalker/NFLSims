@@ -83,7 +83,7 @@ export function buildGameMap(games) {
 }
 
 /** Contests up to this many entries use ETR's Small Field ownership (our cutoff, not ETR's). */
-export const SMALL_FIELD_MAX = 10000;
+export const SMALL_FIELD_MAX = 5000;
 
 /** ETR mode (2026-12-06): overlay ETR projections on a sim-built pool.
  *

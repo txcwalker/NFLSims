@@ -37,5 +37,10 @@ A place to collect lineups from several Optimizer runs during the week and cut t
 * First check: do the downloaded contest files cover enough fee and size groups to fit a model for each?
 * When reworking the page, probably cut every column right of Leverage. The page carries a WIP tag until then.
 
+### An ownership model for each contest (offseason project, noted 2027-01-01)
+* Goal: ownership predicted for the contest being entered (size, fee, entry max), used by the optimizer's field and selection as well as Leverage.
+* Cam's view: completely feasible in the offseason. Logistics to be discussed later.
+* Stopgap in place: ETR Small Field ownership at 5,000 entries or fewer, Large Field above. Cam expects the real cutoff is probably lower.
+
 ### WAR metric (target: start of the 2027 season)
 The analytics site page is a layout preview with hand-typed sample numbers. Take it out of the menu before that site goes public if the model isn't built.

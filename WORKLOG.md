@@ -6,9 +6,10 @@
 
 - **Asked:** different contests gave the same lineups; find where contest awareness stood and fix it.
 - **Found:** it was never built for the optimizer. Size reached only payouts/EV; entry max was fetched and dropped; the default `top1` selection is a share of the field, so it is size-neutral; ETR mode always used Large Field ownership.
-- **Changed:** picking a contest fills "Lineups to enter" from its entry max (Classic and Showdown); Classic ETR mode uses ETR Small Field ownership at contest size <= 10,000 (our cutoff); Classic portfolio requests send `max_entries`.
+- **Changed:** picking a contest fills "Lineups to enter" from its entry max (Classic and Showdown); Classic ETR mode uses ETR Small Field ownership at contest size <= 5,000 (our cutoff); Classic portfolio requests send `max_entries`.
 - **Checked:** replay of one 300-lineup week 16 pool (1.5K vs 117K field, single runs). `top1`, 20 entries: size alone 15/20 shared, same as a rerun; with small ownership 10/20. `ev`: 7/20 by size alone (rerun 14/20), 4/20 with ownership. At 1-3 entries a rerun of the SAME contest already changes the picks. Tests: 34 passed (ETR, field cache, portfolio); frontend builds. Not clicked through in the browser.
-- **Open (Cam's call):** selection goal by contest type; seeding/stabilising the iteration draw; contest-aware pool generation (step 1 still ignores the contest). Uncommitted.
+- **Then (Cam):** small-field cutoff lowered to 5,000; `ev` is now the default goal and is set on every contest pick; per-contest ownership models noted in FUTURE_DEVELOPMENT.md as an offseason project.
+- **Open:** seeding/stabilising the iteration draw; contest-aware pool generation (step 1 still ignores the contest).
 
 ---
 

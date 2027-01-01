@@ -245,7 +245,7 @@ const DEFAULT_SETTINGS = {
   nLineups: 300,            // step 1 pool size (the portfolio is picked out of this)
   randomness: 1.0,          // step 1 draw width, see ShowdownOptimizeRequest.randomness
   portfolioSize: 20,        // step 3: lineups to pick from the pool
-  portfolioObjective: 'top1', // step 3: top1 | top01 | itm | ev
+  portfolioObjective: 'ev', // step 3: top1 | top01 | itm | ev
   minUnique: 1,             // pool-level: loose on purpose (a tight pool is slow and repetitive); the portfolio step enforces the real limits
   maxExposure: 80,
   cptMaxExposure: 50,
@@ -643,6 +643,8 @@ export default function ShowdownOptimizer({
       fieldSize: c.max_entries ?? s.fieldSize,
       // Step 3 enters as many lineups as the contest allows; still editable.
       portfolioSize: c.max_entries_per_user || s.portfolioSize,
+      // EV reads this contest's size and payouts; 'top1' is blind to size.
+      portfolioObjective: 'ev',
       entryFee: c.entry_fee ?? s.entryFee,
       payoutStructure: null,
       contest: {

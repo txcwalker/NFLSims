@@ -335,6 +335,8 @@ function ContestPicker({ dkContests, setDkContests, draftGroupId, setSettings })
       contestSize: c.max_entries ?? s.contestSize,
       // Step 3 enters as many lineups as the contest allows; still editable.
       portfolioSize: c.max_entries_per_user || s.portfolioSize,
+      // EV reads this contest's size and payouts; 'top1' is blind to size.
+      portfolioObjective: 'ev',
       entryFee: c.entry_fee ?? s.entryFee,
       // Cleared until the real payout table below either lands or fails --
       // stops a stale tier table from a previous contest silently steering
@@ -726,7 +728,7 @@ function SettingsPanel({ settings, setSettings, allTeams, allGames, excludedTeam
           title="What the portfolio is built to maximise. Top 1% / Top 0.1% / ITM pick each lineup for the NEW iterations it adds (so lineups that win together aren't both picked); EV is plain highest expected value.">
           Maximise
         </label>
-        <select style={{ ...inputStyle, marginBottom: '8px' }} value={settings.portfolioObjective ?? 'top1'}
+        <select style={{ ...inputStyle, marginBottom: '8px' }} value={settings.portfolioObjective ?? 'ev'}
           onChange={e => setSettings(s => ({ ...s, portfolioObjective: e.target.value }))}>
           <option value="top1">Chance of a Top 1% finish</option>
           <option value="top01">Chance of a Top 0.1% finish</option>
@@ -838,7 +840,7 @@ export default function Optimizer({
     minUnique: 2,             // step 3: min differing players between any two ENTERED lineups
     objective: 'ceiling',     // solver objective -- ceiling by default as of the 3-step flow
     randomness: 1.0, poolMinUnique: 1, poolMaxExposure: 80,   // step 1: loose pool limits
-    portfolioSize: 20, portfolioObjective: 'top1',            // step 3
+    portfolioSize: 20, portfolioObjective: 'ev',             // step 3
     includeDstUnique: false,
     projThreshold: 0,
     // Approximate target mix for which position fills FLEX across the
@@ -1436,7 +1438,7 @@ export default function Optimizer({
       players: buildOptimizerPlayersPayload(),
       manual_lineups: manual,
       portfolio_size: settings.portfolioSize ?? 20,
-      portfolio_objective: settings.portfolioObjective ?? 'top1',
+      portfolio_objective: settings.portfolioObjective ?? 'ev',
       salary_cap: salaryCap,
       contest_type: settings.contestType,
       contest_size: settings.contestSize,
