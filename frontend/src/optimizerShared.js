@@ -82,6 +82,9 @@ export function buildGameMap(games) {
   return map;
 }
 
+/** Contests up to this many entries use ETR's Small Field ownership (our cutoff, not ETR's). */
+export const SMALL_FIELD_MAX = 10000;
+
 /** ETR mode (2026-12-06): overlay ETR projections on a sim-built pool.
  *
  * Inputs: pool (buildPlayerPool output), etr (GET /api/etr/projections payload;
@@ -106,7 +109,16 @@ export function buildGameMap(games) {
  * Ownership: when the file has it and `useOwnership` is true, ETR's Large Field
  * number replaces our model's (a hand override still wins, in Optimizer.jsx).
  * `useOwnership` is false on a smaller DK slate: ETR's numbers are main-slate. */
-export function applyEtrProjections(pool, etr, { useOwnership = true } = {}) {
+export function applyEtrProjections(pool, etr, { useOwnership = true, smallField = false } = {}) {
+  // A small contest reads ETR's Small Field ownership; a row without one keeps Large Field.
+  if (smallField && etr) {
+    const pick = r => (r.own_small != null ? { ...r, own: r.own_small } : r);
+    etr = {
+      ...etr,
+      matches: Object.fromEntries(Object.entries(etr.matches || {}).map(([k, r]) => [k, pick(r)])),
+      etr_only: (etr.etr_only || []).map(pick),
+    };
+  }
   const matches = etr?.matches || {};
   const r1 = v => (v == null ? v : parseFloat(v.toFixed(1)));
   const etrTeams = new Set(etr?.teams || []);

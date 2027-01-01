@@ -148,6 +148,7 @@ def load_etr_rows(path: str, positions: Tuple[str, ...] = OPT_POSITIONS) -> List
                 # Optional columns (2026-12-06 export): used only to ADD players the sim lacks.
                 "salary": _money(r.get("DK Salary") or r.get("Salary")),
                 "own": _pct(r.get("Large Field")),
+                "own_small": _pct(r.get("Small Field")),
                 # Showdown only: Total Own includes the captain slot.
                 "own_total": _pct(r.get("Total Own")),
                 "own_cpt": _pct(r.get("CPT Own")),
@@ -181,6 +182,7 @@ def match_to_pool(etr_rows: Iterable[Dict[str, Any]], pool_rows: List[Dict[str, 
         matches[key] = {"etr_name": e["name"], "mean": e["mean"], "ceiling": e["ceiling"],
                         "slate": e["slate"], "score": round(score, 3),
                         "own": e.get("own"),  # Classic: ETR's Large Field ownership
+                        "own_small": e.get("own_small"),
                         "own_total": e.get("own_total"), "own_cpt": e.get("own_cpt")}
         if how != "exact":
             fuzzy.append({"etr": f"{e['name']} ({e['team']})", "pool": f"{p['name']} ({p['team']})",
@@ -387,7 +389,8 @@ def build_payload(week: int, pool_rows: List[Dict[str, Any]], games: Iterable[Tu
             away, home = (e["team"], e["opp"]) if e.get("away") else (e["opp"], e["team"])
             etr_only.append({"name": e["name"], "team": e["team"], "pos": e["pos"],
                              "game": f"{away}@{home}", "salary": e["salary"], "mean": e["mean"],
-                             "ceiling": e["ceiling"], "own": e.get("own")})
+                             "ceiling": e["ceiling"], "own": e.get("own"),
+                             "own_small": e.get("own_small")})
     etr_only.sort(key=lambda r: -r["mean"])
     missing = [
         {"name": p["name"], "team": p["team"], "pos": p["pos"], "salary": p.get("salary"),

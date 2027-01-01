@@ -7,7 +7,7 @@ import ClassicLineupAnalysis from '../components/ClassicLineupAnalysis';
 import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
 import {
   TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, labelStyle, sectionTitleStyle, pillBtnBase,
-  buildPlayerPool, applyEtrProjections, exportSummaryCSV, exportDkUploadCSV,
+  buildPlayerPool, applyEtrProjections, SMALL_FIELD_MAX, exportSummaryCSV, exportDkUploadCSV,
 } from '../optimizerShared';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 
@@ -114,7 +114,7 @@ const pruneOverlay = (ov) => {
 // week's file, how many pool players it covered, and the rows worth eyeballing
 // (fuzzy name matches, ETR players the sim pool has no one for, pool players ETR
 // has no row for -- those keep their sim projection).
-function EtrBanner({ etr, week, onReload, usesOwnership }) {
+function EtrBanner({ etr, week, onReload, usesOwnership, smallField }) {
   const [open, setOpen] = useState(false);
   const reloadBtn = (
     <button onClick={onReload} disabled={!etr} title="Re-read the newest CSV in data/etr/ (use after replacing the file)"
@@ -162,7 +162,7 @@ function EtrBanner({ etr, week, onReload, usesOwnership }) {
         ETR gives a mean and ceiling only: each player's own sim distribution is rescaled so its mean equals ETR's, and the
         ceiling objective uses ETR's ceiling. Players ETR leaves out (on a team it covers) are zeroed and excluded; players ETR has and the sim lacks are added.
         Salary is unchanged. {usesOwnership
-          ? "Ownership is ETR's Large Field number (your Own% edits and Freeze still win), and the contest field is built to match it."
+          ? `Ownership is ETR's ${smallField ? 'Small' : 'Large'} Field number (picked by Contest Size; your Own% edits and Freeze still win), and the contest field is built to match it.`
           : etr.has_ownership
             ? "Ownership is our model: ETR's numbers are for the main slate only."
             : 'Ownership is our model: this file has no ownership columns.'}
@@ -333,6 +333,8 @@ function ContestPicker({ dkContests, setDkContests, draftGroupId, setSettings })
     setSettings(s => ({
       ...s,
       contestSize: c.max_entries ?? s.contestSize,
+      // Step 3 enters as many lineups as the contest allows; still editable.
+      portfolioSize: c.max_entries_per_user || s.portfolioSize,
       entryFee: c.entry_fee ?? s.entryFee,
       // Cleared until the real payout table below either lands or fails --
       // stops a stale tier table from a previous contest silently steering
@@ -345,6 +347,7 @@ function ContestPicker({ dkContests, setDkContests, draftGroupId, setSettings })
         name: c.name ?? null,
         entry_fee: c.entry_fee ?? null,
         field_size: c.max_entries ?? null,
+        max_entries_per_user: c.max_entries_per_user ?? null,
         prize_pool: c.prize_pool ?? null,
       },
     }));
@@ -822,6 +825,47 @@ export default function Optimizer({
     setSimPool(buildPlayerPool(weekProjections, allSimResults, games, slateTeams));
   }, [weekProjections, allSimResults, games, slateTeams]);
 
+  // ── Settings
+  const defaultSettings = {
+    platform: 'DK', contestType: 'top_heavy',
+    contestSize: 11000, entryFee: 18,
+    payingPositions: 2200,
+    // No separate "total entries" input -- an NFL DK/FD contest is assumed
+    // full by lock (see handleOptimize's payload build), so contestSize
+    // doubles as the entry count fed to the backend's EV math.
+    payoutStructure: null, // real rank-by-rank tiers from a picked live contest; null = use the contest-type-shaped estimate
+    nLineups: 500,            // step 1: pool size (the portfolio is picked out of this)
+    minUnique: 2,             // step 3: min differing players between any two ENTERED lineups
+    objective: 'ceiling',     // solver objective -- ceiling by default as of the 3-step flow
+    randomness: 1.0, poolMinUnique: 1, poolMaxExposure: 80,   // step 1: loose pool limits
+    portfolioSize: 20, portfolioObjective: 'top1',            // step 3
+    includeDstUnique: false,
+    projThreshold: 0,
+    // Approximate target mix for which position fills FLEX across the
+    // generated set (see /api/optimize's flex_position_weights). Default is
+    // ANY: 100 / everything else 0, i.e. fully unconstrained -- identical to
+    // pre-slider behavior (the solver just picks FLEX on score) for anyone
+    // who never touches these.
+    flexRB: 0, flexWR: 0, flexTE: 0, flexAny: 100,
+    // Forced QB stack: 0 off / 1 skinny / 2 double / 3 onslaught.
+    qbStack: 0,
+    // Per-position exposure caps (see /api/optimize's max_exposure_by_pos),
+    // replacing the old single global Max Exposure % slider. 40 matches that
+    // slider's old default, so a fresh session behaves the same until these
+    // are touched.
+    maxExposureQB: 40, maxExposureRB: 40, maxExposureWR: 40, maxExposureTE: 40, maxExposureDST: 40,
+  };
+  // Merged (not `||`) with whatever's already loaded/saved, so a settings
+  // object saved before a new field existed (e.g. the flex-mix sliders, or
+  // these per-position exposure caps) still gets that field's default
+  // instead of silently missing it -- a bare `||` picks the *entire* saved
+  // object as-is, permanently masking any default added after it was saved.
+  // (Concretely: this was the FLEX Position Mix sliders showing only 0%/100%
+  // for anyone with pre-existing saved state -- the missing `flexAny: 100`
+  // dropped out of the mix's denominator entirely, so whichever slider you'd
+  // just touched became the *entire* total, always reading back 100%.)
+  const [settings, setSettings] = useState(() => ({ ...defaultSettings, ...(optimizerSettings || {}) }));
+
   // ETR mode: fetch this week's ETR projections, then overlay them on the sim pool
   // (applyEtrProjections). Sim mode: playerPool IS simPool, untouched.
   // `etrReloadTick` is bumped by the banner's "Reload ETR file" button: the backend
@@ -838,10 +882,11 @@ export default function Optimizer({
   // is on, /api/optimize also builds the contest field to match (field_ownership).
   const useEtrOwnership = isEtr && !!etr?.available && !!etr.has_ownership && !slateLoad.secondary;
   const fieldOwnership = useEtrOwnership ? 'etr' : null;
+  const smallField = settings.contestSize > 0 && settings.contestSize <= SMALL_FIELD_MAX;
   const playerPool = useMemo(
     () => (isEtr && etr?.available
-      ? applyEtrProjections(simPool, etr, { useOwnership: !slateLoad.secondary }) : simPool),
-    [isEtr, etr, simPool, slateLoad.secondary]
+      ? applyEtrProjections(simPool, etr, { useOwnership: !slateLoad.secondary, smallField }) : simPool),
+    [isEtr, etr, simPool, slateLoad.secondary, smallField]
   );
 
   // ── Overlay: the user's manual layer on top of the sim pool.
@@ -896,46 +941,6 @@ export default function Optimizer({
   const hasSimData = (Array.isArray(weekProjections) ? weekProjections : (weekProjections?.players || [])).length > 0
     || Object.keys(allSimResults || {}).length > 0;
 
-  // ── Settings
-  const defaultSettings = {
-    platform: 'DK', contestType: 'top_heavy',
-    contestSize: 11000, entryFee: 18,
-    payingPositions: 2200,
-    // No separate "total entries" input -- an NFL DK/FD contest is assumed
-    // full by lock (see handleOptimize's payload build), so contestSize
-    // doubles as the entry count fed to the backend's EV math.
-    payoutStructure: null, // real rank-by-rank tiers from a picked live contest; null = use the contest-type-shaped estimate
-    nLineups: 500,            // step 1: pool size (the portfolio is picked out of this)
-    minUnique: 2,             // step 3: min differing players between any two ENTERED lineups
-    objective: 'ceiling',     // solver objective -- ceiling by default as of the 3-step flow
-    randomness: 1.0, poolMinUnique: 1, poolMaxExposure: 80,   // step 1: loose pool limits
-    portfolioSize: 20, portfolioObjective: 'top1',            // step 3
-    includeDstUnique: false,
-    projThreshold: 0,
-    // Approximate target mix for which position fills FLEX across the
-    // generated set (see /api/optimize's flex_position_weights). Default is
-    // ANY: 100 / everything else 0, i.e. fully unconstrained -- identical to
-    // pre-slider behavior (the solver just picks FLEX on score) for anyone
-    // who never touches these.
-    flexRB: 0, flexWR: 0, flexTE: 0, flexAny: 100,
-    // Forced QB stack: 0 off / 1 skinny / 2 double / 3 onslaught.
-    qbStack: 0,
-    // Per-position exposure caps (see /api/optimize's max_exposure_by_pos),
-    // replacing the old single global Max Exposure % slider. 40 matches that
-    // slider's old default, so a fresh session behaves the same until these
-    // are touched.
-    maxExposureQB: 40, maxExposureRB: 40, maxExposureWR: 40, maxExposureTE: 40, maxExposureDST: 40,
-  };
-  // Merged (not `||`) with whatever's already loaded/saved, so a settings
-  // object saved before a new field existed (e.g. the flex-mix sliders, or
-  // these per-position exposure caps) still gets that field's default
-  // instead of silently missing it -- a bare `||` picks the *entire* saved
-  // object as-is, permanently masking any default added after it was saved.
-  // (Concretely: this was the FLEX Position Mix sliders showing only 0%/100%
-  // for anyone with pre-existing saved state -- the missing `flexAny: 100`
-  // dropped out of the mix's denominator entirely, so whichever slider you'd
-  // just touched became the *entire* total, always reading back 100%.)
-  const [settings, setSettings] = useState(() => ({ ...defaultSettings, ...(optimizerSettings || {}) }));
 
   // ETR mode is DraftKings-only (no FanDuel work for now): pin the platform.
   useEffect(() => {
@@ -1448,6 +1453,7 @@ export default function Optimizer({
       // An NFL DK/FD contest is assumed full by game lock, so contest size
       // doubles as the entry count for the backend's EV math.
       total_entries: settings.contestSize,
+      max_entries: settings.contest?.max_entries_per_user ?? undefined,
       paying_positions: settings.payingPositions,
       payout_structure: settings.payoutStructure || undefined,
       week: selectedWeek,
@@ -1882,7 +1888,7 @@ export default function Optimizer({
         </div>
       )}
 
-      {isEtr && !slateLoad.failed && <EtrBanner etr={etr} week={selectedWeek} usesOwnership={useEtrOwnership} onReload={() => setEtrReloadTick(t => t + 1)} />}
+      {isEtr && !slateLoad.failed && <EtrBanner etr={etr} week={selectedWeek} usesOwnership={useEtrOwnership} smallField={smallField} onReload={() => setEtrReloadTick(t => t + 1)} />}
 
       {/* ── Progress text */}
       {optimizeProgress && (

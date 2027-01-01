@@ -5,6 +5,9 @@ import LineupHistogramModal from '../components/LineupHistogramModal';
 import SlotSwitcher from '../components/SlotSwitcher';
 import ContestIdLookup from '../components/ContestIdLookup';
 import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
+import ShowdownFieldPartners from '../components/ShowdownFieldPartners';
+import TippingPointsCard from '../components/TippingPointsCard';
+import LineupNeeds from '../components/LineupNeeds';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 import { applyEtrShowdown } from '../optimizerShared';
 
@@ -638,12 +641,15 @@ export default function ShowdownOptimizer({
     setSettings(s => ({
       ...s,
       fieldSize: c.max_entries ?? s.fieldSize,
+      // Step 3 enters as many lineups as the contest allows; still editable.
+      portfolioSize: c.max_entries_per_user || s.portfolioSize,
       entryFee: c.entry_fee ?? s.entryFee,
       payoutStructure: null,
       contest: {
         dk_contest_id: String(c.contest_id), name: c.name ?? null,
         entry_fee: c.entry_fee ?? null, field_size: c.max_entries ?? null,
         prize_pool: c.prize_pool ?? null,
+        max_entries_per_user: c.max_entries_per_user ?? null,
       },
     }));
     setContestStatus('loading');
@@ -1722,6 +1728,11 @@ export default function ShowdownOptimizer({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          <ShowdownFieldPartners
+            buildPlayers={() => buildPlayersPayload(true)}
+            fieldSize={settings.fieldSize}
+            poolRows={pool.filter(p => { const o = ownOf(p); return (o.flex ?? 0) >= 1 || (o.cpt ?? 0) >= 0.5; }).map(p => ({ name: p.name, team: p.team, pos: p.pos }))} />
+          <TippingPointsCard awayTeam={activeGame?.away_team} homeTeam={activeGame?.home_team} week={selectedWeek} />
           {flowStep === 1 && (
           <div style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '10px', flexWrap: 'wrap' }}>
@@ -2182,6 +2193,8 @@ export default function ShowdownOptimizer({
             </div>
           )}
 
+          {/* Also shown here: the pool view has no way back to these results without rebuilding. */}
+          <TippingPointsCard awayTeam={activeGame?.away_team} homeTeam={activeGame?.home_team} week={selectedWeek} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: '14px', alignItems: 'start' }}>
             <div style={cardStyle}>
               <h2 style={{ margin: '0 0 10px 0', fontSize: '1rem' }}>
@@ -2515,7 +2528,7 @@ export default function ShowdownOptimizer({
                                     </div>
                                   ))}
                                 </div>
-                                {!isPool && <div style={{ display: 'flex', gap: '18px', marginTop: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                {!isPool && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '18px', marginTop: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                                   <span>P50 <strong style={{ color: 'var(--text-white)' }}>{lu.lineup_p50}</strong></span>
                                   <span>P95 <strong style={{ color: 'var(--accent-gold)' }}>{lu.lineup_p95}</strong></span>
                                   <span>Top1% <strong style={{ color: 'var(--text-white)' }}>{lu.top1_pct}%</strong></span>
@@ -2524,6 +2537,10 @@ export default function ShowdownOptimizer({
                                     <span>1st <strong style={{ color: 'var(--text-white)' }}>{lu.first_count}/{lu.n_sims}</strong> ({lu.first_pct}%)</span>
                                   )}
                                   <span>Port.Score <strong style={{ color: 'var(--text-white)' }}>{lu.portfolio_score}</strong></span>
+                                  {lu.players?.length === 6 && (
+                                    <LineupNeeds key={lu.players.map(p => `${p.slot}:${p.name}`).join('|')} lineup={lu}
+                                      awayTeam={activeGame?.away_team} homeTeam={activeGame?.home_team} week={selectedWeek} />
+                                  )}
                                   {lu.histogram && (
                                     <button onClick={e => { e.stopPropagation(); setHistLineup(lu); }}
                                       title="Show this lineup's range of outcomes across all sim runs"

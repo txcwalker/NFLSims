@@ -43,6 +43,8 @@ from src.nfl_sim.batch import BatchSimulator, StatAggregator
 from src.nfl_sim.scoring import calculate_fantasy_points
 from src.nfl_sim.field_simulator import (build_field_sample, build_field_sample_matched,
                                       score_field_at_iteration, load_archetype_params)
+import src.nfl_sim.field_simulator as field_simulator_module  # only its __file__, for the ETR field cache signature
+from src.nfl_sim import showdown_field_model
 from src.scrapers import dk_classic_slates
 from src.scrapers.dk_scraper import (
     get_dk_salaries, get_dk_contests, get_dk_contest_payout, lookup_dk_contest, get_dk_slates, resolve_dk_salary,
@@ -54,6 +56,7 @@ from src.ownership.heuristic import _ownership_soft_cap, _compute_ownership, _co
 from src.ownership.model_inference import predict_classic_ownership, predict_showdown_ownership
 from src.api import optimizer_store
 from src.api import etr_projections
+from src.api import etr_field_cache
 from src.api import workspace_store
 from src.api import paper_store
 from src.api import post_mortem
@@ -319,9 +322,42 @@ def _build_week_trial_scores(week: Optional[int], teams: set) -> Tuple[Dict[tupl
     if df is None or df.empty:
         return {}, 0, 'none'
 
+    if source == f'dfs_week_{week}':
+        # The DFS week's sim only changes when its parquet is re-simmed, and
+        # _get_dfs_week_players returns the SAME DataFrame object until then,
+        # so the all-teams map is built once per (re)load instead of once per
+        # request (was 1.6-7 s each, paid by both optimizer steps). Callers
+        # only read these arrays (indexing/scaling makes copies) -- never
+        # mutate them in place.
+        with _WEEK_TRIAL_MAP_LOCK:
+            hit = WEEK_TRIAL_MAP_CACHE.get(week)
+            if hit is None or hit[0] is not df:
+                full_map, full_n = _trial_map_from_df(df)
+                WEEK_TRIAL_MAP_CACHE[week] = hit = (df, full_map, full_n)
+        trial_map = {k: v for k, v in hit[1].items() if k[1] in teams}
+        if not trial_map:
+            return {}, 0, 'none'
+        return trial_map, hit[2], source
+
     df = df[df["Team"].isin(teams)]
     if df.empty:
         return {}, 0, 'none'
+    trial_map, n_iter = _trial_map_from_df(df)
+    return trial_map, n_iter, source
+
+
+# week -> (the DataFrame the map was built from, {(name, team, pos): arr}, n_iter).
+# Identity-checked against _get_dfs_week_players' mtime-reloaded frame, so a
+# re-simmed parquet invalidates it automatically. One week at a time is typical.
+WEEK_TRIAL_MAP_CACHE: Dict[int, tuple] = {}
+_WEEK_TRIAL_MAP_LOCK = threading.Lock()
+
+
+def _trial_map_from_df(df) -> Tuple[Dict[tuple, np.ndarray], int]:
+    """Inputs: sim player rows (Player, Team, Pos, iteration, dk_score).
+    Output: ({(name, team, pos): np.ndarray[n_iter]}, n_iter) -- see
+    _build_week_trial_scores for the key conventions (DST aliases) and why arrays
+    are filled by the iteration column rather than row order."""
     n_iter = int(df["iteration"].max()) + 1
     trial_map: Dict[tuple, np.ndarray] = {}
     for (player_name, team_name, pos_name), group in df.groupby(["Player", "Team", "Pos"]):
@@ -332,7 +368,7 @@ def _build_week_trial_scores(week: Optional[int], teams: set) -> Tuple[Dict[tupl
             trial_map[("Defense", team_name, pos_name)] = arr
         else:
             trial_map[(player_name, team_name, pos_name)] = arr
-    return trial_map, n_iter, source
+    return trial_map, n_iter
 
 
 def _dfs_week_input_mtime(week: int, year: int) -> float:
@@ -1818,10 +1854,12 @@ def _build_secondary_payload(week, week_games_df, base, salaries, dk_ids, dk_nam
     return result
 
 
-# ETR-mode fields, keyed by the exact pool (salary, projection, ownership) they
-# were built from. Small: a new entry only when the pool or ownership changes.
-ETR_FIELD_CACHE: Dict[str, list] = {}
-ETR_FIELD_CACHE_SIZE = 4
+# ETR-mode fields (2026-12-20): stored as WHO is in each lineup, keyed by the
+# pool's (name, team, salary, target ownership) -- NOT by projection -- and kept
+# on disk so a server reload doesn't repeat the ~26 s build. See etr_field_cache.
+ETR_FIELD_CACHE = etr_field_cache.EtrFieldCache(
+    os.path.join(BASE_DIR, "data", "interim", "etr_field_cache"), memory_size=4, disk_keep=8)
+_etr_field_build_lock = threading.Lock()  # concurrent cold requests wait for one build
 
 
 def _etr_matched_field(all_players: list, filled_players: list, salary_cap: int,
@@ -1830,7 +1868,12 @@ def _etr_matched_field(all_players: list, filled_players: list, salary_cap: int,
     players' ownership_pct (ETR's numbers, hand edits on top).
     Inputs: all_players (every request player), filled_players (the same
     request's players after missing ownership was modelled in), cap, week (seed).
-    Output: lineup list, or None if none could be built (caller falls back)."""
+    Output: lineup list of THIS request's player dicts, or None if none could be
+    built (caller falls back).
+    Purpose: a stored field is reused across projection edits (membership is
+    unchanged; scoring still reads the request's current projections through the
+    re-attached dicts) and across server restarts; only a changed pool, salary,
+    ownership, cap, K or builder code rebuilds it."""
     filled = {(p["name"], p["team"]): p.get("ownership_pct") for p in filled_players}
     pool, target = [], {}
     for p in all_players:
@@ -1842,18 +1885,23 @@ def _etr_matched_field(all_players: list, filled_players: list, salary_cap: int,
         if own:
             pool.append(p)
             target[key] = float(own)
-    sig = "|".join(f"{p['name']}:{p['team']}:{p['salary']}:{p['projection']}:{target[(p['name'], p['team'])]}"
-                   for p in sorted(pool, key=lambda p: (p["name"], p["team"])))
-    cache_key = hashlib.md5(f"{week}|{salary_cap}|{sig}".encode()).hexdigest()
-    if cache_key not in ETR_FIELD_CACHE:
-        field = build_field_sample_matched(pool, target, salary_cap=salary_cap, K=FIELD_SAMPLE_K, seed=week)
-        print(f"ETR field: {field['k_built']} lineups, ownership off by {field['ownership_error']} pts (5%+ players)")
-        if not field["lineups"]:
-            return None
-        while len(ETR_FIELD_CACHE) >= ETR_FIELD_CACHE_SIZE:
-            ETR_FIELD_CACHE.pop(next(iter(ETR_FIELD_CACHE)))
-        ETR_FIELD_CACHE[cache_key] = field["lineups"]
-    return ETR_FIELD_CACHE[cache_key]
+    by_key = {(p["name"], p["team"]): p for p in pool}
+    code_sig = etr_field_cache.code_signature(field_simulator_module.__file__, load_archetype_params())
+    cache_key = ETR_FIELD_CACHE.key(
+        week, salary_cap, FIELD_SAMPLE_K,
+        [(p["name"], p["team"], p["salary"], target[(p["name"], p["team"])]) for p in pool], code_sig)
+    stored = ETR_FIELD_CACHE.get(cache_key)
+    if stored is None:
+        with _etr_field_build_lock:
+            stored = ETR_FIELD_CACHE.get(cache_key)  # another request may have just built it
+            if stored is None:
+                field = build_field_sample_matched(pool, target, salary_cap=salary_cap, K=FIELD_SAMPLE_K, seed=week)
+                print(f"ETR field: {field['k_built']} lineups, ownership off by {field['ownership_error']} pts (5%+ players)")
+                if not field["lineups"]:
+                    return None
+                ETR_FIELD_CACHE.put(cache_key, etr_field_cache.to_keys(field["lineups"]))
+                return field["lineups"]  # already this request's own dicts
+    return etr_field_cache.hydrate(stored, by_key) or None
 
 
 def _drop_single_game_lineups(field: Dict[str, Any]) -> Dict[str, Any]:
@@ -2830,6 +2878,89 @@ def get_etr_showdown(req: EtrShowdownRequest):
     (kickers included) -- see etr_projections.build_showdown_payload."""
     return etr_projections.build_showdown_payload(
         req.away_team, req.home_team, [p.dict() for p in req.players], week=req.week)
+
+
+class ShowdownFieldPlayer(BaseModel):
+    name: str
+    team: str
+    pos: str
+    salary: float
+    projection: Optional[float] = None
+    ownership_pct: Optional[float] = None        # FLEX ownership %
+    cpt_ownership_pct: Optional[float] = None    # CPT ownership %
+    excluded: Optional[bool] = False
+
+
+class ShowdownFieldLineup(BaseModel):
+    cpt: str
+    flex: List[str]
+
+
+class ShowdownFieldRequest(BaseModel):
+    players: List[ShowdownFieldPlayer]
+    field_size: int
+    cpt: Optional[str] = None                    # core: captain (optional)
+    flex: List[str] = []                         # core: flex players already chosen
+    top_partners: int = 14
+    top_lineups: int = 10
+    lineups: List[ShowdownFieldLineup] = []      # lineups to check for crowding
+
+
+@app.post("/api/showdown/field")
+def showdown_field(req: ShowdownFieldRequest):
+    """Showdown field model (src/nfl_sim/showdown_field_model.py): for a core (captain and/or flex players) the share
+    of the field holding it, its most common partners and completions with calibrated expected copies, plus the
+    expected copies / crowdedness of any lineups posted in `lineups`. Display only: no optimizer state is read or
+    written. 400 for a bad pool or unknown player name; 503 if the learned parameters are missing."""
+    from src.nfl_sim import showdown_field_model as sf
+    try:
+        field = sf.build_field([p.dict() for p in req.players], req.field_size)
+        out = sf.partner_view(field, req.cpt, req.flex, req.top_partners, req.top_lineups)
+        out["lineup_crowding"] = sf.crowding(field, [l.dict() for l in req.lineups]) if req.lineups else []
+        out["pool_size"] = int(len(field.pool))
+        out["params"] = {"tier": field.tier, "gamma": round(field.gamma, 3), "kappa": round(field.kappa, 3)}
+        return out
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="showdown field parameters not generated (phase7_params.py)")
+    except (ValueError, KeyError) as e:
+        raise HTTPException(status_code=400, detail=f"showdown field: {e}")
+
+
+class TippingPointsRequest(BaseModel):
+    away_team: str
+    home_team: str
+    week: Optional[int] = None
+    retry: bool = False                          # clear a failed run and start again
+
+
+@app.post("/api/tipping_points")
+def tipping_points(req: TippingPointsRequest):
+    """Tipping points for one Showdown game from its ETR export (src/api/tipping_points_job.py, plan:
+    docs/implementation_plans/lineup_conditions_plan.md). For each player: the score that makes him the optimal captain / optimal
+    flex / a piece of a lineup within the top-1% line, and his own chance of getting there. Takes ~100 s the first time per ETR
+    file, so this starts a detached job and returns {status: 'running'} until the cache exists; poll the same call. Statuses:
+    ready | running | unavailable (no one-game ETR file) | failed. Display only: no optimizer state is read or written."""
+    from src.api import tipping_points_job as tp
+    return tp.get_payload(req.away_team, req.home_team, req.week, retry=req.retry)
+
+
+class LineupNeedsRequest(BaseModel):
+    away_team: str
+    home_team: str
+    week: Optional[int] = None
+    lineups: List[List[Union[str, Dict[str, Any]]]]   # each: six players, CAPTAIN FIRST; a name or {name, team, pos}
+    retry: bool = False
+
+
+@app.post("/api/lineup_needs")
+def lineup_needs_endpoint(req: LineupNeedsRequest):
+    """What each given Showdown lineup needs to win and what sinks it (src/api/lineup_needs_job.py + lineup_needs.py, plan Phase 5).
+    Same ETR one-game file as /api/tipping_points. First call per file starts a detached job (~20 s: 10,000 draws and one optimum
+    per draw) and returns {status: 'running'}; poll the same call. Ready payload: per lineup its odds of reaching the top-1% line /
+    missing the cash line, a per-player needs table, ranked ways to win / bust, plain-English lines. Display only; independent draws
+    (no stack correlation) -- see the payload's `limits`. At most 25 lineups per request."""
+    from src.api import lineup_needs_job as lj
+    return lj.get_payload(req.away_team, req.home_team, req.week, req.lineups, retry=req.retry)
 
 
 # -------------------------------------------------------------------------
@@ -8459,15 +8590,22 @@ def _compute_conditioned_distributions(
     return out, n_iter
 
 
+SHOWDOWN_FALLBACK_MAX_UNSPENT = 3000  # fallback opponent draw only, see _build_showdown_field
+
+
 def _build_showdown_field(
     players: list, salary_cap: int, n_field: int, seed: Optional[int] = None
 ) -> list:
-    """Ownership-weighted synthetic showdown field: `n_field` lineups, each
-    {'cpt': idx, 'flex': [idx x5]}. CPT drawn from cpt_ownership_pct, FLEX
-    from ownership_pct, rejection-sampled against the salary cap (cap check
-    relaxed after a few misses so a tight pool still fills) and against DK's
-    one-player-from-each-team rule (always enforced -- a real entrant can't
-    submit a one-team lineup, so the field shouldn't contain any)."""
+    """FALLBACK synthetic showdown field, used only when the field model
+    (showdown_field_model.sample_field) can't be built. `n_field` lineups, each
+    {'cpt': idx, 'flex': [idx x5]}: CPT drawn from cpt_ownership_pct, FLEX
+    from ownership_pct, rejection-sampled against the salary cap and DK's
+    one-player-from-each-team rule (both always enforced -- neither can be
+    broken in a real entry), keeping lineups that use at least
+    cap - SHOWDOWN_FALLBACK_MAX_UNSPENT. Even so it is weaker than a real
+    field (about 3 points per lineup on finished slates; 10+ with no floor).
+    The floor is dropped after n_field*10 attempts so a cheap pool still
+    fills."""
     rng = np.random.default_rng(seed)
     n = len(players)
     idxs = np.arange(n)
@@ -8487,8 +8625,10 @@ def _build_showdown_field(
         if len({players[j].get('team') for j in [cpt, *flex]}) < 2:
             continue  # one-team lineup -- illegal on DK
         total = sal[cpt] * 1.5 + sal[flex].sum()
-        if total > salary_cap and attempts % 4 != 0:  # mostly enforce, occasionally allow
-            continue
+        if total > salary_cap:
+            continue  # over the cap -- illegal on DK
+        if total < salary_cap - SHOWDOWN_FALLBACK_MAX_UNSPENT and attempts <= n_field * 10:
+            continue  # real entries almost never leave this much unspent
         field.append({'cpt': cpt, 'flex': sorted(flex)})
     return field
 
@@ -9045,12 +9185,21 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
     # `field_max_scores` — the single best build in the field at each iteration;
     #                      the bar our lineup must clear to "finish first" (see
     #                      `first_pct` below). Denominator is the FIELD_SAMPLE_K-lineup
-    #                      synthetic field of distinct builds, not the raw contest
-    #                      entry count — it answers "was this the best possible
-    #                      build given how the game played out".
+    #                      synthetic field, not the raw contest entry count — it
+    #                      answers "was this the best build given how the game
+    #                      played out".
+    # The field model knows how real entries spend salary and pair players
+    # (2026-12-22: a plain ownership draw ran ~10 points per lineup weak, which
+    # inflated cash / Top% / EV). The plain draw is only the fallback.
     # Real DK cap, NOT req.salary_cap -- a user max-salary setting constrains
     # only our lineups; the field still spends up to $50k.
-    field = _build_showdown_field(active, SHOWDOWN_DK_SALARY_CAP, n_field=FIELD_SAMPLE_K, seed=own_seed)
+    opponent_field = 'field_model'
+    try:
+        field = showdown_field_model.sample_field(active, req.total_entries, FIELD_SAMPLE_K, seed=own_seed)
+    except (ValueError, KeyError, FileNotFoundError, MemoryError) as e:
+        print(f'showdown: field model unavailable, using the ownership draw: {type(e).__name__}: {e}')
+        opponent_field = 'ownership_draw'
+        field = _build_showdown_field(active, SHOWDOWN_DK_SALARY_CAP, n_field=FIELD_SAMPLE_K, seed=own_seed)
     field_max_scores = None
     if field:
         # Every field lineup's full score vector across the aligned iterations.
@@ -9245,6 +9394,9 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
                                  for r in short) + '.')
     if portfolio_note:
         notes.append(portfolio_note)
+    if opponent_field == 'ownership_draw':
+        notes.append('Opponents came from a plain ownership draw (the field model could not be built), which is '
+                     'weaker than real entrants: read cash / Top% / EV as too high.')
     if field_source == 'season_parquet':
         notes.append('EV / Top% / 1st% ran against the season-long sim (no DFS-week sim for '
                      f'week {req.week} yet) — starters may not match this week\'s availability.')
@@ -9271,6 +9423,7 @@ def optimize_showdown(req: ShowdownOptimizeRequest):
             'avg_first_pct': round(float(np.mean(first_vals)), 3) if first_vals else 0.0,
             'best_first_pct': round(float(np.max(first_vals)), 3) if first_vals else 0.0,
             'field_source': field_source,
+            'opponent_field': opponent_field,  # 'field_model', or 'ownership_draw' (fallback)
             'n_sims': n_stat_sims,
             'iteration_filter_frac': iteration_filter_frac,
             'iteration_filter_n': len(valid_filter) if valid_filter else None,

@@ -644,6 +644,52 @@ export const ApiService = {
     }
   },
 
+  // Showdown field model (src/nfl_sim/showdown_field_model.py): partners / completions / crowding for a core.
+  // body: { players, field_size, cpt?, flex?, lineups? }. Failure is { error }, never empty data.
+  async getShowdownField(body) {
+    try {
+      const res = await fetch(`${API_BASE}/showdown/field`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      if (res.ok) return await res.json();
+      let detail = '';
+      try { detail = (await res.json()).detail || ''; } catch { /* body was not JSON */ }
+      return { error: detail || `Field model returned ${res.status}` };
+    } catch {
+      return { error: 'Backend unreachable.' };
+    }
+  },
+
+  // Tipping points for one Showdown game (src/api/tipping_points_job.py). The first call per ETR file starts a ~100 s background job
+  // and returns { status: 'running' }; call again to poll. Statuses: ready | running | unavailable | failed. Network trouble is
+  // { status: 'failed', error } -- never empty data.
+  /** Lineup "what it needs" (Phase 5). lineups = array of six {name, team, pos} (captain first). Failure = {status:'failed', error}. */
+  async getLineupNeeds(awayTeam, homeTeam, week, lineups, retry = false) {
+    try {
+      const res = await fetch(`${API_BASE}/lineup_needs`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ away_team: awayTeam, home_team: homeTeam, week, lineups, retry }),
+      });
+      if (res.ok) return await res.json();
+      return { status: 'failed', error: `Lineup needs endpoint returned ${res.status}` };
+    } catch {
+      return { status: 'failed', error: 'Backend unreachable.' };
+    }
+  },
+
+  async getTippingPoints(awayTeam, homeTeam, week, retry = false) {
+    try {
+      const res = await fetch(`${API_BASE}/tipping_points`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ away_team: awayTeam, home_team: homeTeam, week, retry }),
+      });
+      if (res.ok) return await res.json();
+      return { status: 'failed', error: `Tipping points endpoint returned ${res.status}` };
+    } catch {
+      return { status: 'failed', error: 'Backend unreachable.' };
+    }
+  },
+
   // ── Optimizer weekly working-state persistence (see optimizer_store.py).
   // Light-touch on purpose: one attempt, no retry loop, no sandbox-mode flip.
   // "Nothing saved yet" is {}; a failed read is { loadError } -- the two must
