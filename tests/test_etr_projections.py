@@ -168,3 +168,65 @@ def test_showdown_export_format_ownership_and_classic_skips_it(tmp_path):
     assert "Defense_NE" in got["matches"]
     assert E.build_showdown_payload("BUF", "MIA", pool, etr_dir=str(tmp_path), week=13)["available"] is False
     assert E.select_csv(str(tmp_path), [("BUF", "NE")], {"BUF", "NE"}, 13) is None
+
+
+def test_snapshot_script_creates_etr_week_folders(tmp_path):
+    """The weekly snapshot command makes the ETR drop folders and never touches
+    what is already in them."""
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "snapshot_slate_salaries", os.path.join(root, "scripts", "dfs_ownership", "snapshot_slate_salaries.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    kept = tmp_path / "week 15" / "TNF" / "sd.csv"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("x", encoding="utf-8")
+
+    assert mod.create_etr_folders(15, str(tmp_path)) == ["main_slate", "SNF", "MNF"]
+    assert kept.read_text(encoding="utf-8") == "x"
+    assert mod.create_etr_folders(15, str(tmp_path)) == []
+    assert sorted(os.listdir(tmp_path / "week 15")) == ["MNF", "SNF", "TNF", "main_slate"]
+
+
+def test_classic_ownership_is_large_field_and_flagged(tmp_path):
+    header = ('"Player","DK Pos","Team","Opp","DK Salary","DK Proj","Small Field",'
+              '"Large Field","DK Ceiling"')
+    (tmp_path / "own.csv").write_text(
+        header + "\n" + '"Amon-Ra St. Brown","WR","DET","GB","$8,000","18","30.0%","24.5%","30"\n',
+        encoding="utf-8")
+    pool = [{"name": "Amon-Ra St. Brown", "team": "DET", "pos": "WR", "salary": 8000, "dk_score": 17.0}]
+    got = E.build_payload(1, pool, [("GB", "DET")], etr_dir=str(tmp_path))
+    assert got["has_ownership"] is True
+    assert got["matches"]["Amon-Ra St. Brown_DET"]["own"] == 24.5
+
+
+def test_matched_field_reproduces_target_ownership_under_the_cap():
+    from src.nfl_sim.field_simulator import build_field_sample_matched
+
+    counts = {"QB": 6, "RB": 10, "WR": 14, "TE": 6, "DST": 6}
+    slots = {"QB": 100.0, "RB": 250.0, "WR": 350.0, "TE": 100.0, "DST": 100.0}
+    salary = {"QB": 6000, "RB": 6200, "WR": 5800, "TE": 4500, "DST": 3000}
+    pool, target = [], {}
+    for pos, n in counts.items():
+        total = n * (n + 1) / 2
+        for i in range(n):  # uneven: player i gets i+1 parts of the position's slots
+            team = f"T{i % 6}"
+            pool.append({"name": f"{pos}{i}", "team": team, "pos": pos,
+                         "salary": salary[pos] + 100 * (i - n // 2), "projection": 10.0})
+            target[(f"{pos}{i}", team)] = slots[pos] * (i + 1) / total
+    pool.append({"name": "unowned", "team": "T0", "pos": "WR", "salary": 3000, "projection": 10.0})
+
+    field = build_field_sample_matched(pool, target, salary_cap=50000, K=1500, seed=1)
+
+    assert field["k_built"] >= 1400
+    assert field["ownership_error"] < 2.5
+    assert ("unowned", "T0") not in field["ownership_pct"]
+    for lineup in field["lineups"]:
+        assert len({p["name"] for p in lineup}) == 9
+        assert 48000 <= sum(p["salary"] for p in lineup) <= 50000
+    stacked = sum(any(p["team"] == lu[0]["team"] and p["pos"] in ("WR", "TE") for p in lu)
+                  for lu in field["lineups"])
+    assert stacked / field["k_built"] > 0.7
+

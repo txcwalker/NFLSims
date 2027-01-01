@@ -4,6 +4,10 @@ import GameDistribution from '../components/GameDistribution';
 import LineupHistogramModal from '../components/LineupHistogramModal';
 import SlotSwitcher from '../components/SlotSwitcher';
 import ContestIdLookup from '../components/ContestIdLookup';
+import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
+import ShowdownFieldPartners from '../components/ShowdownFieldPartners';
+import TippingPointsCard from '../components/TippingPointsCard';
+import LineupNeeds from '../components/LineupNeeds';
 import { useWorkspaceSlots } from '../hooks/useWorkspaceSlots';
 import { applyEtrShowdown } from '../optimizerShared';
 
@@ -321,6 +325,10 @@ export default function ShowdownOptimizer({
   // 'sim' (default) or 'etr': ETR mode runs the same tool on ETR projections and keeps
   // its own save slots. Paper entries are tagged with projection_source.
   projectionSource = 'sim',
+  setProjectionSource = () => {},
+  // Game pick held by App so it survives the remount on a source switch.
+  initialGameId = '', onGameChange = () => {},
+  dataFailed = false,
 }) {
   const isEtr = projectionSource === 'etr';
   // Games that have a sim result with player projections (this tool requires it).
@@ -331,9 +339,11 @@ export default function ShowdownOptimizer({
   }, [games, allSimResults]);
 
   // `rawGameId` is '' until the user picks; fall back to the first simmed game
-  // so the page is usable immediately without a setState-in-effect.
-  const [rawGameId, setRawGameId] = useState('');
-  const gameId = rawGameId || simmedGames[0]?.game_id || '';
+  // (also when the pick belongs to another week) so the page is usable
+  // immediately without a setState-in-effect.
+  const [rawGameId, setRawGameId] = useState(initialGameId);
+  const gameId = simmedGames.some(g => g.game_id === rawGameId)
+    ? rawGameId : simmedGames[0]?.game_id || '';
   const activeGame = simmedGames.find(g => g.game_id === gameId) || null;
 
   // Base pool is derived from the picked game's sim; the user's per-player
@@ -442,7 +452,7 @@ export default function ShowdownOptimizer({
     setEdits(e => ({ ...e, [id]: { ...(e[id] || {}), ...patch } }));
 
   const pickGame = (id) => {
-    setRawGameId(id); setView('pool'); setExpanded(null);
+    setRawGameId(id); onGameChange(id); setView('pool'); setExpanded(null);
     setDkStatus(''); setDkExtras([]); setDkContests([]); setDkDraftGroupId(null); setContestStatus(''); setContestFilter('');
     setDkKickers([]); setDkOthers([]); setEtr(null); setPrepData({}); setFrozenOwn(null); setEdits({});
     setLabRows([{ label: '', cpt: '', flex: ['', '', '', '', ''] }]); setLabOpen(false);
@@ -631,12 +641,15 @@ export default function ShowdownOptimizer({
     setSettings(s => ({
       ...s,
       fieldSize: c.max_entries ?? s.fieldSize,
+      // Step 3 enters as many lineups as the contest allows; still editable.
+      portfolioSize: c.max_entries_per_user || s.portfolioSize,
       entryFee: c.entry_fee ?? s.entryFee,
       payoutStructure: null,
       contest: {
         dk_contest_id: String(c.contest_id), name: c.name ?? null,
         entry_fee: c.entry_fee ?? null, field_size: c.max_entries ?? null,
         prize_pool: c.prize_pool ?? null,
+        max_entries_per_user: c.max_entries_per_user ?? null,
       },
     }));
     setContestStatus('loading');
@@ -1382,7 +1395,8 @@ export default function ShowdownOptimizer({
         alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>✧ {isEtr ? 'ETR Showdown Optimizer' : 'Showdown Optimizer'}</span>
+          <span style={{ fontWeight: 700, color: 'var(--text-white)' }}>✧ Showdown Optimizer</span>
+          <ProjectionSourceToggle value={projectionSource} onChange={setProjectionSource} disabled={isOptimizing} />
           {weeks.length > 0 && (
             <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}>
               <span style={{ color: 'var(--text-muted)' }}>Week</span>
@@ -1404,7 +1418,8 @@ export default function ShowdownOptimizer({
           </label>
           {slateKey && (
             <SlotSwitcher slots={workspace.slots} active={workspace.active} saveStatus={workspace.saveStatus}
-              onSwitch={workspace.switchSlot} onRename={workspace.renameSlot} onClear={workspace.clearSlot} />
+              onSwitch={workspace.switchSlot} onRename={workspace.renameSlot} onClear={workspace.clearSlot}
+                loadError={workspace.loadError} onRetry={workspace.retryLoad} />
           )}
         </div>
         {view === 'results' && (
@@ -1423,7 +1438,7 @@ export default function ShowdownOptimizer({
         )}
       </div>
 
-      {simmedGames.length === 0 && (
+      {simmedGames.length === 0 && !dataFailed && (
         <div style={{ ...cardStyle, textAlign: 'center', color: 'var(--text-muted)', padding: '40px' }}>
           No simulated games this week. Run a game in the <strong>Game Explorer</strong> first — the showdown
           optimizer builds its pool from that game's sim distribution.
@@ -1641,7 +1656,7 @@ export default function ShowdownOptimizer({
               style={{ width: '100%' }}
               onChange={e => setSettings(s => ({ ...s, randomness: +e.target.value }))} />
 
-            <button onClick={handleGenerate} disabled={isOptimizing}
+            <button onClick={handleGenerate} disabled={isOptimizing || dataFailed}
               style={{
                 marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
                 border: '1px solid rgba(0,242,254,0.3)', cursor: isOptimizing ? 'wait' : 'pointer',
@@ -1697,7 +1712,7 @@ export default function ShowdownOptimizer({
                 <input type="number" min={5} max={100} style={inputStyle} value={settings.portfolioCptMaxExposure}
                   onChange={e => setSettings(s => ({ ...s, portfolioCptMaxExposure: +e.target.value }))} /></div>
             </div>
-            <button onClick={handlePortfolio} disabled={isOptimizing}
+            <button onClick={handlePortfolio} disabled={isOptimizing || dataFailed}
               style={{
                 marginTop: '18px', width: '100%', padding: '11px', borderRadius: '9px',
                 border: '1px solid rgba(0,242,254,0.3)', cursor: isOptimizing ? 'wait' : 'pointer',
@@ -1713,6 +1728,11 @@ export default function ShowdownOptimizer({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          <ShowdownFieldPartners
+            buildPlayers={() => buildPlayersPayload(true)}
+            fieldSize={settings.fieldSize}
+            poolRows={pool.filter(p => { const o = ownOf(p); return (o.flex ?? 0) >= 1 || (o.cpt ?? 0) >= 0.5; }).map(p => ({ name: p.name, team: p.team, pos: p.pos }))} />
+          <TippingPointsCard awayTeam={activeGame?.away_team} homeTeam={activeGame?.home_team} week={selectedWeek} />
           {flowStep === 1 && (
           <div style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '10px', flexWrap: 'wrap' }}>
@@ -1837,7 +1857,7 @@ export default function ShowdownOptimizer({
                     style={{ padding: '6px 10px', borderRadius: '7px', border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.04)', color: 'var(--text-white)', cursor: 'pointer', fontSize: '0.78rem' }}>
                     + add lineup
                   </button>
-                  <button onClick={scoreLab} disabled={isOptimizing}
+                  <button onClick={scoreLab} disabled={isOptimizing || dataFailed}
                     style={{ padding: '6px 16px', borderRadius: '7px', border: '1px solid rgba(0,242,254,0.3)', background: 'rgba(0,242,254,0.14)', color: 'var(--accent-primary)', fontWeight: 700, cursor: isOptimizing ? 'wait' : 'pointer', fontSize: '0.8rem' }}>
                     {isOptimizing ? 'Scoring…' : 'Score lineup(s) →'}
                   </button>
@@ -2173,6 +2193,8 @@ export default function ShowdownOptimizer({
             </div>
           )}
 
+          {/* Also shown here: the pool view has no way back to these results without rebuilding. */}
+          <TippingPointsCard awayTeam={activeGame?.away_team} homeTeam={activeGame?.home_team} week={selectedWeek} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: '14px', alignItems: 'start' }}>
             <div style={cardStyle}>
               <h2 style={{ margin: '0 0 10px 0', fontSize: '1rem' }}>
@@ -2506,7 +2528,7 @@ export default function ShowdownOptimizer({
                                     </div>
                                   ))}
                                 </div>
-                                {!isPool && <div style={{ display: 'flex', gap: '18px', marginTop: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                                {!isPool && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '18px', marginTop: '8px', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                                   <span>P50 <strong style={{ color: 'var(--text-white)' }}>{lu.lineup_p50}</strong></span>
                                   <span>P95 <strong style={{ color: 'var(--accent-gold)' }}>{lu.lineup_p95}</strong></span>
                                   <span>Top1% <strong style={{ color: 'var(--text-white)' }}>{lu.top1_pct}%</strong></span>
@@ -2515,6 +2537,10 @@ export default function ShowdownOptimizer({
                                     <span>1st <strong style={{ color: 'var(--text-white)' }}>{lu.first_count}/{lu.n_sims}</strong> ({lu.first_pct}%)</span>
                                   )}
                                   <span>Port.Score <strong style={{ color: 'var(--text-white)' }}>{lu.portfolio_score}</strong></span>
+                                  {lu.players?.length === 6 && (
+                                    <LineupNeeds key={lu.players.map(p => `${p.slot}:${p.name}`).join('|')} lineup={lu}
+                                      awayTeam={activeGame?.away_team} homeTeam={activeGame?.home_team} week={selectedWeek} />
+                                  )}
                                   {lu.histogram && (
                                     <button onClick={e => { e.stopPropagation(); setHistLineup(lu); }}
                                       title="Show this lineup's range of outcomes across all sim runs"

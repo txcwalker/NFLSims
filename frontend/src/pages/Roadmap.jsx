@@ -134,7 +134,7 @@ export default function Roadmap() {
           title: "Wins Above Replacement (WAR) Metric",
           status: "PENDING",
           badge: "⚪",
-          description: "Defines positional replacement baselines and calculates individual player win contributions.",
+          description: "Defines positional replacement baselines and calculates individual player win contributions. Target: start of the 2027 season.",
           details: "Runs simulations with and without selected players to calculate the direct impact of marginal performance on season wins."
         },
         {

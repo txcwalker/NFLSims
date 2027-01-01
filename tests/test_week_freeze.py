@@ -1,5 +1,8 @@
 """Tests for src/api/week_freeze.py: lock time = main slate's first kickoff,
 snapshots are write-once, and reads return exactly what was saved."""
+import threading
+import time
+
 import pandas as pd
 import pytest
 
@@ -53,6 +56,39 @@ def test_save_is_write_once_and_load_roundtrips(tmp_path, monkeypatch):
     assert week_freeze.load(2026, 2, "projections")["players"] == []
     meta = week_freeze.load_meta(2026, 2)
     assert meta["draft_group_id"] == 7 and meta["kinds"]["projections"]["source"] == "backfill"
+
+
+def test_concurrent_saves_keep_meta_valid_with_both_kinds(tmp_path, monkeypatch):
+    """The two endpoints save from separate request threads and share meta.json.
+    A slow dump widens the window that corrupted week 14's file on 2026-12-08."""
+    monkeypatch.setattr(week_freeze, "BASE_DIR", str(tmp_path))
+    real_dump = week_freeze.json.dump
+
+    def slow_dump(obj, f, **kw):
+        text = week_freeze.json.dumps(obj, **kw)
+        f.write(text[:10])
+        f.flush()
+        time.sleep(0.05)
+        f.write(text[10:])
+
+    monkeypatch.setattr(week_freeze.json, "dump", slow_dump)
+    errors = []
+
+    def run(kind, **kw):
+        try:
+            week_freeze.save(2026, 2, kind, {"week": 2}, source="live", force=True, per_game=True, **kw)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=run, args=("projections",), kwargs={"draft_group_id": 157848}),
+               threading.Thread(target=run, args=("sim_results",))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    monkeypatch.setattr(week_freeze.json, "dump", real_dump)
+    assert not errors
+    assert set(week_freeze.load_meta(2026, 2)["kinds"]) == {"projections", "sim_results"}
 
 
 # ---------------------------------------------------------------------------

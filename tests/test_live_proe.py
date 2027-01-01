@@ -25,7 +25,9 @@ def test_compute_live_proe_filters_and_averages():
 
 
 def test_get_coach_proe_blends_live_and_falls_back(tmp_path, monkeypatch):
-    team = next(t for t, c in po._load_team_to_coach(2026).items() if c in po._HISTORICAL_PROE)
+    team, coach = next(iter(po._load_team_to_coach(2026).items()))
+    # coach_dna.json is gitignored (an empty stand-in in CI), so supply the historical value here
+    monkeypatch.setitem(po._HISTORICAL_PROE, coach, 2.5)
     monkeypatch.setattr(po, "_load_live_proe", lambda y: {})   # isolate from the real data/dna file
     hist = po.get_coach_proe(team, 2026)
     monkeypatch.setattr(po, "_load_live_proe", lambda y: {team: {"n_games": 4, "pass_oe": hist + 12.0}})

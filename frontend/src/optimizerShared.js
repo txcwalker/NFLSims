@@ -1,8 +1,6 @@
-// Shared by pages/Optimizer.jsx (Classic), components/ClassicLineupAnalysis.jsx and
-// pages/Shortlist.jsx -- the colors, styles, player-pool builder and DK
-// export helpers that used to live inside Optimizer.jsx. Moved verbatim (2026-10-08)
-// when the results view was extracted so the Shortlist page could reuse it.
-import { ALL_ROSTERS } from './allRosters';
+// Shared by pages/Optimizer.jsx (Classic) and components/ClassicLineupAnalysis.jsx
+// -- the colors, styles, player-pool builder and DK export helpers that used to
+// live inside Optimizer.jsx.
 
 // ─── Team Colors ─────────────────────────────────────────────────────────────
 export const TEAM_COLORS = {
@@ -84,6 +82,9 @@ export function buildGameMap(games) {
   return map;
 }
 
+/** Contests up to this many entries use ETR's Small Field ownership (our cutoff, not ETR's). */
+export const SMALL_FIELD_MAX = 10000;
+
 /** ETR mode (2026-12-06): overlay ETR projections on a sim-built pool.
  *
  * Inputs: pool (buildPlayerPool output), etr (GET /api/etr/projections payload;
@@ -103,11 +104,25 @@ export function buildGameMap(games) {
  * player's per-iteration sim scores when `projection` is edited, so the field-sim
  * EV/ITM metrics stay consistent with what the pool shows. ETR's own ceiling
  * replaces p95 (the 'ceiling' objective's input). A player with no sim
- * distribution just takes ETR's mean as his projection. */
-export function applyEtrProjections(pool, etr) {
+ * distribution just takes ETR's mean as his projection.
+ *
+ * Ownership: when the file has it and `useOwnership` is true, ETR's Large Field
+ * number replaces our model's (a hand override still wins, in Optimizer.jsx).
+ * `useOwnership` is false on a smaller DK slate: ETR's numbers are main-slate. */
+export function applyEtrProjections(pool, etr, { useOwnership = true, smallField = false } = {}) {
+  // A small contest reads ETR's Small Field ownership; a row without one keeps Large Field.
+  if (smallField && etr) {
+    const pick = r => (r.own_small != null ? { ...r, own: r.own_small } : r);
+    etr = {
+      ...etr,
+      matches: Object.fromEntries(Object.entries(etr.matches || {}).map(([k, r]) => [k, pick(r)])),
+      etr_only: (etr.etr_only || []).map(pick),
+    };
+  }
   const matches = etr?.matches || {};
   const r1 = v => (v == null ? v : parseFloat(v.toFixed(1)));
   const etrTeams = new Set(etr?.teams || []);
+  const etrOwn = useOwnership && !!etr?.has_ownership;
   const scaled = pool.map(p => {
     const m = matches[`${p.name}_${p.team}`];
     if (!m || m.mean == null) {
@@ -116,6 +131,8 @@ export function applyEtrProjections(pool, etr) {
         return {
           ...p, etr: true, etrOmitted: true, etrMean: 0, etrCeiling: 0, simMean: p.mean,
           projection: 0, mean: 0, p25: 0, p40: 0, p50: 0, p75: 0, p95: 0,
+          // 0.1, not 0: the server reads a 0 ownership as "unknown".
+          ...(etrOwn ? { ownershipPct: 0.1 } : {}),
           dk_pcts_all: z(p.dk_pcts_all), fd_pcts_all: z(p.fd_pcts_all),
         };
       }
@@ -128,6 +145,7 @@ export function applyEtrProjections(pool, etr) {
     const curve = Array.isArray(p.dk_pcts_all) && p.dk_pcts_all.length > 1 ? p.dk_pcts_all : null;
     const simMean = curve ? curve.reduce((a, v) => a + v, 0) / curve.length : p.mean;
     const out = { ...p, etr: true, etrMean: m.mean, etrCeiling: m.ceiling ?? null, simMean };
+    if (etrOwn && m.own != null) out.ownershipPct = Math.max(0.1, m.own);
     if (p.hasPcts && simMean > 1 && p.p50 != null) {
       const k = m.mean / simMean;
       out.projection = r1(p.p50 * k);
@@ -143,7 +161,7 @@ export function applyEtrProjections(pool, etr) {
     }
     return out;
   });
-  return scaled.concat(etrOnlyPlayers(scaled, etr));
+  return scaled.concat(etrOnlyPlayers(scaled, etr, useOwnership));
 }
 
 /** ETR is the source of truth for who plays (Cam, 2026-12-06): players the sim has
@@ -157,8 +175,8 @@ export function applyEtrProjections(pool, etr) {
  * independent draw, so he has no correlation with his teammates (a stack with an
  * injected QB gets no correlation credit). `dk_id` is null: ETR's `id` column is
  * NOT DK's draftableId (off by one), so a DK upload carries the name for these.
- * Ownership is ETR's Large Field number. */
-function etrOnlyPlayers(scaled, etr) {
+ * Ownership is ETR's Large Field number (main slate only). */
+function etrOnlyPlayers(scaled, etr, useOwnership) {
   const poolTeams = new Set(scaled.map(p => p.team));
   const have = new Set(scaled.map(p => p.id));
   const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -182,7 +200,7 @@ function etrOnlyPlayers(scaled, etr) {
       p25: at('p25'), p40: at('p40'), p50: at('p50'), p75,
       p95: r1(Math.max(e.ceiling ?? 0, p75)),
       mean: r1(e.mean), hasPcts: true,
-      locked: false, excluded: false, ownershipPct: e.own ?? null, optimal_pct: null,
+      locked: false, excluded: false, ownershipPct: useOwnership ? (e.own ?? null) : null, optimal_pct: null,
       dk_pcts_all: null, fd_pcts_all: null, dk_id: null, dk_name: null,
       etr: true, etrOnly: true, etrMean: e.mean, etrCeiling: e.ceiling ?? null,
     });
@@ -276,7 +294,8 @@ export function applyEtrShowdown(rows, etr) {
   });
 }
 
-/** Build player pool from allSimResults (primary) → weekProjections (secondary) → ALL_ROSTERS fallback.
+/** Build player pool from allSimResults (primary) → weekProjections (secondary).
+ * With neither, the pool is empty -- there is deliberately no placeholder roster.
  * `slateTeams`, when non-empty, restricts the pool to those teams -- see the
  * note below on why this replaced the old "keep everyone" behavior. */
 export function buildPlayerPool(weekProjections, allSimResults, games, slateTeams) {
@@ -446,39 +465,6 @@ export function buildPlayerPool(weekProjections, allSimResults, games, slateTeam
     });
   });
 
-  // ── Tier 3: ALL_ROSTERS fallback (always available, flat projections)
-  // Never for a smaller slate: placeholder $5,000 salaries would look real.
-  if (!slatePriced && pool.length < 20) {
-    Object.entries(ALL_ROSTERS).forEach(([team, data]) => {
-      if (!data || !Array.isArray(data.roster)) return;
-      data.roster.forEach(p => {
-        const key = `${p.name}_${team}`;
-        if (seen.has(key)) return;
-        seen.add(key);
-        const pos = (p.pos || 'WR').replace(/\d/g, '').toUpperCase();
-        if (!['QB','RB','WR','TE','DST'].includes(pos)) return;
-        const basePts = pos === 'QB' ? 18 : pos === 'RB' ? 10 : pos === 'WR' ? 9 : pos === 'TE' ? 7 : 6;
-        pool.push({
-          id: key,
-          name: p.name, pos, team,
-          salary: p.salary || 5000,
-          projection: parseFloat(basePts.toFixed(1)),
-          simProjection: parseFloat(basePts.toFixed(1)),
-          p25: null, p40: null, p50: null, p75: null, p95: null,
-          mean: parseFloat(basePts.toFixed(1)),
-          hasPcts: false,
-          fd_p25: null, fd_p50: null, fd_p75: null, fd_p95: null, fd_pcts_all: null,
-          locked: false, excluded: false,
-          ownershipPct: null,
-          game: gameMap[team] || team,
-          dk_pcts_all: null,
-          dk_id: dkIdByKey.get(key) ?? null,
-          dk_name: dkNameByKey.get(key) ?? null,
-        });
-      });
-    });
-  }
-
   return pool;
 }
 
@@ -532,15 +518,3 @@ export const exportDkUploadCSV = (lineups, filename = 'dk_upload_lineups.csv') =
   }
   _download(rows, 'QB,RB,RB,WR,WR,WR,TE,FLEX,DST', filename);
 };
-
-/** Slim a lineup for storage in the shortlist: the /optimize response carries the full 101-point
- * dk_pcts_all array on every player (~130 KB/build of noise). Keeps dk_id so DK export still works.
- * Input: one optimizer lineup. Output: same lineup with players reduced to display + export fields. */
-export const slimLineup = (lu) => ({
-  ...lu,
-  players: (lu.players || []).map(pl => ({
-    name: pl.name, pos: pl.pos, team: pl.team, slot: pl.slot,
-    salary: pl.salary, projection: pl.projection, ownership_pct: pl.ownership_pct,
-    dk_id: pl.dk_id, dk_name: pl.dk_name,
-  })),
-});

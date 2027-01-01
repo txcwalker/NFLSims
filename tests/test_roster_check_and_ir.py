@@ -108,6 +108,15 @@ def test_dk_starter_skips_out_and_refuses_ties():
     assert rc.dk_starting_qb(dict([_dk("A B", salary=4000), _dk("C D", salary=4000)]))["name"] is None
 
 
+def test_qb_notice_ignores_practice_squad_and_names_the_empty_tag():
+    dk = dict([_dk("Daniel Jones", salary=4900), _dk("Andy Dalton", salary=4400)])
+    rows = [_row("Daniel Jones", "QB", "practice_squad"), _row("Andy Dalton", "QB")]
+    assert rc.compare_team("ATL", dk, rows, 14, "Andy Dalton", {"ATL": dk})["qb"] == []
+    rows[0]["roster_slot"] = "active"
+    res = rc.compare_team("ATL", dk, rows, 14, "Andy Dalton", {"ATL": dk})
+    assert res["qb"][0]["dk"] == "Daniel Jones" and res["qb"][0]["ours_dk_status"] == "no injury tag"
+
+
 def test_compare_team_flags_each_kind():
     dk = dict([_dk("Tommy DeVito", salary=4600), _dk("Hurt Guy", "RB", status="IR"), _dk("Healthy Guy", "WR"),
                _dk("New Guy", "WR", salary=3600)])

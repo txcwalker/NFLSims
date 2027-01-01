@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { ApiService } from '../api';
+import ProjectionSourceToggle from '../components/ProjectionSourceToggle';
 
 const TEAM_COLORS = {
   ARI: '#97233F', ATL: '#A71930', BAL: '#241773', BUF: '#00338D',
@@ -42,6 +43,11 @@ function getSlottedColumns(slots) {
 
 const poolKey = (name, team) => `${name}_${team}`;
 
+const SOURCE_LABEL = { sim: 'Our Sims', etr: 'ETR' };
+
+/** Surname for a lineup cell -- skips suffixes, so "Kenneth Walker III" is "Walker". */
+const shortName = (name) => name.replace(/\s+(Jr\.?|Sr\.?|II|III|IV|V)$/i, '').split(' ').slice(-1)[0];
+
 /** This slate's own top cash-optimal (pure median, zero-variance) builds --
  * the same output _generate_cash_consensus_lineups() feeds into ownership
  * as a chalk signal, surfaced directly here so overlap across the set is
@@ -56,10 +62,18 @@ const poolKey = (name, team) => `${name}_${team}`;
  * ownership, ceiling/GPP blend, exposure caps, or contest settings, since
  * cash is just "most median points, zero variance" and nothing else. Rerun
  * re-solves with the current lock/exclude picks and saves them server-side
- * (cash_pool_store) so they're still applied next time this week loads. */
-export default function CashLineups() {
-  const [weeks, setWeeks] = useState([]);
-  const [selectedWeek, setSelectedWeek] = useState(1);
+ * (cash_pool_store) so they're still applied next time this week loads.
+ *
+ * Inputs: projectionSource ('sim' | 'etr', owned by App and shared with both
+ * optimizers; App re-keys this page on it), setProjectionSource, weeks and the
+ * app-wide selectedWeek. In ETR mode the server builds both the pool and the
+ * lineups; each source keeps its own saved lock/exclude list. */
+export default function CashLineups({ projectionSource = 'sim', setProjectionSource, weeks = [], selectedWeek, setSelectedWeek }) {
+  const isEtr = projectionSource === 'etr';
+  const otherSource = isEtr ? 'sim' : 'etr';
+  const [etrInfo, setEtrInfo] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [otherEval, setOtherEval] = useState(null);
   const [lineups, setLineups] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -85,25 +99,27 @@ export default function CashLineups() {
   const [cashEval, setCashEval] = useState(null);
 
   useEffect(() => {
-    ApiService.getWeeks().then(data => setWeeks(data.weeks || [1])).catch(() => {});
-  }, []);
-
-  useEffect(() => {
     // No synchronous reset here -- a previous week's grade is ignored via the
     // week check in `graded` until this week's arrives.
     let cancelled = false;
-    ApiService.getCashLineupsEval(selectedWeek).then(d => { if (!cancelled) setCashEval(d); });
+    ApiService.getCashLineupsEval(selectedWeek, projectionSource).then(d => { if (!cancelled) setCashEval(d); });
+    ApiService.getCashLineupsEval(selectedWeek, otherSource).then(d => { if (!cancelled) setOtherEval(d); });
     return () => { cancelled = true; };
-  }, [selectedWeek]);
+  }, [selectedWeek, projectionSource, otherSource]);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setRegenError('');
+    setLoadFailed(false);
     Promise.all([
-      ApiService.getWeekCashLineups(selectedWeek),
-      ApiService.getWeekProjections(selectedWeek),
+      ApiService.getWeekCashLineups(selectedWeek, projectionSource),
+      isEtr ? null : ApiService.getWeekProjections(selectedWeek),
     ])
       .then(([cashData, projData]) => {
+        if (cancelled) return;
+        setLoadFailed(!!cashData.failed);
+        setEtrInfo(cashData.etr || null);
         setLineups(cashData.lineups || []);
         setExcluded(cashData.excluded || []);
         setLocked(cashData.locked || []);
@@ -112,10 +128,14 @@ export default function CashLineups() {
         // Main-slate, priced players only -- an off-slate/unpriced player
         // can never actually land in a real DK lineup here anyway (mirrors
         // the Optimizer's own slate-restriction, see buildPlayerPool there).
-        const priced = (projData.players || []).filter(p => p.is_main && p.salary != null);
+        const priced = isEtr
+          ? (cashData.pool || []).map(p => ({ ...p, dk_score: Math.round(p.projection * 100) / 100 }))
+          : (projData.players || []).filter(p => p.is_main && p.salary != null);
         setAllPlayers(priced);
       })
       .catch(() => {
+        if (cancelled) return;
+        setLoadFailed(true);
         setLineups([]);
         setExcluded([]);
         setLocked([]);
@@ -123,8 +143,9 @@ export default function CashLineups() {
         setAppliedLocked([]);
         setAllPlayers([]);
       })
-      .finally(() => setLoading(false));
-  }, [selectedWeek]);
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedWeek, projectionSource, isEtr]);
 
   // How many of these builds each player appears in -- the overlap signal
   // itself, computed the same way the backend does for ownership.
@@ -180,17 +201,28 @@ export default function CashLineups() {
     setRegenerating(true);
     setRegenError('');
     try {
-      const data = await ApiService.regenerateCashLineups(selectedWeek, { excluded, locked });
+      const data = await ApiService.regenerateCashLineups(selectedWeek, { excluded, locked }, projectionSource);
       setLineups(data.lineups || []);
       setAppliedExcluded(data.excluded || excluded);
       setAppliedLocked(data.locked || locked);
       // The rerun saved a new pool, so the graded builds changed too.
-      ApiService.getCashLineupsEval(selectedWeek).then(setCashEval);
+      ApiService.getCashLineupsEval(selectedWeek, projectionSource).then(setCashEval);
     } catch (err) {
       setRegenError(err.message || 'Rerun failed');
     } finally {
       setRegenerating(false);
     }
+  };
+
+  // One cash line per week, shared by both sources, so both grades reload.
+  const saveCashLine = async (score) => {
+    await ApiService.putCashLine(selectedWeek, score);
+    const [mine, other] = await Promise.all([
+      ApiService.getCashLineupsEval(selectedWeek, projectionSource),
+      ApiService.getCashLineupsEval(selectedWeek, otherSource),
+    ]);
+    setCashEval(mine);
+    setOtherEval(other);
   };
 
   const handleSort = (field) => {
@@ -225,11 +257,12 @@ export default function CashLineups() {
         <div>
           <h1 style={{ marginBottom: '2px', fontSize: '1.6rem' }}>💰 Cash Lineups</h1>
           <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-            This slate's own top {lineups.length || 10} cash-optimal builds — pure median projection, zero variance, the same objective the Optimizer uses for contest_type "Cash". A player highlighted across most/all of these is the industry's likely "solved" cash chalk by Thursday.
+            This slate's own top {lineups.length || 10} cash-optimal builds — the most {isEtr ? 'ETR' : 'simulated'} points under the salary cap, with no ceiling or ownership weighting. A player highlighted across most or all of them is likely cash chalk.
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-white)' }}>Week:</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <ProjectionSourceToggle value={projectionSource} onChange={setProjectionSource} disabled={regenerating} />
+          <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-white)', marginLeft: '8px' }}>Week:</span>
           <select
             value={selectedWeek}
             onChange={e => setSelectedWeek(parseInt(e.target.value))}
@@ -244,6 +277,15 @@ export default function CashLineups() {
           </select>
         </div>
       </div>
+
+      {isEtr && etrInfo && (
+        <div style={{ ...cardStyle, marginBottom: '16px', fontSize: '0.8rem', color: etrInfo.available ? 'var(--text-muted)' : '#eab308' }}>
+          {etrInfo.available
+            ? `ETR file: ${etrInfo.file} (saved ${new Date(etrInfo.file_mtime * 1000).toLocaleString()}) · ${etrInfo.n_omitted} players ETR omits are left out · ${etrInfo.n_added} players only ETR has were added`
+              + (etrInfo.n_sim_fallback ? ` · ${etrInfo.n_sim_fallback} players on teams ETR does not cover keep our projection` : '')
+            : etrInfo.reason}
+        </div>
+      )}
 
       {/* Player pool -- lock/exclude anyone the solver would otherwise treat
           purely on salary/value math, same interaction as the Optimizer's
@@ -321,25 +363,26 @@ export default function CashLineups() {
                     <th style={{ width: '28px', textAlign: 'center', padding: '7px 4px', userSelect: 'none' }}>🔒</th>
                     <th style={{ width: '28px', textAlign: 'center', padding: '7px 4px', userSelect: 'none' }}>✕</th>
                     {[
-                      ['name', 'Player'], ['pos', 'Pos'], ['team', 'Team'], ['salary', 'Salary'], ['median', 'Median'],
+                      ['name', 'Player'], ['pos', 'Pos'], ['team', 'Team'], ['salary', 'Salary'], ['median', isEtr ? 'ETR' : 'Proj'],
                     ].map(([field, label]) => (
                       <th key={field} style={{ cursor: 'pointer', padding: '7px 8px', whiteSpace: 'nowrap' }} onClick={() => handleSort(field)}>
                         {label} {sortField === field ? (sortAsc ? '↑' : '↓') : ''}
                       </th>
                     ))}
+                    {isEtr && <th style={{ padding: '7px 8px', fontSize: '0.7rem', color: 'var(--text-muted)' }} title="Our sims' projection, for comparison">Sim</th>}
                     <th style={{ padding: '7px 8px', fontSize: '0.7rem', color: 'var(--text-muted)' }}>Opp</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visiblePool.length === 0 ? (
-                    <tr><td colSpan={7} style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>No players match your filters.</td></tr>
+                    <tr><td colSpan={isEtr ? 9 : 8} style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>No players match your filters.</td></tr>
                   ) : visiblePool.map(p => {
                     const key = poolKey(p.name, p.team);
                     const isExcluded = excludedKeys.has(key);
                     const isLocked = lockedKeys.has(key);
                     return (
                       <tr key={key} style={{
-                        opacity: isExcluded ? 0.35 : 1,
+                        opacity: isExcluded || (p.etr_omitted && !isLocked) ? 0.35 : 1,
                         background: isLocked ? 'rgba(234,179,8,0.06)' : 'transparent',
                         borderBottom: '1px solid rgba(255,255,255,0.04)',
                         transition: 'opacity 0.15s',
@@ -363,6 +406,8 @@ export default function CashLineups() {
                         <td style={{ fontWeight: 600, padding: '5px 8px', whiteSpace: 'nowrap' }}>
                           <span style={{ display: 'inline-block', width: '7px', height: '7px', borderRadius: '50%', background: TEAM_COLORS[p.team] || '#888', marginRight: '6px', verticalAlign: 'middle' }} />
                           {p.pos === 'DST' ? `${p.team} DST` : p.name}
+                          {p.etr_omitted && <span style={{ marginLeft: '6px', fontSize: '0.65rem', color: '#eab308' }}>ETR omits</span>}
+                          {p.etr_only && <span style={{ marginLeft: '6px', fontSize: '0.65rem', color: '#eab308' }}>ETR only</span>}
                         </td>
                         <td style={{ padding: '5px 6px' }}>
                           <span style={{
@@ -375,6 +420,7 @@ export default function CashLineups() {
                         <td style={{ padding: '5px 6px', fontWeight: 600 }}>{p.team}</td>
                         <td style={{ padding: '5px 6px', fontWeight: 600 }}>{p.salary == null ? '—' : `$${p.salary.toLocaleString()}`}</td>
                         <td style={{ padding: '5px 6px', fontWeight: 700, color: 'var(--accent-primary)' }}>{p.dk_score ?? '—'}</td>
+                        {isEtr && <td style={{ padding: '5px 6px', color: 'var(--text-muted)' }}>{p.sim_mean ?? '—'}</td>}
                         <td style={{ padding: '5px 6px', fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{p.opponent}</td>
                       </tr>
                     );
@@ -387,7 +433,18 @@ export default function CashLineups() {
       </div>
 
       {!loading && cashEval?.gradable && cashEval.week === selectedWeek && (graded
-        ? <EvalSummaryStrip summary={cashEval.summary} />
+        ? (
+          <>
+            <EvalSummaryStrip summary={cashEval.summary} />
+            <CashLineBox key={`${selectedWeek}_${cashEval.summary?.cash_line}`} value={cashEval.summary?.cash_line} onSave={saveCashLine} />
+            {otherEval?.gradable && otherEval.week === selectedWeek && (
+              <SourceComparison rows={[
+                [SOURCE_LABEL[projectionSource], cashEval.summary],
+                [SOURCE_LABEL[otherSource], otherEval.summary],
+              ]} />
+            )}
+          </>
+        )
         : (
           <div style={{ ...cardStyle, marginBottom: '16px', fontSize: '0.8rem', color: '#eab308' }}>
             This week has results, but the builds below differ from the ones that were graded (pool changed?) — reload to re-grade.
@@ -399,8 +456,8 @@ export default function CashLineups() {
           Generating cash-optimal builds… (first load of the week can take a bit — 10 ILP solves)
         </div>
       ) : lineups.length === 0 ? (
-        <div style={{ ...cardStyle, textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-          No cash lineups available for this week yet.
+        <div style={{ ...cardStyle, textAlign: 'center', padding: '40px', color: loadFailed ? '#ef4444' : 'var(--text-muted)' }}>
+          {loadFailed ? 'Cash lineups failed to load. Check that the backend is running, then reload.' : 'No cash lineups available for this week yet.'}
         </div>
       ) : (
         <div style={{ ...cardStyle, overflowX: 'auto' }}>
@@ -411,7 +468,7 @@ export default function CashLineups() {
                 {SLOT_ORDER.map((slot, i) => (
                   <th key={`${slot}${i}`} style={{ padding: '7px 6px', fontSize: '0.68rem', color: POS_COLORS[slot] || 'var(--text-muted)' }}>{slot}</th>
                 ))}
-                <th style={{ padding: '7px 6px', fontSize: '0.7rem', color: 'var(--text-muted)' }}>Median</th>
+                <th style={{ padding: '7px 6px', fontSize: '0.7rem', color: 'var(--text-muted)' }}>{isEtr ? 'ETR' : 'Proj'}</th>
                 <th style={{ padding: '7px 6px', fontSize: '0.7rem', color: 'var(--text-muted)' }}>Salary</th>
                 {graded && <>
                   <th style={{ padding: '7px 6px', fontSize: '0.7rem', color: 'var(--text-muted)' }}>Actual</th>
@@ -434,7 +491,7 @@ export default function CashLineups() {
                       const count = appearanceCounts[key] || 0;
                       const isConsensus = count >= Math.max(2, Math.ceil(lineups.length * 0.6));
                       const isLocked = lockedKeys.has(key);
-                      const displayName = p.pos === 'DST' ? `${p.team} DST` : p.name.split(' ').slice(-1)[0];
+                      const displayName = p.pos === 'DST' ? `${p.team} DST` : shortName(p.name);
                       return (
                         <td key={i} style={{
                           padding: '5px 6px', whiteSpace: 'nowrap',
@@ -466,12 +523,12 @@ export default function CashLineups() {
                       <td key={i} style={{ padding: '5px 6px', whiteSpace: 'nowrap' }}
                         title={`${n ? `In ${n}/${lineups.length} of our builds` : 'Not in any of our builds'}${gradeTitle(p)}`}>
                         <span style={{ display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', background: TEAM_COLORS[p.team] || '#888', marginRight: '4px', verticalAlign: 'middle' }} />
-                        <span style={{ fontWeight: 600, color: n ? 'var(--text-white)' : '#eab308' }}>{p.pos === 'DST' ? `${p.team} DST` : p.name.split(' ').slice(-1)[0]}</span>
+                        <span style={{ fontWeight: 600, color: n ? 'var(--text-white)' : '#eab308' }}>{p.pos === 'DST' ? `${p.team} DST` : shortName(p.name)}</span>
                         <PlayerActual gp={p} />
                       </td>
                     );
                   })}
-                  <td style={{ padding: '6px 6px', color: 'var(--accent-primary)', fontWeight: 600 }} title="Our sims' projection for this lineup">{b.projected}</td>
+                  <td style={{ padding: '6px 6px', color: 'var(--accent-primary)', fontWeight: 600 }} title={`${SOURCE_LABEL[projectionSource]} projection for this lineup`}>{b.projected ?? '—'}</td>
                   <td style={{ padding: '6px 6px', color: 'var(--text-muted)' }}>{b.salary ? `$${b.salary.toLocaleString()}` : '—'}</td>
                   <GradeCells g={b} />
                 </tr>
@@ -481,7 +538,7 @@ export default function CashLineups() {
           {graded && (
             <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '8px' }}>
               Small number under each player = real DK points (green beat our projection, red missed; hover for both).
-              {benchmarks.length > 0 && ' Gold row = benchmark lineup, projected by our own sims; gold names are players in none of our builds.'}
+              {benchmarks.length > 0 && ` Gold row = benchmark lineup, projected with ${isEtr ? 'ETR' : 'our sim'} numbers; gold names are players in none of these builds.`}
             </div>
           )}
         </div>
@@ -490,6 +547,8 @@ export default function CashLineups() {
       {graded && (cashEval.summary?.benchmarks || []).map(bs => (
         <BenchmarkComparison key={bs.label} bs={bs} />
       ))}
+
+      <SeasonComparison source={projectionSource} />
     </div>
   );
 }
@@ -524,10 +583,14 @@ function GradeCells({ g }) {
       <td style={{ padding: '6px 6px', fontWeight: 700, color: 'var(--text-white)' }}
         title={g.missing?.length ? `No real score for: ${g.missing.join(', ')} (counted 0)` : undefined}>
         {g.actual.toFixed(1)}{g.missing?.length ? <span style={{ color: '#eab308' }}>*</span> : null}
+        {g.cashed != null && (
+          <span style={{ marginLeft: '5px', color: g.cashed ? '#22c55e' : '#ef4444' }}
+            title={g.cashed ? 'At or above the cash line' : 'Below the cash line'}>{g.cashed ? '✓' : '✗'}</span>
+        )}
       </td>
       <td style={{ padding: '6px 6px', fontWeight: 700, color: diffColor(g.diff) }}>{signed(g.diff)}</td>
       <td style={{ padding: '6px 6px', fontWeight: 600, color: pct == null ? 'var(--text-muted)' : pct >= 50 ? '#22c55e' : pct < 20 ? '#ef4444' : 'var(--text-white)' }}
-        title={g.sim ? `Beat ${pct}% of this lineup's sim runs · sim P10 ${g.sim.p10} / P50 ${g.sim.p50} / P90 ${g.sim.p90}` : 'No sims for this lineup'}>
+        title={g.sim ? `Beat ${pct}% of this lineup's sim runs · sim P10 ${g.sim.p10} / P50 ${g.sim.p50} / P90 ${g.sim.p90}` : 'No percentile: at least one player in this lineup has no sim runs'}>
         {pct == null ? '—' : Math.round(pct)}
       </td>
     </>
@@ -550,11 +613,129 @@ function EvalSummaryStrip({ summary }) {
       {tile('vs projection', signed(summary.avg_diff), 'avg per build', diffColor(summary.avg_diff))}
       {tile('Beat projection', `${summary.n_beat_projection}/${summary.n}`, 'builds')}
       {tile('Top build', `${summary.top_build?.actual}`, `projected ${summary.top_build?.projected} · best of ${summary.n}: ${summary.best_actual}`)}
+      {summary.cash_line != null && tile('Cashed', `${summary.n_cashed}/${summary.n}`, `line ${summary.cash_line}`)}
       {(summary.benchmarks || []).map(b => tile(
         b.label, `${b.actual}`,
-        `our proj ${b.projected} · ${b.n_ours_beat_it}/${summary.n} of ours beat it`,
+        `${b.projected == null ? 'no projection (a player we never priced)' : `proj ${b.projected}`} · ${b.n_ours_beat_it}/${summary.n} builds beat it${b.h2h_win_pct == null ? '' : ` · won ${b.h2h_win_pct}% of H2H`}${b.cashed == null ? '' : b.cashed ? ' · cashed' : ' · missed'}`,
         '#eab308',
       ))}
+    </div>
+  );
+}
+
+/** Type in the lowest score that cashed this week. Inputs: value (saved line or
+ * null), onSave(number | null) -- may throw; the message is shown. */
+function CashLineBox({ value, onSave }) {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    const score = text.trim() === '' ? null : Number(text);
+    if (score != null && !Number.isFinite(score)) { setError('Enter a number'); return; }
+    setSaving(true);
+    setError('');
+    try { await onSave(score); } catch (err) { setError(err.message || 'Save failed'); }
+    setSaving(false);
+  };
+  return (
+    <form onSubmit={submit} style={{ ...cardStyle, marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '0.8rem' }}>
+      <label htmlFor="cash-line" style={{ fontWeight: 700, color: 'var(--text-white)' }}>Cash line</label>
+      <input id="cash-line" type="number" step="0.01" min="0" max="400" value={text} onChange={e => setText(e.target.value)}
+        placeholder="e.g. 128.5" style={{ ...inputStyle, width: '110px' }} />
+      <button type="submit" disabled={saving} style={{ ...pillBtnBase, color: 'var(--text-white)', padding: '6px 14px' }}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+      <span style={{ color: 'var(--text-muted)' }}>Lowest score that cashed in a 50/50 or double-up this week. Leave blank to clear.</span>
+      {error && <span style={{ color: '#ef4444', fontWeight: 600 }}>{error}</span>}
+    </form>
+  );
+}
+
+/** Both sources' week results side by side. Input: rows [[label, summary], ...]. */
+function SourceComparison({ rows }) {
+  const hasLine = rows.some(([, s]) => s.cash_line != null);
+  const head = ['Source', 'Avg projected', 'Avg actual', 'Top build', 'Best build', ...(hasLine ? ['Cashed'] : [])];
+  return (
+    <div style={{ ...cardStyle, marginBottom: '16px', overflowX: 'auto' }}>
+      <table style={{ borderCollapse: 'collapse', fontSize: '0.8rem', minWidth: '420px' }}>
+        <thead>
+          <tr>{head.map(h => <th key={h} style={{ textAlign: 'left', padding: '4px 14px 4px 0', fontSize: '0.7rem', color: 'var(--text-muted)' }}>{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, s]) => (
+            <tr key={label}>
+              {[label, s.avg_projected, s.avg_actual, s.top_build?.actual, s.best_actual, ...(hasLine ? [`${s.n_cashed}/${s.n}`] : [])]
+                .map((v, i) => <td key={i} style={{ padding: '4px 14px 4px 0', fontWeight: i === 0 ? 700 : 600 }}>{v}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Every graded week: our builds' real points next to the benchmark lineup's.
+ * Input: source ('sim' | 'etr'). Loads on its own so it never delays the week. */
+function SeasonComparison({ source }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    ApiService.getCashSeason(source).then(d => { if (!cancelled) setData(d); });
+    return () => { cancelled = true; };
+  }, [source]);
+
+  const box = { ...cardStyle, marginTop: '16px', overflowX: 'auto', fontSize: '0.8rem' };
+  if (!data) return <div style={{ ...box, color: 'var(--text-muted)' }}>Loading the season comparison… (the first load reads every week and can take a minute)</div>;
+  if (data.loadError) return <div style={{ ...box, color: '#ef4444' }}>Season comparison failed to load: {data.loadError}</div>;
+  const t = data.totals;
+  const label = data.rows.find(r => r.label)?.label || 'Benchmark';
+  const th = { textAlign: 'left', padding: '5px 16px 5px 0', fontSize: '0.7rem', color: 'var(--text-muted)' };
+  const td = { padding: '4px 16px 4px 0', fontWeight: 600, whiteSpace: 'nowrap' };
+  const pts = (v) => (v == null ? '—' : v.toFixed(1));
+  const vs = (v, bench) => (bench == null ? 'var(--text-white)' : v > bench ? '#22c55e' : '#ef4444');
+  const heads = ['Week', label, 'H2H won', 'Our top build', 'Our avg build', 'Our best (hindsight)', `Builds that beat ${label}`, 'Shared with top build'];
+  return (
+    <div style={box}>
+      <h2 style={{ margin: '0 0 4px', fontSize: '1rem' }}>Season: {SOURCE_LABEL[source]} vs {label}</h2>
+      {t && (
+        <p style={{ margin: '0 0 10px', color: 'var(--text-muted)' }}>
+          Over {t.weeks} week{t.weeks === 1 ? '' : 's'} with both: our top build averaged {pts(t.top)} to {label}'s {pts(t.bench)} and beat that lineup {t.top_beat_weeks} of {t.weeks} times.
+        </p>
+      )}
+      <table style={{ borderCollapse: 'collapse' }}>
+        <thead><tr>{heads.map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+        <tbody>
+          {data.rows.map(r => (
+            <tr key={r.week} style={{ borderTop: '1px solid rgba(255,255,255,0.04)' }}>
+              <td style={td}>{r.week}{r.rebuilt ? <span title="Our lineups were rebuilt after the games, from pre-game sims"> †</span> : null}</td>
+              <td style={{ ...td, color: '#eab308' }}>{r.bench == null ? 'did not play' : pts(r.bench)}</td>
+              <td style={td}>{r.h2h_win_pct == null ? '—' : `${r.h2h_win_pct}%`}</td>
+              <td style={{ ...td, color: vs(r.top, r.bench) }}>{pts(r.top)}</td>
+              <td style={{ ...td, color: vs(r.avg, r.bench) }}>{pts(r.avg)}</td>
+              <td style={td}>{pts(r.best)}</td>
+              <td style={td}>{r.n_beat_bench == null ? '—' : `${r.n_beat_bench}/${r.n}`}</td>
+              <td style={td}>{r.shared == null ? '—' : `${r.shared}/9`}</td>
+            </tr>
+          ))}
+          {t && (
+            <tr style={{ borderTop: '2px solid var(--border-glass)' }}>
+              <td style={td}>Average</td>
+              <td style={{ ...td, color: '#eab308' }}>{pts(t.bench)}</td>
+              <td style={td}>{t.h2h_win_pct == null ? '—' : `${t.h2h_win_pct.toFixed(1)}%`}</td>
+              <td style={{ ...td, color: vs(t.top, t.bench) }}>{pts(t.top)}</td>
+              <td style={{ ...td, color: vs(t.avg, t.bench) }}>{pts(t.avg)}</td>
+              <td style={td}>{pts(t.best)}</td>
+              <td style={td}>{t.n_beat_bench}/{t.n_builds}</td>
+              <td style={td} />
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {data.rows.some(r => r.rebuilt) && (
+        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '8px' }}>† Rebuilt after the games from pre-game sims, so later roster edits may have shaped the player pool.</div>
+      )}
+      {data.errors.map(e => <div key={e.week} style={{ color: '#ef4444', marginTop: '6px' }}>Week {e.week} failed to load: {e.error}</div>)}
     </div>
   );
 }

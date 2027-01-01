@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from src.data_pipeline.week_availability import name_key, unavailable_players, week_for_matchup
+from src.scrapers import contest_watch
 
 LOBBY_URL = "https://www.draftkings.com/lobby/getcontests?sport=NFL"
 DRAFTABLES_URL = "https://api.draftkings.com/draftgroups/v1/draftgroups/{draft_group_id}/draftables"
@@ -509,6 +510,10 @@ def _extract_contests(contests: List[Dict[str, Any]], draft_group_id: int) -> Li
             "max_entries_per_user": c.get("mec"),
             "payout_summary": c.get("pd"),
             "start_time": c.get("sdstring"),
+            # real start (epoch ms) + game style, added 2026-12-14 for the
+            # contest watchlist (the label alone has no date)
+            "start_ms": contest_watch.parse_dk_date(c.get("sd")),
+            "game_type": c.get("gameType"),
             "guaranteed": c.get("attr", {}).get("IsGuaranteed") == "true",
         })
     out.sort(key=lambda c: c["current_entries"] or 0, reverse=True)
@@ -558,11 +563,12 @@ def _build_slates(contests: List[Dict[str, Any]], dg_ids: set, default_dg: Optio
 def _load_contest_ledger() -> Dict[str, Dict[str, Any]]:
     """Reads the contest ledger: {str(draft_group_id): {str(contest_id): contest
     dict + "last_seen" (epoch s)}}. Missing/corrupt file -> {} (fail-soft)."""
-    try:
-        with open(CONTEST_LEDGER_PATH, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    # Lenient: a file with trailing bytes from an interleaved write used to
+    # read as corrupt -> {} -> the next update overwrote the whole ledger
+    # (it held one day instead of 28). load_json_lenient keeps the first
+    # complete document.
+    data = contest_watch.load_json_lenient(CONTEST_LEDGER_PATH, {})
+    return data if isinstance(data, dict) else {}
 
 
 def _update_contest_ledger(contests_by_dg: Dict[int, List[Dict[str, Any]]]) -> None:
@@ -583,21 +589,20 @@ def _update_contest_ledger(contests_by_dg: Dict[int, List[Dict[str, Any]]]) -> N
     try:
         now = time.time()
         cutoff = now - CONTEST_LEDGER_KEEP_DAYS * 86400
-        ledger = _load_contest_ledger()
-        for dg, contests in contests_by_dg.items():
-            slot = ledger.setdefault(str(dg), {})
-            for c in contests:
-                if c.get("contest_id") is not None:
-                    slot[str(c["contest_id"])] = {**c, "last_seen": now}
-        for dg in list(ledger):
-            ledger[dg] = {cid: c for cid, c in ledger[dg].items() if c.get("last_seen", 0) >= cutoff}
-            if not ledger[dg]:
-                del ledger[dg]
-        os.makedirs(os.path.dirname(CONTEST_LEDGER_PATH), exist_ok=True)
-        tmp = CONTEST_LEDGER_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(ledger, f, separators=(",", ":"))
-        os.replace(tmp, CONTEST_LEDGER_PATH)
+        # Locked read-merge-write + a uniquely named temp file: the API's
+        # reload workers and the contest-watch scripts all write this file.
+        with contest_watch.file_lock(CONTEST_LEDGER_PATH):
+            ledger = _load_contest_ledger()
+            for dg, contests in contests_by_dg.items():
+                slot = ledger.setdefault(str(dg), {})
+                for c in contests:
+                    if c.get("contest_id") is not None:
+                        slot[str(c["contest_id"])] = {**c, "last_seen": now}
+            for dg in list(ledger):
+                ledger[dg] = {cid: c for cid, c in ledger[dg].items() if c.get("last_seen", 0) >= cutoff}
+                if not ledger[dg]:
+                    del ledger[dg]
+            contest_watch.atomic_write_json(CONTEST_LEDGER_PATH, ledger)
     except Exception as e:
         print(f"DK scraper: contest ledger update failed: {e}")
 
@@ -631,6 +636,7 @@ def _refresh_lobby() -> None:
     contests_by_dg = {dg: _extract_contests(contests, dg) for dg in dg_ids}
     slates = _build_slates(contests, dg_ids, default_dg, draft_groups)
     _update_contest_ledger(contests_by_dg)
+    contest_watch.record_lobby(contests_by_dg)  # durable list of big tournaments (fail-soft)
 
     _lobby_cache.update({
         "fetched_at": time.time(),

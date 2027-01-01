@@ -14,6 +14,10 @@ found automatically. --main is no longer needed (still accepted). --game limits
 the run to that one showdown. A Classic slate that has locked keeps its saved
 snapshot; --backfill recovers one that was never saved.
 
+Every run first makes the week's empty ETR projection folders,
+data/etr/week N/{main_slate,TNF,SNF,MNF}/ (existing folders and files are left
+alone), so the hand-downloaded ETR exports have somewhere to go.
+
 For every week-N game that currently has a live DK "Showdown Captain Mode"
 slate it writes:
 
@@ -41,6 +45,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
+from src.api.etr_projections import ETR_DIR  # noqa: E402
 from src.api.week_freeze import lock_ts  # noqa: E402
 from src.scrapers import dk_classic_slates  # noqa: E402
 from src.scrapers.dk_scraper import (  # noqa: E402
@@ -51,6 +56,26 @@ from src.scrapers.dk_scraper import (  # noqa: E402
 BASE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCHEDULE = os.path.join(BASE, "data", "external", "schedule_2026.csv")
 ARCHIVE = os.path.join(BASE, "data", "dfs_ownership")
+# One drop folder per ETR export: the Classic file and the three island games.
+ETR_SLATE_FOLDERS = ("main_slate", "TNF", "SNF", "MNF")
+
+
+def create_etr_folders(week: int, etr_dir: str = ETR_DIR) -> list:
+    """Make the week's ETR drop folders.
+
+    Inputs: week number (int); etr_dir (str), the gitignored data/etr root.
+    Output: names (list of str) of the folders created by this call, empty if
+    they all existed.
+    Purpose: ETR exports are downloaded by hand into
+    data/etr/week N/<slate>/. The "week N" folder name is what keeps a file
+    from being used in any other week (etr_projections.list_csvs)."""
+    made = []
+    for name in ETR_SLATE_FOLDERS:
+        path = os.path.join(etr_dir, f"week {week}", name)
+        if not os.path.isdir(path):
+            os.makedirs(path)
+            made.append(name)
+    return made
 
 
 def _vegas_for_game(row) -> dict:
@@ -339,6 +364,10 @@ def main():
     args = ap.parse_args()
 
     print(f"Snapshotting week {args.week} ({datetime.now():%Y-%m-%d %H:%M})")
+    # Before any DK call, so a DK outage still leaves somewhere to put the files.
+    made = create_etr_folders(args.week)
+    print(f"ETR folders (data/etr/week {args.week}): "
+          f"{'created ' + ', '.join(made) if made else 'already there'}")
     if not args.no_showdown:
         n = snapshot_showdown(args.week, args.year, args.game, args.backfill)
         print(f"Showdown: {n} slate(s) snapshotted")

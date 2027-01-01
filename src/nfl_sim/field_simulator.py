@@ -206,6 +206,8 @@ def build_field_lineup(
     team_env_pctile: Dict[str, float],
     salary_cap: int,
     rng: np.random.Generator,
+    pick_weights: Optional[Dict[Tuple[str, str], float]] = None,
+    force_stack: bool = False,
 ) -> Optional[List[Dict[str, Any]]]:
     """Constructs one valid 9-player DK-format field lineup (1 QB, 2 RB,
     3 WR, 1 TE, 1 FLEX, 1 DST) for the given archetype, using ONE shared
@@ -224,6 +226,12 @@ def build_field_lineup(
     `team_env_pctile` is this player's team's stacking-environment
     percentile (see _team_environment_scores/_percentile_rank) -- what
     stacking_threshold_pctile compares against.
+
+    `pick_weights`, when given (build_field_sample_matched), REPLACES the
+    archetype's value signal, leverage fade and ownership steering: players are
+    drawn in proportion to it, and only the stacking bonus still applies.
+    `force_stack` (only with pick_weights) adds one of the QB's WR/TE right
+    after the QB, when he has one that fits.
 
     Returns None if the position pools can't fill a valid lineup (e.g. an
     empty slate) -- caller should treat that as "skip this draw," not fail.
@@ -266,6 +274,26 @@ def build_field_lineup(
     def player_key(p):
         return (p['name'], p['team'])
 
+    def stack_multiplier(p: Dict[str, Any]) -> float:
+        # Stacking bonus: sharp/fake_sharp only stack a team once its
+        # environment score clears the archetype's own validation bar
+        # (see module docstring on this being a proxy, not real Vegas
+        # data); casual's "naive stack" ignores environment entirely.
+        if stack_team is not None and p['team'] == stack_team:
+            if stack_threshold is not None:
+                if team_env_pctile.get(stack_team, 0.0) >= stack_threshold:
+                    return stack_bonus
+            elif attempt_naive_stack:
+                return stack_bonus
+        return 1.0
+
+    def probs_for(pool: List[Dict[str, Any]]) -> np.ndarray:
+        if pick_weights is None:
+            return _softmax_probs(np.array([weight_for(p) for p in pool], dtype=float))
+        w = np.array([pick_weights.get(player_key(p), 0.0) * stack_multiplier(p) for p in pool], dtype=float)
+        total = w.sum()
+        return w / total if total > 0 else np.full(len(w), 1.0 / len(w))
+
     def weight_for(p: Dict[str, Any]) -> float:
         signal = _archetype_signal(p, archetype, arch_params, rng)
         if p['name'] in pet_distortions:
@@ -285,16 +313,7 @@ def build_field_lineup(
             own = prior_own.get(player_key(p), avg_own)
             w *= (avg_own / max(own, 0.5)) ** leverage_k
 
-        # Stacking bonus: sharp/fake_sharp only stack a team once its
-        # environment score clears the archetype's own validation bar
-        # (see module docstring on this being a proxy, not real Vegas
-        # data); casual's "naive stack" ignores environment entirely.
-        if stack_team is not None and p['team'] == stack_team:
-            if stack_threshold is not None:
-                if team_env_pctile.get(stack_team, 0.0) >= stack_threshold:
-                    w *= stack_bonus
-            elif attempt_naive_stack:
-                w *= stack_bonus
+        w *= stack_multiplier(p)
 
         # Additive-ownership steering: a soft nudge toward the archetype's
         # target/overshoot band, not a hard constraint (avoids expensive
@@ -316,9 +335,7 @@ def build_field_lineup(
                 pool = [p for p in players_by_pos.get(pos, []) if p['name'] not in used]
             if not pool:
                 return False
-            weights = np.array([weight_for(p) for p in pool], dtype=float)
-            weights = _softmax_probs(weights)
-            idx = rng.choice(len(pool), p=weights)
+            idx = rng.choice(len(pool), p=probs_for(pool))
             player = pool[idx]
             lineup.append(player)
             used.add(player['name'])
@@ -328,9 +345,28 @@ def build_field_lineup(
                 stack_team = player['team']
         return True
 
-    for pos, count in [('QB', 1), ('RB', 2), ('WR', 3), ('TE', 1), ('DST', 1)]:
-        if not pick_pos(pos, count):
+    def pick_partner() -> Optional[str]:
+        """One WR/TE from the QB's team; returns its position, or None."""
+        nonlocal remaining_salary, additive_own
+        pool = [p for pos in ('WR', 'TE') for p in players_by_pos.get(pos, [])
+                if p['team'] == stack_team and p['name'] not in used and (p.get('salary') or 0) <= remaining_salary]
+        if not pool:
             return None
+        player = pool[rng.choice(len(pool), p=probs_for(pool))]
+        lineup.append(player)
+        used.add(player['name'])
+        remaining_salary -= (player.get('salary') or 0)
+        additive_own += prior_own.get(player_key(player), avg_own)
+        return player['pos']
+
+    filled: Dict[str, int] = {}
+    for pos, count in [('QB', 1), ('RB', 2), ('WR', 3), ('TE', 1), ('DST', 1)]:
+        if not pick_pos(pos, count - filled.get(pos, 0)):
+            return None
+        if pos == 'QB' and force_stack and pick_weights is not None:
+            partner = pick_partner()
+            if partner:
+                filled[partner] = 1
 
     # FLEX: any remaining RB/WR/TE
     flex_pool = [p for pos in ('RB', 'WR', 'TE') for p in players_by_pos.get(pos, []) if p['name'] not in used and (p.get('salary') or 0) <= remaining_salary]
@@ -338,9 +374,7 @@ def build_field_lineup(
         flex_pool = [p for pos in ('RB', 'WR', 'TE') for p in players_by_pos.get(pos, []) if p['name'] not in used]
     if not flex_pool:
         return None
-    weights = np.array([weight_for(p) for p in flex_pool], dtype=float)
-    weights = _softmax_probs(weights)
-    flex = flex_pool[rng.choice(len(flex_pool), p=weights)]
+    flex = flex_pool[rng.choice(len(flex_pool), p=probs_for(flex_pool))]
     lineup.append(flex)
 
     return lineup
@@ -427,6 +461,104 @@ def build_field_sample(
         'ownership_pct': ownership_pct,
         'k_built': k_built,
     }
+
+# Matched-ownership field (2026-12-10): lineups under the cap by more than this
+# are thrown out -- real tournament entries spend nearly all of it.
+MATCHED_SALARY_SLACK = 2000
+# Share of real entries whose QB has at least one of his own WR/TE: 0.77-0.84 in
+# the $1 First Down fields, weeks 1-3 and 12-13 of 2026. This is the share of
+# lineups FORCED to stack; chance pairings in the rest bring the total to ~0.80.
+MATCHED_QB_STACK_SHARE = 0.72
+MATCHED_CALIB_K = 1000
+MATCHED_CALIB_ROUNDS = 8
+
+
+def build_field_sample_matched(
+    players: List[Dict[str, Any]],
+    target_own: Dict[Tuple[str, str], float],
+    salary_cap: int,
+    K: int = 1000,
+    arch_params: Optional[Dict[str, Any]] = None,
+    seed: Optional[int] = None,
+) -> Dict[str, Any]:
+    """A field whose per-player ownership reproduces `target_own` (ETR mode),
+    where build_field_sample() derives ownership from its own value signal.
+
+    Inputs: players (priced pool, as build_field_sample takes); target_own
+    {(name, team): pct} for the public's ownership -- a player missing or at 0
+    is never rostered; salary_cap; K lineups.
+    Output: same dict as build_field_sample, plus 'ownership_error' (mean
+    absolute gap in ownership points over players with a target of 5%+).
+
+    Greedy position-by-position drawing under a cap does not return the weights
+    it was given (expensive and late-picked players come up short), so the draw
+    weights are corrected over a few small rounds, weight *= target / realized,
+    before the full-size field is built. MATCHED_QB_STACK_SHARE of lineups are
+    given a QB stack, and archetypes keep their extra-teammate bonus.
+    """
+    if arch_params is None:
+        arch_params = load_archetype_params()
+    by_pos: Dict[str, List[Dict[str, Any]]] = {'QB': [], 'RB': [], 'WR': [], 'TE': [], 'DST': []}
+    for p in players:
+        if (p.get('pos') in by_pos and p.get('salary') is not None
+                and target_own.get((p['name'], p['team']), 0.0) > 0):
+            by_pos[p['pos']].append(p)
+
+    env = _team_environment_scores(players)
+    sorted_env = np.array(sorted(env.values()))
+    env_pctile = {t: _percentile_rank(v, sorted_env) for t, v in env.items()}
+    shares = arch_params.get('archetype_shares', _DEFAULT_PARAMS['archetype_shares'])
+    eligible = [(p['name'], p['team']) for pool in by_pos.values() for p in pool]
+    weights = {k: float(target_own[k]) for k in eligible}
+    avg_own = 900.0 / max(len(eligible), 1)
+
+    def build(n: int, rng: np.random.Generator) -> Tuple[list, Dict[str, int]]:
+        lineups: list = []
+        counts = {a: 0 for a in shares}
+        for archetype, share in shares.items():
+            want = int(round(n * share))
+            attempts = 0
+            while counts[archetype] < want and attempts < want * 12 + 20:
+                attempts += 1
+                lu = build_field_lineup(by_pos, archetype, arch_params, target_own, avg_own,
+                                        env_pctile, salary_cap, rng, pick_weights=weights,
+                                        force_stack=rng.random() < MATCHED_QB_STACK_SHARE)
+                if lu is None:
+                    continue
+                spent = sum(p.get('salary') or 0 for p in lu)
+                if not salary_cap - MATCHED_SALARY_SLACK <= spent <= salary_cap:
+                    continue
+                lineups.append(lu)
+                counts[archetype] += 1
+        return lineups, counts
+
+    def realized(lineups: list) -> Dict[Tuple[str, str], float]:
+        seen: Dict[Tuple[str, str], int] = {}
+        for lu in lineups:
+            for p in lu:
+                seen[(p['name'], p['team'])] = seen.get((p['name'], p['team']), 0) + 1
+        return {k: 100.0 * c / len(lineups) for k, c in seen.items()} if lineups else {}
+
+    seeds = np.random.default_rng(seed).integers(0, 2**32, size=MATCHED_CALIB_ROUNDS + 1)
+    for r in range(MATCHED_CALIB_ROUNDS):
+        got = realized(build(min(K, MATCHED_CALIB_K), np.random.default_rng(seeds[r]))[0])
+        if not got:
+            break  # no legal lineup at all: nothing to calibrate against
+        for k in eligible:
+            ratio = float(target_own[k]) / max(got.get(k, 0.0), 0.05)
+            weights[k] *= min(max(ratio, 0.2), 5.0) ** 0.8
+
+    lineups, counts = build(K, np.random.default_rng(seeds[-1]))
+    own = {k: round(v, 1) for k, v in realized(lineups).items()}
+    big = [abs(own.get(k, 0.0) - target_own[k]) for k in eligible if target_own[k] >= 5.0]
+    return {
+        'lineups': lineups,
+        'archetype_counts': counts,
+        'ownership_pct': own,
+        'k_built': len(lineups),
+        'ownership_error': round(float(np.mean(big)), 2) if big else 0.0,
+    }
+
 
 
 def score_field_at_iteration(

@@ -1,8 +1,9 @@
 {
-  "_readme": "Hand-entered benchmark cash lineups, graded next to our own cash builds on the Cash Lineups page (src/evaluation/cash_lineup_eval.py). One entry per (week, label). Slots in DK classic order: QB, RB, RB, WR, WR, WR, TE, FLEX, DST. name/team/pos must match the DK salary file (name matching is punctuation/case-insensitive); DST name can be the nickname. Salaries are filled in from data/dfs_ownership/{year}/week_NN/main_slate/salaries_prelock.csv. Ambiguous last names were resolved by Cam on 2026-09-30 (wk2 Bijan Robinson + Garrett Wilson; wk3 Garrett Wilson + Parker Washington).",
+  "_readme": "Hand-entered benchmark cash lineups, graded next to our own cash builds on the Cash Lineups page (src/evaluation/cash_lineup_eval.py). One entry per (week, label). Slots in DK classic order: QB, RB, RB, WR, WR, WR, TE, FLEX, DST. name/team/pos must match the DK salary file (name matching is punctuation/case-insensitive); DST name can be the nickname. Salaries are filled in from data/dfs_ownership/{year}/week_NN/main_slate/salaries_prelock.csv. Ambiguous last names were resolved by Cam on 2026-09-30 (wk2 Bijan Robinson + Garrett Wilson; wk3 Garrett Wilson + Parker Washington). reported_points = the DK score he posted; h2h_win_pct = share of head-to-heads won, ties excluded.",
+  "not_played": [{"week": 10, "label": "Adam Levitan"}],
   "lineups": [
     {
-      "week": 1, "label": "Adam Levitan", "source": "Cam, 2026-09-30",
+      "week": 1, "label": "Adam Levitan", "source": "Cam, 2026-09-30", "reported_points": 159.94, "h2h_win_pct": 82.2,
       "players": [
         {"slot": "QB", "name": "Jared Goff", "team": "DET", "pos": "QB"},
         {"slot": "RB", "name": "Jahmyr Gibbs", "team": "DET", "pos": "RB"},
@@ -16,7 +17,7 @@
       ]
     },
     {
-      "week": 2, "label": "Adam Levitan", "source": "Cam, 2026-09-30",
+      "week": 2, "label": "Adam Levitan", "source": "Cam, 2026-09-30", "reported_points": 154.76, "h2h_win_pct": 81.1,
       "players": [
         {"slot": "QB", "name": "Dak Prescott", "team": "DAL", "pos": "QB"},
         {"slot": "RB", "name": "Bijan Robinson", "team": "ATL", "pos": "RB"},
@@ -30,7 +31,7 @@
       ]
     },
     {
-      "week": 3, "label": "Adam Levitan", "source": "Cam, 2026-09-30",
+      "week": 3, "label": "Adam Levitan", "source": "Cam, 2026-09-30", "reported_points": 163.3, "h2h_win_pct": 73.9,
       "players": [
         {"slot": "QB", "name": "Tyler Shough", "team": "NO", "pos": "QB"},
         {"slot": "RB", "name": "Jahmyr Gibbs", "team": "DET", "pos": "RB"},
@@ -41,6 +42,132 @@
         {"slot": "TE", "name": "Dalton Schultz", "team": "HOU", "pos": "TE"},
         {"slot": "FLEX", "name": "Chuba Hubbard", "team": "CAR", "pos": "RB"},
         {"slot": "DST", "name": "Titans", "team": "TEN", "pos": "DST"}
+      ]
+    },
+    {
+      "week": 4, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 104.38, "h2h_win_pct": 41.1,
+      "players": [
+        {"slot": "QB", "name": "Trevor Lawrence", "team": "JAX", "pos": "QB", "salary": 5900},
+        {"slot": "RB", "name": "Chase Brown", "team": "CIN", "pos": "RB", "salary": 6100},
+        {"slot": "RB", "name": "Jeremiyah Love", "team": "ARI", "pos": "RB", "salary": 5800},
+        {"slot": "WR", "name": "Jordan Addison", "team": "MIN", "pos": "WR", "salary": 5300},
+        {"slot": "WR", "name": "Garrett Wilson", "team": "NYJ", "pos": "WR", "salary": 6800},
+        {"slot": "WR", "name": "Parker Washington", "team": "JAX", "pos": "WR", "salary": 6500},
+        {"slot": "TE", "name": "T.J. Hockenson", "team": "MIN", "pos": "TE", "salary": 3300},
+        {"slot": "FLEX", "name": "Christian McCaffrey", "team": "SF", "pos": "RB", "salary": 7700},
+        {"slot": "DST", "name": "Rams", "team": "LA", "pos": "DST", "salary": 2600}
+      ]
+    },
+    {
+      "week": 5, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 158.96, "h2h_win_pct": 79.5,
+      "players": [
+        {"slot": "QB", "name": "Jacoby Brissett", "team": "ARI", "pos": "QB", "salary": 5500},
+        {"slot": "RB", "name": "Emanuel Wilson", "team": "SEA", "pos": "RB", "salary": 5300},
+        {"slot": "RB", "name": "D'Andre Swift", "team": "CHI", "pos": "RB", "salary": 6200},
+        {"slot": "WR", "name": "Michael Wilson", "team": "ARI", "pos": "WR", "salary": 6200},
+        {"slot": "WR", "name": "Kendrick Bourne", "team": "ARI", "pos": "WR", "salary": 3400},
+        {"slot": "WR", "name": "Tre Harris", "team": "LAC", "pos": "WR", "salary": 4100},
+        {"slot": "TE", "name": "Trey McBride", "team": "ARI", "pos": "TE", "salary": 6700},
+        {"slot": "FLEX", "name": "Jahmyr Gibbs", "team": "DET", "pos": "RB", "salary": 9800},
+        {"slot": "DST", "name": "Jets", "team": "NYJ", "pos": "DST", "salary": 2700}
+      ]
+    },
+    {
+      "week": 6, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 125.6, "h2h_win_pct": 48.5,
+      "players": [
+        {"slot": "QB", "name": "Tanner McKee", "team": "PHI", "pos": "QB", "salary": 4000},
+        {"slot": "RB", "name": "Kyren Williams", "team": "LA", "pos": "RB", "salary": 6800},
+        {"slot": "RB", "name": "Bijan Robinson", "team": "ATL", "pos": "RB", "salary": 8700},
+        {"slot": "WR", "name": "Drake London", "team": "ATL", "pos": "WR", "salary": 7000},
+        {"slot": "WR", "name": "Keenan Allen", "team": "IND", "pos": "WR", "salary": 4300},
+        {"slot": "WR", "name": "Germie Bernard", "team": "PIT", "pos": "WR", "salary": 4000},
+        {"slot": "TE", "name": "Isaiah Likely", "team": "NYG", "pos": "TE", "salary": 4800},
+        {"slot": "FLEX", "name": "Puka Nacua", "team": "LA", "pos": "WR", "salary": 8100},
+        {"slot": "DST", "name": "Jets", "team": "NYJ", "pos": "DST", "salary": 2200}
+      ]
+    },
+    {
+      "week": 7, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 114.06, "h2h_win_pct": 50.8,
+      "players": [
+        {"slot": "QB", "name": "Jordan Love", "team": "GB", "pos": "QB", "salary": 6000},
+        {"slot": "RB", "name": "Bijan Robinson", "team": "ATL", "pos": "RB", "salary": 8500},
+        {"slot": "RB", "name": "Christian McCaffrey", "team": "SF", "pos": "RB", "salary": 7600},
+        {"slot": "WR", "name": "Amon-Ra St. Brown", "team": "DET", "pos": "WR", "salary": 7800},
+        {"slot": "WR", "name": "Matthew Golden", "team": "GB", "pos": "WR", "salary": 6000},
+        {"slot": "WR", "name": "Ted Hurst III", "team": "TB", "pos": "WR", "salary": 3000},
+        {"slot": "TE", "name": "Cade Otton", "team": "TB", "pos": "TE", "salary": 3100},
+        {"slot": "FLEX", "name": "George Kittle", "team": "SF", "pos": "TE", "salary": 5700},
+        {"slot": "DST", "name": "Dolphins", "team": "MIA", "pos": "DST", "salary": 2300}
+      ]
+    },
+    {
+      "week": 8, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 118.9, "h2h_win_pct": 22.6,
+      "players": [
+        {"slot": "QB", "name": "Dak Prescott", "team": "DAL", "pos": "QB", "salary": 6300},
+        {"slot": "RB", "name": "Chase Brown", "team": "CIN", "pos": "RB", "salary": 6300},
+        {"slot": "RB", "name": "Braelon Allen", "team": "NYJ", "pos": "RB", "salary": 6100},
+        {"slot": "WR", "name": "Puka Nacua", "team": "LA", "pos": "WR", "salary": 8600},
+        {"slot": "WR", "name": "Zay Flowers", "team": "BAL", "pos": "WR", "salary": 7200},
+        {"slot": "WR", "name": "Wan'Dale Robinson", "team": "TEN", "pos": "WR", "salary": 4200},
+        {"slot": "TE", "name": "Cade Otton", "team": "TB", "pos": "TE", "salary": 3400},
+        {"slot": "FLEX", "name": "Rhamondre Stevenson", "team": "NE", "pos": "RB", "salary": 5600},
+        {"slot": "DST", "name": "Broncos", "team": "DEN", "pos": "DST", "salary": 2300}
+      ]
+    },
+    {
+      "week": 9, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 137.98, "h2h_win_pct": 72.1,
+      "players": [
+        {"slot": "QB", "name": "Patrick Mahomes", "team": "KC", "pos": "QB", "salary": 6100},
+        {"slot": "RB", "name": "Jonah Coleman", "team": "DEN", "pos": "RB", "salary": 5300},
+        {"slot": "RB", "name": "Devin Singletary", "team": "NYG", "pos": "RB", "salary": 4600},
+        {"slot": "WR", "name": "CeeDee Lamb", "team": "DAL", "pos": "WR", "salary": 8300},
+        {"slot": "WR", "name": "Ryan Flournoy", "team": "DAL", "pos": "WR", "salary": 4800},
+        {"slot": "WR", "name": "Antonio Williams", "team": "WAS", "pos": "WR", "salary": 4100},
+        {"slot": "TE", "name": "George Kittle", "team": "SF", "pos": "TE", "salary": 6000},
+        {"slot": "FLEX", "name": "Christian McCaffrey", "team": "SF", "pos": "RB", "salary": 8000},
+        {"slot": "DST", "name": "Giants", "team": "NYG", "pos": "DST", "salary": 2800}
+      ]
+    },
+    {
+      "week": 11, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 175.2, "h2h_win_pct": 66.6,
+      "players": [
+        {"slot": "QB", "name": "Dak Prescott", "team": "DAL", "pos": "QB", "salary": 6700},
+        {"slot": "RB", "name": "Tony Pollard", "team": "TEN", "pos": "RB", "salary": 6500},
+        {"slot": "RB", "name": "Emmett Johnson", "team": "KC", "pos": "RB", "salary": 6000},
+        {"slot": "WR", "name": "CeeDee Lamb", "team": "DAL", "pos": "WR", "salary": 8800},
+        {"slot": "WR", "name": "Carnell Tate", "team": "TEN", "pos": "WR", "salary": 5500},
+        {"slot": "WR", "name": "Elic Ayomanor", "team": "TEN", "pos": "WR", "salary": 3700},
+        {"slot": "TE", "name": "Mark Andrews", "team": "BAL", "pos": "TE", "salary": 3500},
+        {"slot": "FLEX", "name": "Jonah Coleman", "team": "DEN", "pos": "RB", "salary": 6300},
+        {"slot": "DST", "name": "Chargers", "team": "LAC", "pos": "DST", "salary": 3000}
+      ]
+    },
+    {
+      "week": 12, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 116.52, "h2h_win_pct": 75.4,
+      "players": [
+        {"slot": "QB", "name": "Trevor Lawrence", "team": "JAX", "pos": "QB", "salary": 6700},
+        {"slot": "RB", "name": "Cam Skattebo", "team": "NYG", "pos": "RB", "salary": 6100},
+        {"slot": "RB", "name": "Chris Rodriguez Jr.", "team": "JAX", "pos": "RB", "salary": 5300},
+        {"slot": "WR", "name": "Ja'Marr Chase", "team": "CIN", "pos": "WR", "salary": 8900},
+        {"slot": "WR", "name": "Justin Jefferson", "team": "MIN", "pos": "WR", "salary": 7800},
+        {"slot": "WR", "name": "Josh Cameron", "team": "JAX", "pos": "WR", "salary": 3400},
+        {"slot": "TE", "name": "T.J. Hockenson", "team": "MIN", "pos": "TE", "salary": 4300},
+        {"slot": "FLEX", "name": "Jakobi Meyers", "team": "JAX", "pos": "WR", "salary": 4500},
+        {"slot": "DST", "name": "Patriots", "team": "NE", "pos": "DST", "salary": 2700}
+      ]
+    },
+    {
+      "week": 13, "label": "Adam Levitan", "source": "Cam, 2026-12-10 (DK screenshot)", "reported_points": 131.06, "h2h_win_pct": 69.7,
+      "players": [
+        {"slot": "QB", "name": "Spencer Rattler", "team": "NO", "pos": "QB", "salary": 4000},
+        {"slot": "RB", "name": "Jahmyr Gibbs", "team": "DET", "pos": "RB", "salary": 10000},
+        {"slot": "RB", "name": "Bucky Irving", "team": "TB", "pos": "RB", "salary": 7600},
+        {"slot": "WR", "name": "Drake London", "team": "ATL", "pos": "WR", "salary": 6500},
+        {"slot": "WR", "name": "Mike Evans", "team": "SF", "pos": "WR", "salary": 5800},
+        {"slot": "WR", "name": "Malachi Fields", "team": "NYG", "pos": "WR", "salary": 4100},
+        {"slot": "TE", "name": "Sam LaPorta", "team": "DET", "pos": "TE", "salary": 4500},
+        {"slot": "FLEX", "name": "Tyler Allgeier", "team": "ARI", "pos": "RB", "salary": 5200},
+        {"slot": "DST", "name": "Titans", "team": "TEN", "pos": "DST", "salary": 2200}
       ]
     }
   ]

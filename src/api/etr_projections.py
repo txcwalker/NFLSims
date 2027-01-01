@@ -10,8 +10,10 @@ Inputs
                        (columns: Player, Pos|DK Pos, Team, Opp, DK Proj, ..., DK Ceiling,
                        FD Ceiling, Slate). Several files may sit side by side;
                        which one is used depends on the caller (see select_csv).
-                       The 2026-12-06 export also carries DK Salary, Small/Large Field
-                       ownership and an id -- parsed by nothing yet.
+                       Newer exports also carry DK Salary, Small/Large Field
+                       ownership and an id. Large Field ownership is used (it
+                       replaces our model's in ETR mode, main slate only); Small
+                       Field and id are not.
                        The folder is gitignored (paid content, public repo).
                        ETR's SHOWDOWN export differs: Player, Pos, Team, Salary,
                        Proj, Ceiling, Total Own, CPT Own, CPT Salary, CPT Proj,
@@ -36,10 +38,11 @@ Outputs
         Showdown page posts (sim players + DK kickers + other DK-priced players).
 
 Purpose
-    ETR gives ONE mean per player plus a ceiling -- no distribution, no salary, no
-    ownership. The frontend uses `mean` to rescale each player's own sim
-    distribution (shape + correlation stay ours) and `ceiling` as the objective's
-    ceiling; everything else (salary, ownership, field sim) is unchanged.
+    ETR gives ONE mean per player plus a ceiling -- no distribution. The frontend
+    uses `mean` to rescale each player's own sim distribution (shape + correlation
+    stay ours) and `ceiling` as the objective's ceiling. When the file carries
+    ownership, it replaces our model's, and /api/optimize builds the contest field
+    to match it (field_simulator.build_field_sample_matched). Salary stays DK's.
 
 Notes
     Name matching is exact-after-normalization first, then difflib within the same
@@ -145,6 +148,7 @@ def load_etr_rows(path: str, positions: Tuple[str, ...] = OPT_POSITIONS) -> List
                 # Optional columns (2026-12-06 export): used only to ADD players the sim lacks.
                 "salary": _money(r.get("DK Salary") or r.get("Salary")),
                 "own": _pct(r.get("Large Field")),
+                "own_small": _pct(r.get("Small Field")),
                 # Showdown only: Total Own includes the captain slot.
                 "own_total": _pct(r.get("Total Own")),
                 "own_cpt": _pct(r.get("CPT Own")),
@@ -177,6 +181,8 @@ def match_to_pool(etr_rows: Iterable[Dict[str, Any]], pool_rows: List[Dict[str, 
             return  # two ETR rows for one player: keep the better match
         matches[key] = {"etr_name": e["name"], "mean": e["mean"], "ceiling": e["ceiling"],
                         "slate": e["slate"], "score": round(score, 3),
+                        "own": e.get("own"),  # Classic: ETR's Large Field ownership
+                        "own_small": e.get("own_small"),
                         "own_total": e.get("own_total"), "own_cpt": e.get("own_cpt")}
         if how != "exact":
             fuzzy.append({"etr": f"{e['name']} ({e['team']})", "pool": f"{p['name']} ({p['team']})",
@@ -314,6 +320,53 @@ def build_showdown_payload(away: str, home: str, pool_rows: List[Dict[str, Any]]
     }
 
 
+def build_cash_pool(payload: Dict[str, Any], pool_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The ETR player pool for the Cash Lineups page, built with the same rules
+    the ETR Optimizer applies in the browser (applyEtrProjections in
+    frontend/src/optimizerShared.js -- change both together).
+
+    Inputs: payload (build_payload output, available=True); pool_rows (the
+    week's /api/week_projections players).
+    Output: [{name, team, pos, salary, opponent, projection, sim_mean,
+    etr, etr_omitted, etr_only}] -- main-slate, priced players only.
+      matched        projection = ETR's mean
+      omitted        ETR covers the team but not the player: projection 0
+      team uncovered projection = our sim mean (etr False)
+      etr_only       ETR rows with no pool player, added with ETR's salary/mean
+    Unlike the Optimizer, which rescales the sim curve and optimizes its median,
+    this uses ETR's mean directly: the cash page's sim builds maximize the sim
+    MEAN, so the two sources are compared like for like.
+    """
+    main = [p for p in pool_rows
+            if p.get("is_main") and p.get("salary") is not None
+            and str(p.get("pos") or "").upper() in OPT_POSITIONS]
+    matches = payload.get("matches") or {}
+    covered = set(payload.get("teams") or [])
+    opp_by_team = {p["team"]: p.get("opponent") for p in main}
+
+    out: List[Dict[str, Any]] = []
+    for p in main:
+        m = matches.get(f"{p['name']}_{p['team']}")
+        sim_mean = p.get("dk_score")
+        row = {"name": p["name"], "team": p["team"], "pos": str(p["pos"]).upper(),
+               "salary": p["salary"], "opponent": p.get("opponent"), "sim_mean": sim_mean,
+               "etr": False, "etr_omitted": False, "etr_only": False, "projection": sim_mean or 0.0}
+        if m and m.get("mean") is not None:
+            row.update(etr=True, projection=float(m["mean"]))
+        elif p["team"] in covered:
+            row.update(etr=True, etr_omitted=True, projection=0.0)
+        out.append(row)
+
+    have = {(r["name"], r["team"]) for r in out}
+    for e in payload.get("etr_only") or []:
+        if e["team"] not in opp_by_team or (e["name"], e["team"]) in have:
+            continue  # off this slate, or already in the pool
+        out.append({"name": e["name"], "team": e["team"], "pos": e["pos"], "salary": e["salary"],
+                    "opponent": opp_by_team[e["team"]], "sim_mean": None, "etr": True,
+                    "etr_omitted": False, "etr_only": True, "projection": float(e["mean"])})
+    return out
+
+
 def build_payload(week: int, pool_rows: List[Dict[str, Any]], games: Iterable[Tuple[str, str]],
                   etr_dir: str = ETR_DIR, min_pool_mean: float = 3.0) -> Dict[str, Any]:
     """Everything the frontend needs for ETR mode. `available` is False (with a
@@ -336,7 +389,8 @@ def build_payload(week: int, pool_rows: List[Dict[str, Any]], games: Iterable[Tu
             away, home = (e["team"], e["opp"]) if e.get("away") else (e["opp"], e["team"])
             etr_only.append({"name": e["name"], "team": e["team"], "pos": e["pos"],
                              "game": f"{away}@{home}", "salary": e["salary"], "mean": e["mean"],
-                             "ceiling": e["ceiling"], "own": e.get("own")})
+                             "ceiling": e["ceiling"], "own": e.get("own"),
+                             "own_small": e.get("own_small")})
     etr_only.sort(key=lambda r: -r["mean"])
     missing = [
         {"name": p["name"], "team": p["team"], "pos": p["pos"], "salary": p.get("salary"),
@@ -356,6 +410,7 @@ def build_payload(week: int, pool_rows: List[Dict[str, Any]], games: Iterable[Tu
         # when his team is in this set (a team ETR doesn't cover isn't "omitted").
         "teams": sorted({e["team"] for e in rows}),
         "week_check": week_check(rows, games),
+        "has_ownership": any(e.get("own") is not None for e in rows),
         "matches": m["matches"],
         "fuzzy": m["fuzzy"],
         "unmatched": [{"name": e["name"], "team": e["team"], "pos": e["pos"], "mean": e["mean"]}

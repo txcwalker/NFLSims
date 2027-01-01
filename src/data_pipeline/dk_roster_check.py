@@ -152,13 +152,18 @@ def compare_team(team: str, dk_team: Dict[str, dict], sheet_rows: List[dict], we
     ours = {alias_key(r["player_name"]): r for r in sheet_rows
             if r.get("player_name") and (r.get("pos") or "").upper() in SKILL}
 
-    dk_qb = dk_starting_qb(dk_team)
+    # A QB our sheet holds on the practice squad is not a starter candidate, however DK
+    # prices him (Daniel Jones, ATL week 14: salary carried over from his last team).
+    squad = {k for k, r in ours.items() if (r.get("roster_slot") or "").strip().lower() == "practice_squad"}
+    dk_qb = dk_starting_qb({k: v for k, v in dk_team.items() if k not in squad or k == alias_key(our_qb or "")})
     listed = our_qb is not None and alias_key(our_qb) in dk_team
     differs = dk_qb["name"] is not None and (our_qb is None or alias_key(dk_qb["name"]) != alias_key(our_qb))
     dk_status = dk_team[alias_key(our_qb)]["status"] if listed else None
     if differs or (our_qb and (not listed or dk_status in _DK_NOT_STARTING)):
+        # DK sends the string "None" for an untagged player, which read as "DK has no such player".
+        tag = "no injury tag" if dk_status in ("None", None, "") else dk_status
         res["qb"].append({"team": team, "ours": our_qb, "dk": dk_qb["name"], "candidates": dk_qb["candidates"],
-                          "ours_dk_status": dk_status if listed else "not listed"})
+                          "ours_dk_status": tag if listed else "not listed"})
 
     for key, row in ours.items():
         slot = (row.get("roster_slot") or "active").strip().lower()

@@ -29,6 +29,8 @@ import re
 import tempfile
 from typing import Any, Dict, List, Optional
 
+from src.api.optimizer_store import SaveUnreadableError
+
 N_SLOTS = 3
 
 # ``__file__`` is ``<repo>/src/api/workspace_store.py`` -> three dirnames = repo root.
@@ -77,13 +79,15 @@ def _atomic_write_json(path: str, data: Any) -> None:
 
 
 def _read_json(path: str) -> Optional[Dict[str, Any]]:
+    """Parsed file, or None if it was never written. Raises SaveUnreadableError
+    if it exists but can't be read."""
     if not os.path.exists(path):
         return None
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return None
+    except (ValueError, OSError) as exc:
+        raise SaveUnreadableError(path) from exc
 
 
 def _utc_now_iso() -> str:
@@ -98,7 +102,10 @@ def get_active(season: int, week: int, slate_key: str) -> int:
     """Which slot (1..N_SLOTS) is current for this context. Defaults to 1 --
     a brand-new slate/week starts on slot 1 rather than needing an explicit
     pick."""
-    doc = _read_json(_active_path(season, week, slate_key))
+    try:
+        doc = _read_json(_active_path(season, week, slate_key))
+    except SaveUnreadableError:
+        doc = None  # only a pointer; the slots themselves are untouched
     slot = (doc or {}).get("active", 1)
     return slot if isinstance(slot, int) and 1 <= slot <= N_SLOTS else 1
 
@@ -117,7 +124,11 @@ def list_slots(season: int, week: int, slate_key: str) -> Dict[str, Any]:
     active = get_active(season, week, slate_key)
     slots = []
     for slot in range(1, N_SLOTS + 1):
-        doc = _read_json(_slot_path(season, week, slate_key, slot))
+        try:
+            doc = _read_json(_slot_path(season, week, slate_key, slot))
+        except SaveUnreadableError:
+            # Damaged, not empty. Opening it reports the error.
+            doc = {"data": "unreadable"}
         slots.append({
             "slot": slot,
             "label": (doc or {}).get("label") or _default_label(slot),
@@ -164,7 +175,10 @@ def rename_slot(season: int, week: int, slate_key: str, slot: int, label: str) -
 def clear_slot(season: int, week: int, slate_key: str, slot: int) -> Dict[str, Any]:
     """"Start fresh": wipe a slot's data but keep its label (so a renamed
     slot stays named after you empty it)."""
-    existing = _read_json(_slot_path(season, week, slate_key, slot)) or {}
+    try:
+        existing = _read_json(_slot_path(season, week, slate_key, slot)) or {}
+    except SaveUnreadableError:
+        existing = {}  # "start fresh" was asked for, so a damaged slot may go
     record = {"label": existing.get("label") or _default_label(slot),
               "updated_at": _utc_now_iso(), "data": {}}
     _atomic_write_json(_slot_path(season, week, slate_key, slot), record)

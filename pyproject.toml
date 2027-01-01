@@ -23,6 +23,9 @@ include = ["src*"]
 # scratch/ and legacy/ and error out on a dead 127.0.0.1:8000 request at
 # import. Scope discovery to the real suite.
 testpaths = ["tests"]
+# Repo root on sys.path so tests can import `scripts.*` under bare `pytest`, not
+# only under `python -m pytest` (which adds the working directory itself).
+pythonpath = ["."]
 
 [tool.ruff]
 target-version = "py312"

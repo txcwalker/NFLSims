@@ -85,17 +85,26 @@ def _atomic_write_json(path: str, data: Any) -> None:
         raise
 
 
+class SaveUnreadableError(Exception):
+    """A save file exists but can't be read or parsed. Never treat it as empty:
+    the caller's next autosave would overwrite it."""
+
+    def __init__(self, path: str):
+        rel = os.path.relpath(path, _REPO_ROOT).replace(os.sep, "/")
+        super().__init__(f"Saved file is damaged or locked: {rel}")
+
+
 def read_state(season: int, week: int, variant: str = "") -> Dict[str, Any]:
-    """Return the saved working state for a week, or ``{}`` if there is none."""
+    """Return the saved working state for a week, or ``{}`` if there is none.
+    Raises SaveUnreadableError when the file exists but can't be read."""
     path = _state_path(season, week, variant)
     if not os.path.exists(path):
         return {}
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (json.JSONDecodeError, OSError):
-        # A corrupt state file should not brick the Optimizer -- start fresh.
-        return {}
+    except (ValueError, OSError) as exc:
+        raise SaveUnreadableError(path) from exc
 
 
 def write_state(season: int, week: int, state: Dict[str, Any], variant: str = "") -> Dict[str, Any]:

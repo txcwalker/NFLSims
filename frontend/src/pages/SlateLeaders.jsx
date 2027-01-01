@@ -379,7 +379,7 @@ export default function SlateLeaders() {
                 background: isSandbox ? '#f59e0b' : '#10b981',
                 display: 'inline-block'
               }}></span>
-              {isSandbox ? 'Sandbox Fallback' : 'Live API'}
+              {isSandbox ? 'API offline' : 'Live API'}
             </div>
           </div>
           <p style={{ color: 'var(--text-muted)', marginTop: '4px' }}>

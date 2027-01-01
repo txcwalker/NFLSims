@@ -1,17 +1,13 @@
 // Classic (DK/FD 9-slot) lineup analysis: summary tiles, FLEX split, lineup table,
 // exposure drill-down and Portfolio Exposure panel. Extracted verbatim from
-// pages/Optimizer.jsx's results view (2026-10-08) so the Shortlist page shows
-// exactly the same tools over its saved lineups.
+// pages/Optimizer.jsx's results view (2026-10-08).
 //
 // Inputs
 //   lineups      array of optimizer lineup objects ({players[], ev_pct, itm_pct, ...})
 //   pool         player pool rows ({id,name,team,ownershipPct,salary,projection}) -- used for the
 //                Field Own / Leverage columns of the exposure panel
-//   preferPoolOwnership  true on the Shortlist: LIVE pool ownership overrides the
-//                ownership frozen into each saved lineup
 //   portfolioStats       optimizer's portfolio summary ({total_ev_pct,...}); the tiles hide when null
 //   headerActions        ({sortedLineups, displayedLineups}) => node, buttons top-right of the summary card
-//   rowAction            (lu, idx) => node, optional extra cell appended to each lineup row
 // Outputs: JSX only; all filter/sort/drill-down state is local.
 import { useState, useMemo, useEffect, Fragment } from 'react';
 import LineupHistogramModal from './LineupHistogramModal';
@@ -20,7 +16,6 @@ import { TEAM_COLORS, POS_COLORS, cardStyle, inputStyle, pillBtnBase, sectionTit
 export default function ClassicLineupAnalysis({
   lineups = [],
   pool = [],
-  preferPoolOwnership = false,
   portfolioStats = null,
   salaryCap = 50000,
   resultsMode = 'optimize',
@@ -33,8 +28,6 @@ export default function ClassicLineupAnalysis({
   exposureTitle = 'Portfolio Exposure',
   emptyMessage = 'No lineups yet. Click ⚡ Optimize to generate.',
   headerActions = null,
-  rowAction = null,
-  rowActionHeader = '',
 }) {
   // 'pool' = step-1 results (no contest yet): no money columns, sorted by objective points.
   const isPool = resultsMode === 'pool';
@@ -83,10 +76,8 @@ export default function ClassicLineupAnalysis({
         const key = `${p.name}_${p.team}_${p.pos}`;
         if (!counts[key]) {
           const poolPlayer = poolMap[`${p.name}_${p.team}`] || poolMap[p.name.toLowerCase()];
-          // Optimizer: the lineup's own frozen ownership wins. Portfolio: LIVE pool ownership wins.
-          const projOwn = preferPoolOwnership
-            ? (poolPlayer?.ownershipPct ?? p.ownership_pct ?? 0)
-            : (p.ownership_pct ?? poolPlayer?.ownershipPct ?? 0);
+          // The lineup's own frozen ownership wins over the live pool's.
+          const projOwn = p.ownership_pct ?? poolPlayer?.ownershipPct ?? 0;
           counts[key] = {
             key,
             name: p.pos === 'DST' ? `${p.team} DST` : p.name,
@@ -302,7 +293,7 @@ export default function ClassicLineupAnalysis({
   };
 
 
-  const nCols = (isPool ? 13 : 18) + (rowAction ? 1 : 0);
+  const nCols = (isPool ? 13 : 18);
 
   return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -627,7 +618,6 @@ export default function ClassicLineupAnalysis({
                       <th style={{ padding: '7px 6px', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => handleResSort('total_salary')}>
                         Salary {resSortField === 'total_salary' ? (resSortAsc ? '↑' : '↓') : ''}
                       </th>
-                      {rowAction && <th style={{ padding: '7px 6px' }}>{rowActionHeader}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -683,7 +673,6 @@ export default function ClassicLineupAnalysis({
                               title={lu.over_salary_cap ? `$${Math.abs(remaining).toLocaleString()} over the $${salaryCap.toLocaleString()} cap — DK would reject this lineup` : undefined}>
                               ${lu.total_salary?.toLocaleString()}{lu.over_salary_cap ? ' ⚠' : ''}
                             </td>
-                            {rowAction && <td style={{ padding: '4px 6px' }} onClick={e => e.stopPropagation()}>{rowAction(lu, idx)}</td>}
                           </tr>
                           {isExpanded && (
                             <tr>

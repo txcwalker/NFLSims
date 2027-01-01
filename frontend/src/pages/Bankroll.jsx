@@ -1,406 +1,212 @@
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiService } from '../api';
+import BankrollCharts from '../components/BankrollCharts';
+import BankrollContests from '../components/BankrollContests';
 
 // ─── Shared visual language (matches Optimizer.jsx / SimReplays.jsx) ──
-const cardStyle = { background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-glass)', borderRadius: '14px', padding: '16px' };
-const inputStyle = { background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '6px', color: 'var(--text-white)', padding: '5px 8px', fontSize: '0.82rem' };
-const pnlColor = (v) => (v == null ? 'var(--text-muted)' : v > 0 ? 'var(--accent-green, #22c55e)' : v < 0 ? '#ef4444' : 'var(--text-secondary)');
+const cardStyle = { background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-glass)', borderRadius: '14px', padding: '18px' };
+const buttonStyle = { background: 'rgba(0,0,0,0.25)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: '6px', color: 'var(--text-white)', padding: '6px 12px', fontSize: '0.82rem', cursor: 'pointer' };
+const activeButton = { ...buttonStyle, background: 'rgba(59,130,246,0.25)', border: '1px solid rgba(59,130,246,0.7)' };
+const mutedText = { color: 'var(--text-muted)', fontSize: '0.78rem' };
+const cell = { padding: '6px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const firstCell = { ...cell, textAlign: 'left' };
+const pnlColor = (v) => (v == null || v === 0 ? 'var(--text-white)' : v > 0 ? 'var(--accent-green, #22c55e)' : '#ef4444');
 
-const KIND_LABELS = {
-  paper_baseline: 'Paper · Baseline',
-  paper_catered: 'Paper · Catered',
-  real: 'Real money',
-  high_stakes: 'High Stakes',
-};
-
-function money(v) {
+function money(v, signed = false) {
   if (v == null) return '—';
-  const sign = v < 0 ? '-' : '';
+  const sign = v < -0.004 ? '-' : signed && v > 0.004 ? '+' : '';
   return `${sign}$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
-function pct(v) { return v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`; }
-/** Finish-rate display: "6 · 1.64%" (count, then share of settled lineups).
- * Two decimals because Top 0.1% rates live well under 1%. */
-function rate(n, of) { return of ? `${n} · ${((100 * n) / of).toFixed(2)}%` : '—'; }
+const roi = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+// Two decimals: top 0.1% rates live well under 1%.
+const rate = (v) => (v == null ? '—' : `${v.toFixed(2)}%`);
+const pts = (a, b) => (a == null || b == null ? '—' : `${a - b > 0 ? '+' : ''}${(a - b).toFixed(2)} pts`);
 
-/** One TOTAL COST / PENDING / SETTLED WINNINGS / NET P&L row. `label`
- * (optional) captions the row -- only shown once there's more than one row
- * to tell apart, e.g. once a High Stakes account splits off its own totals. */
-function TotalsRow({ label, totals, accent = false }) {
-  return (
-    <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: '8px',
-      border: accent ? '1px solid rgba(234,179,8,0.35)' : cardStyle.border }}>
-      {label && <div style={{ fontSize: '0.68rem', color: accent ? '#eab308' : 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.03em' }}>{label}</div>}
-      <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>TOTAL COST</div>
-          <div style={{ fontSize: '1.1rem' }}>{money(totals.cost_total)}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>PENDING (UNSETTLED)</div>
-          <div style={{ fontSize: '1.1rem' }}>{money(totals.cost_pending)}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>SETTLED WINNINGS</div>
-          <div style={{ fontSize: '1.1rem' }}>{money(totals.winnings_settled)}</div>
-        </div>
-        <div>
-          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>NET P&amp;L (SETTLED)</div>
-          <div style={{ fontSize: '1.1rem', color: pnlColor(totals.net_pnl_settled) }}>{money(totals.net_pnl_settled)}</div>
-        </div>
-      </div>
-    </div>
-  );
-}
+const FORMATS = [
+  { id: 'all', label: 'All' },
+  { id: 'classic', label: 'Classic' },
+  { id: 'showdown', label: 'Showdown' },
+  { id: 'battle_royale', label: 'Battle Royale' },
+];
 
 /**
- * Bankroll: per-account roll-up of every Build tagged with an account_id
- * (see account_store.py / app.py's /api/bankroll) -- cost charged the moment
- * a build is tagged, settled winnings once
- * scripts/dfs_ownership/score_paper_entries.py has a real standings CSV to
- * work from (estimated_payout -- a backtested real score against a generic
- * payout curve, not DK's own, which isn't observable; see that script's
- * _estimated_payout). Pending = tagged but not yet settled, not counted in
- * net P&L. Classic-only for now, same scope as the Builds system this reads.
+ * Add up the backend's (week, format) buckets and turn the sums into the figures
+ * shown on screen. Input: bucket list. Output: totals plus rates (null when there
+ * is nothing to divide by). Expected figures cover entries with an expectation.
  */
-export default function Bankroll() {
-  const [accounts, setAccounts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [editingId, setEditingId] = useState(null);
-  const [newLabel, setNewLabel] = useState('');
-  const [newKind, setNewKind] = useState('paper_baseline');
-  const [viewingAccount, setViewingAccount] = useState(null);
-  const [grading, setGrading] = useState(false);
-  const [gradeStatus, setGradeStatus] = useState('');
-
-  const reload = () => {
-    setLoading(true);
-    ApiService.getBankroll().then(rows => { setAccounts(rows); setLoading(false); })
-      .catch(() => { setError('Failed to load bankroll data'); setLoading(false); });
+function summarize(buckets) {
+  const t = {};
+  const keys = ['n', 'cost', 'n_graded', 'cost_graded', 'winnings', 'n_cash', 'n_top1', 'n_top01',
+    'n_exp', 'exp_cost', 'exp_return', 'exp_cash', 'exp_top1', 'exp_top01'];
+  keys.forEach(k => { t[k] = buckets.reduce((sum, b) => sum + b[k], 0); });
+  const pct = (a, b) => (b ? (100 * a) / b : null);
+  return {
+    ...t,
+    netPnl: t.winnings - t.cost_graded,
+    roiPct: pct(t.winnings - t.cost_graded, t.cost_graded),
+    cashRate: pct(t.n_cash, t.n_graded),
+    top1Rate: pct(t.n_top1, t.n_graded),
+    top01Rate: pct(t.n_top01, t.n_graded),
+    expPnl: t.n_exp ? t.exp_return - t.exp_cost : null,
+    expRoiPct: pct(t.exp_return - t.exp_cost, t.exp_cost),
+    expTop1Rate: pct(t.exp_top1, t.n_exp),
+    expTop01Rate: pct(t.exp_top01, t.n_exp),
   };
+}
 
-  // Re-settle every paper entry against whatever standings CSVs have been
-  // dropped in (see score_paper_entries.py) before showing numbers -- cheap
-  // and idempotent, so it's safe to run on every page load, not just on
-  // click. The "Grade Now" button below calls the same function on demand.
-  const runGrading = () => {
-    setGrading(true);
-    ApiService.gradePaperEntries().then(res => {
-      setGrading(false);
-      setGradeStatus(res ? `Graded ${res.graded} settled entr${res.graded === 1 ? 'y' : 'ies'}` : 'Grading failed — is the backend running?');
-      reload();
-    });
-  };
-  // Deferred into a microtask (not called directly as the effect body) so
-  // this doesn't trip react-hooks/set-state-in-effect -- same pattern as
-  // useWorkspaceSlots / ShowdownFieldEval's load effect.
-  useEffect(() => {
-    let cancelled = false;
-    Promise.resolve().then(() => { if (!cancelled) runGrading(); });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+const weeksOf = (buckets) => [...new Set(buckets.map(b => b.week))].sort((a, b) => a - b);
 
-  const saveStartingBankroll = async (accountId, value) => {
-    const n = parseFloat(value);
-    await ApiService.patchAccount(accountId, { starting_bankroll: Number.isFinite(n) ? n : 0 });
-    setEditingId(null);
-    reload();
-  };
+/**
+ * How much of the bankroll each week put into entries, measured against what it
+ * stood at going into that week. Input: all buckets, starting bankroll.
+ * Output: {week: {cost, bankroll, share (percent, null if the bankroll was 0)}}.
+ */
+function atRisk(buckets, starting) {
+  const out = {};
+  let bankroll = starting;
+  weeksOf(buckets).forEach(week => {
+    const w = summarize(buckets.filter(b => b.week === week));
+    out[week] = { cost: w.cost, bankroll, share: bankroll > 0 ? (100 * w.cost) / bankroll : null };
+    bankroll += w.winnings - w.cost;
+  });
+  return out;
+}
 
-  const addAccount = async () => {
-    if (!newLabel.trim()) return;
-    await ApiService.createAccount(newLabel.trim(), newKind, 0);
-    setNewLabel('');
-    reload();
-  };
-
-  const clearAccount = async (a) => {
-    if (!window.confirm(
-      `Clear "${a.label}"? This un-tags every Build currently pointed at this account ` +
-      `(the lineups themselves are NOT deleted -- still there in the Optimizer's Builds panel, ` +
-      `just no longer tracked here) and deletes its ${a.n_lineups_total} paper entr${a.n_lineups_total === 1 ? 'y' : 'ies'}. ` +
-      `Use this before rerunning lineups against corrected data.`
-    )) return;
-    await ApiService.clearBankrollAccount(a.account_id);
-    reload();
-  };
-
-  const sumTotals = (list) => list.reduce((acc, a) => ({
-    cost_total: acc.cost_total + (a.cost_total || 0),
-    cost_pending: acc.cost_pending + (a.cost_pending || 0),
-    winnings_settled: acc.winnings_settled + (a.winnings_settled || 0),
-    net_pnl_settled: acc.net_pnl_settled + (a.net_pnl_settled || 0),
-  }), { cost_total: 0, cost_pending: 0, winnings_settled: 0, net_pnl_settled: 0 });
-  // High Stakes accounts get their own totals row instead of being blended
-  // into the main one -- a big-stakes account would otherwise dominate/
-  // distort the headline P&L for everything else.
-  const highStakesAccounts = accounts.filter(a => a.kind === 'high_stakes');
-  const otherAccounts = accounts.filter(a => a.kind !== 'high_stakes');
-  const totals = sumTotals(otherAccounts);
-  const highStakesTotals = sumTotals(highStakesAccounts);
-
-  if (viewingAccount) {
-    return <AccountDetail account={viewingAccount} onBack={() => setViewingAccount(null)} />;
-  }
-
+function Tile({ label, value, sub, color }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <h1 style={{ fontSize: '1.4rem', margin: 0 }}>🏦 Bankroll</h1>
-          <button onClick={runGrading} disabled={grading} title="Rescan every paper entry against any dropped-in standings CSV"
-            style={{ ...inputStyle, cursor: grading ? 'default' : 'pointer', fontSize: '0.75rem', opacity: grading ? 0.6 : 1 }}>
-            {grading ? 'Grading…' : '🔄 Grade Now'}
-          </button>
-          {gradeStatus && !grading && <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{gradeStatus}</span>}
-        </div>
-        <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '4px' }}>
-          Every account rolls up the Builds tagged to it (Optimizer → Builds panel → Account column).
-          Cost is charged the moment a build is tagged; winnings only count once
-          real results are settled (drop a standings CSV in — grading re-runs automatically on load,
-          or click Grade Now) — until then an entry shows as pending.
-        </div>
-      </div>
-
-      {loading && <div style={{ color: 'var(--text-muted)' }}>Loading…</div>}
-      {error && <div style={{ color: '#ef4444' }}>{error}</div>}
-
-      {!loading && !error && (
-        <>
-          <TotalsRow label={highStakesAccounts.length ? 'ALL OTHER ACCOUNTS' : null} totals={totals} />
-          {highStakesAccounts.length > 0 && <TotalsRow label="HIGH STAKES" totals={highStakesTotals} accent />}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '14px' }}>
-            {accounts.map(a => (
-              <div key={a.account_id} style={cardStyle}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <div style={{ fontWeight: 600, cursor: 'pointer' }} title="View every lineup in this account"
-                    onClick={() => setViewingAccount(a)}>
-                    {a.label} <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>🔍</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                      {KIND_LABELS[a.kind] || a.kind}
-                    </div>
-                    {a.n_lineups_total > 0 && (
-                      <button onClick={() => clearAccount(a)} title="Un-tag this account's builds and delete its paper entries -- e.g. before rerunning lineups against corrected data"
-                        style={{ ...inputStyle, padding: '2px 6px', fontSize: '0.68rem', cursor: 'pointer', color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)' }}>
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: '1fr 1fr', rowGap: '6px', fontSize: '0.82rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Starting bankroll</span>
-                  {editingId === a.account_id ? (
-                    <input autoFocus defaultValue={a.starting_bankroll} style={{ ...inputStyle, width: '90px', justifySelf: 'end' }}
-                      onBlur={e => saveStartingBankroll(a.account_id, e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} />
-                  ) : (
-                    <span style={{ justifySelf: 'end', cursor: 'pointer', textDecoration: 'underline dotted' }}
-                      title="Click to edit" onClick={() => setEditingId(a.account_id)}>
-                      {money(a.starting_bankroll)}
-                    </span>
-                  )}
-
-                  <span style={{ color: 'var(--text-muted)' }}>Builds / lineups</span>
-                  <span style={{ justifySelf: 'end' }}>{a.n_builds} / {a.n_lineups_total}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>Cost (total)</span>
-                  <span style={{ justifySelf: 'end' }}>{money(a.cost_total)}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>Cost (pending)</span>
-                  <span style={{ justifySelf: 'end' }}>{money(a.cost_pending)}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>Settled: {a.n_lineups_settled} / {a.n_lineups_total}</span>
-                  <span style={{ justifySelf: 'end' }}>{money(a.winnings_settled)} won</span>
-
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Net P&amp;L (settled)</span>
-                  <span style={{ justifySelf: 'end', fontWeight: 600, color: pnlColor(a.net_pnl_settled) }}>{money(a.net_pnl_settled)}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>ROI (settled)</span>
-                  <span style={{ justifySelf: 'end', color: pnlColor(a.roi_settled_pct) }}>{pct(a.roi_settled_pct)}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>Top 1% rate</span>
-                  <span style={{ justifySelf: 'end' }}>{rate(a.n_top1 || 0, a.n_lineups_settled)}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>Top 0.1% rate</span>
-                  <span style={{ justifySelf: 'end' }}>{rate(a.n_top01 || 0, a.n_lineups_settled)}</span>
-
-                  <span style={{ color: 'var(--text-muted)' }}>ITM rate</span>
-                  <span style={{ justifySelf: 'end' }}>{rate(a.n_itm || 0, a.n_lineups_settled)}</span>
-
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Current bankroll</span>
-                  <span style={{ justifySelf: 'end', fontWeight: 600 }}>{money(a.current_bankroll)}</span>
-                </div>
-
-                {a.weeks && a.weeks.length > 0 && (
-                  <table style={{ width: '100%', fontSize: '0.72rem', marginTop: '12px', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
-                        <th style={{ textAlign: 'left', padding: '3px 4px' }}>Wk</th>
-                        <th style={{ padding: '3px 4px' }}>Lineups</th>
-                        <th style={{ padding: '3px 4px' }}>Cost</th>
-                        <th style={{ padding: '3px 4px' }}>Settled</th>
-                        <th style={{ padding: '3px 4px' }}>Won</th>
-                        <th style={{ padding: '3px 4px' }} title="Top 1% finishes">1%</th>
-                        <th style={{ padding: '3px 4px' }} title="Top 0.1% finishes">.1%</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {a.weeks.map(w => (
-                        <tr key={w.week} style={{ borderTop: '1px solid var(--border-glass)', textAlign: 'right' }}>
-                          <td style={{ textAlign: 'left', padding: '3px 4px' }}>{w.week}</td>
-                          <td style={{ padding: '3px 4px' }}>{w.n_lineups}</td>
-                          <td style={{ padding: '3px 4px' }}>{money(w.cost)}</td>
-                          <td style={{ padding: '3px 4px' }}>{w.n_settled}/{w.n_lineups}</td>
-                          <td style={{ padding: '3px 4px' }}>{money(w.winnings_settled)}</td>
-                          <td style={{ padding: '3px 4px' }}>{w.n_top1 ?? 0}</td>
-                          <td style={{ padding: '3px 4px' }}>{w.n_top01 ?? 0}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div style={{ ...cardStyle, display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Add account:</span>
-            <input placeholder="Label" value={newLabel} onChange={e => setNewLabel(e.target.value)}
-              style={{ ...inputStyle, width: '180px' }} />
-            <select value={newKind} onChange={e => setNewKind(e.target.value)} style={{ ...inputStyle, width: '160px' }}>
-              <option value="paper_baseline">Paper · Baseline</option>
-              <option value="paper_catered">Paper · Catered</option>
-              <option value="real">Real money</option>
-              <option value="high_stakes">High Stakes</option>
-            </select>
-            <button onClick={addAccount} style={{ ...inputStyle, cursor: 'pointer', background: 'rgba(59,130,246,0.15)', borderColor: 'rgba(59,130,246,0.4)' }}>
-              + Add
-            </button>
-          </div>
-        </>
-      )}
+    <div style={{ minWidth: 0 }}>
+      <div style={{ ...mutedText, fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</div>
+      <div style={{ fontSize: '1.35rem', fontWeight: 600, color: color || 'var(--text-white)', marginTop: '2px' }}>{value}</div>
+      {sub && <div style={{ ...mutedText, fontSize: '0.7rem' }}>{sub}</div>}
     </div>
   );
 }
 
-/** Roll-up stats for one set of entries (a build's, or several builds'
- * combined for a week) -- entry fees, settled P&L/ROI, and top-finish
- * counts (Top 1% / Top 0.1% / ITM, read off each entry's own
- * finish_percentile / estimated_payout -- no extra backend call needed).
- * ROI/P&L only ever count SETTLED entries, same convention as the account
- * cards above (net_pnl_settled) -- a pending lineup has no result to weigh
- * in yet. */
-function computeStats(entries, entryFee) {
-  const settled = entries.filter(e => e.settled);
-  const cost_total = entries.length * entryFee;
-  const cost_settled = settled.length * entryFee;
-  const won = settled.reduce((s, e) => s + (e.estimated_payout || 0), 0);
-  return {
-    nTotal: entries.length, nSettled: settled.length,
-    cost_total, cost_settled, won, pnl: won - cost_settled,
-    top1: entries.filter(e => e.finish_percentile != null && e.finish_percentile <= 1).length,
-    top01: entries.filter(e => e.finish_percentile != null && e.finish_percentile <= 0.1).length,
-    itm: entries.filter(e => e.estimated_payout != null && e.estimated_payout > 0).length,
+/** Starting bankroll tile; click the number to edit it. */
+function StartingTile({ value, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const commit = (text) => {
+    setEditing(false);
+    const n = parseFloat(text);
+    if (Number.isFinite(n) && n >= 0 && n !== value) onSave(n);
   };
-}
-/** Sums several computeStats() results (e.g. every build in one week) into one. */
-function sumStats(list) {
-  const s = list.reduce((a, x) => ({
-    nTotal: a.nTotal + x.nTotal, nSettled: a.nSettled + x.nSettled,
-    cost_total: a.cost_total + x.cost_total, cost_settled: a.cost_settled + x.cost_settled,
-    won: a.won + x.won, top1: a.top1 + x.top1, top01: a.top01 + x.top01, itm: a.itm + x.itm,
-  }), { nTotal: 0, nSettled: 0, cost_total: 0, cost_settled: 0, won: 0, top1: 0, top01: 0, itm: 0 });
-  return { ...s, pnl: s.won - s.cost_settled };
-}
-function roiOf(stats) { return stats.cost_settled ? (stats.pnl / stats.cost_settled) * 100 : null; }
-
-/** "Totals by contest" table for the account drill-down (2026-09-29): every
- * build in the account rolled up per contest_name across all weeks --
- * lineups, fees, settled ROI/P&L, and Top 1% / Top 0.1% / ITM as count +
- * rate (share of SETTLED lineups, same convention as ROI). Every column
- * header sorts (click again to flip); clicking a row filters the build list
- * below to that contest via onSelect (null = show all).
- * Inputs: builds (from /api/bankroll/{id}/entries), selected (contest_name
- * or null), onSelect(contest_name|null). Renders a card; no side effects. */
-function ContestTotals({ builds, selected, onSelect }) {
-  const [sort, setSort] = useState({ key: 'cost_total', dir: 'desc' });
-  const groups = {};
-  for (const b of builds) (groups[b.contest_name] = groups[b.contest_name] || []).push(b);
-  const rows = Object.entries(groups).map(([contest, bs]) => {
-    const st = sumStats(bs.map(b => computeStats(b.entries, b.entry_fee)));
-    const fees = [...new Set(bs.map(b => b.entry_fee))];
-    const per = (n) => (st.nSettled ? (100 * n) / st.nSettled : null);
-    return {
-      contest, st, fee: fees.length === 1 ? fees[0] : null,
-      weeks: [...new Set(bs.map(b => b.week))].sort((a, z) => a - z),
-      nTotal: st.nTotal, cost_total: st.cost_total, pnl: st.pnl, roi: roiOf(st),
-      top1Rate: per(st.top1), top01Rate: per(st.top01), itmRate: per(st.itm),
-    };
-  });
-  const dir = sort.dir === 'asc' ? 1 : -1;
-  // Nulls (nothing settled yet) always sort last, like the entry table.
-  rows.sort((a, b) => {
-    const av = a[sort.key], bv = b[sort.key];
-    if (av == null && bv == null) return 0;
-    if (av == null) return 1;
-    if (bv == null) return -1;
-    return av > bv ? dir : av < bv ? -dir : 0;
-  });
-  // Plain function returning JSX (not a component) -- a component defined
-  // inside render would remount every render (react-hooks/static-components).
-  const th = (label, k, left) => (
-    <th key={k} onClick={() => setSort(s => ({ key: k, dir: s.key === k && s.dir === 'desc' ? 'asc' : 'desc' }))}
-      title="Click to sort" style={{ padding: '3px 6px', cursor: 'pointer', userSelect: 'none', textAlign: left ? 'left' : 'right' }}>
-      {label}{sort.key === k ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
-    </th>
-  );
-  const td = { padding: '3px 6px' };
   return (
-    <div style={{ ...cardStyle, overflowX: 'auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
-        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>TOTALS BY CONTEST</div>
-        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-          {selected
-            ? <>Showing <b>{selected}</b> builds only · <span style={{ cursor: 'pointer', textDecoration: 'underline' }} onClick={() => onSelect(null)}>show all</span></>
-            : 'Click a contest to filter the builds below'}
-        </div>
+    <Tile label="Starting bankroll" value={editing ? (
+      <input autoFocus defaultValue={value} aria-label="Starting bankroll"
+        onBlur={e => commit(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') setEditing(false); }}
+        style={{ ...buttonStyle, width: '110px', cursor: 'text' }} />
+    ) : (
+      <button type="button" title="Click to edit" onClick={() => setEditing(true)}
+        style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline dotted' }}>
+        {money(value)}
+      </button>
+    )} />
+  );
+}
+
+/** The summary card: bankroll, results to date and one row per week. */
+function AccountCard({ title, account, onOpen, onSaveStarting }) {
+  const s = summarize(account.buckets);
+  const of = (n) => (s.n_graded ? `${n} of ${s.n_graded}` : null);
+  const open = s.cost - s.cost_graded;
+  const risk = atRisk(account.buckets, account.starting_bankroll);
+  const latest = weeksOf(account.buckets).at(-1);
+  return (
+    <div style={cardStyle}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+        <h2 style={{ fontSize: '1.05rem', margin: 0 }}>{title}</h2>
+        <button onClick={onOpen} style={buttonStyle}>View details →</button>
       </div>
-      <table style={{ width: '100%', fontSize: '0.76rem', borderCollapse: 'collapse' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '16px' }}>
+        <StartingTile value={account.starting_bankroll} onSave={onSaveStarting} />
+        <Tile label="Current bankroll" value={money(account.starting_bankroll + s.winnings - s.cost)} />
+        <Tile label="Net P&L" value={money(s.netPnl, true)} color={pnlColor(s.netPnl)}
+          sub={open > 0.004 ? `${money(open)} still open` : null} />
+        <Tile label="ROI" value={roi(s.roiPct)} color={pnlColor(s.roiPct)} />
+        <Tile label="Cash rate" value={rate(s.cashRate)} sub={of(s.n_cash)} />
+        <Tile label="Top 1% rate" value={rate(s.top1Rate)} sub={of(s.n_top1)} />
+        <Tile label="Top 0.1% rate" value={rate(s.top01Rate)} sub={of(s.n_top01)} />
+        {latest != null && (
+          <Tile label={`At risk, week ${latest}`} value={risk[latest].share == null ? '—' : `${risk[latest].share.toFixed(0)}%`}
+            sub={`${money(risk[latest].cost)} entered on ${money(risk[latest].bankroll)}`} />
+        )}
+      </div>
+      <div style={{ overflowX: 'auto', marginTop: '16px' }}>
+        <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ color: 'var(--text-muted)' }}>
+              <th style={firstCell}>Week</th>
+              {['Lineups', 'Cost', 'Of bankroll', 'Winnings', 'Top 1%', 'Top 0.1%'].map(h => <th key={h} style={cell}>{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {weeksOf(account.buckets).map(week => {
+              const w = summarize(account.buckets.filter(b => b.week === week));
+              return (
+                <tr key={week} style={{ borderTop: '1px solid var(--border-glass)' }}>
+                  <td style={firstCell}>{week}</td>
+                  <td style={cell}>{w.n}</td>
+                  <td style={cell}>{money(w.cost)}</td>
+                  <td style={cell}>{risk[week].share == null ? '—' : `${risk[week].share.toFixed(0)}%`}</td>
+                  <td style={cell}>{money(w.winnings)}</td>
+                  <td style={cell} title={`${w.n_top1} of ${w.n_graded}`}>{rate(w.top1Rate)}</td>
+                  <td style={cell} title={`${w.n_top01} of ${w.n_graded}`}>{rate(w.top01Rate)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Expected vs actual for the current selection. Input: a summarize() result. */
+function ExpectedVsActual({ s }) {
+  const count = (n, digits) => `${n.toFixed(digits)} lineups`;
+  const rows = [
+    {
+      label: 'Net P&L',
+      expected: money(s.expPnl, true), actual: money(s.netPnl, true),
+      diff: s.expPnl == null ? '—' : money(s.netPnl - s.expPnl, true),
+      color: pnlColor(s.netPnl),
+    },
+    {
+      label: 'ROI',
+      expected: roi(s.expRoiPct), actual: roi(s.roiPct), diff: pts(s.roiPct, s.expRoiPct),
+      color: pnlColor(s.roiPct),
+    },
+    {
+      label: 'Top 1%',
+      expected: rate(s.expTop1Rate), expectedSub: count(s.exp_top1, 2),
+      actual: rate(s.top1Rate), actualSub: count(s.n_top1, 0), diff: pts(s.top1Rate, s.expTop1Rate),
+    },
+    {
+      label: 'Top 0.1%',
+      expected: rate(s.expTop01Rate), expectedSub: count(s.exp_top01, 2),
+      actual: rate(s.top01Rate), actualSub: count(s.n_top01, 0), diff: pts(s.top01Rate, s.expTop01Rate),
+    },
+  ];
+  const value = { ...cell, fontSize: '1.15rem', fontWeight: 600 };
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', maxWidth: '640px', borderCollapse: 'collapse' }}>
         <thead>
-          <tr style={{ color: 'var(--text-muted)' }}>
-            {th('Contest', 'contest', true)}
-            {th('$/entry', 'fee')}
-            <th style={{ ...td, textAlign: 'right' }}>Weeks</th>
-            {th('Lineups', 'nTotal')}
-            {th('Entry Fees', 'cost_total')}
-            {th('ROI', 'roi')}
-            {th('P&L', 'pnl')}
-            {th('Top 1%', 'top1Rate')}
-            {th('Top 0.1%', 'top01Rate')}
-            {th('ITM', 'itmRate')}
+          <tr style={{ ...mutedText, textTransform: 'uppercase' }}>
+            <th style={firstCell} aria-label="Measure" />
+            <th style={cell}>Expected</th>
+            <th style={cell}>Actual</th>
+            <th style={cell}>Difference</th>
           </tr>
         </thead>
         <tbody>
           {rows.map(r => (
-            <tr key={r.contest} onClick={() => onSelect(selected === r.contest ? null : r.contest)}
-              style={{ borderTop: '1px solid var(--border-glass)', textAlign: 'right', cursor: 'pointer',
-                background: selected === r.contest ? 'rgba(59,130,246,0.12)' : undefined }}>
-              <td style={{ ...td, textAlign: 'left', fontWeight: 600 }}>{r.contest}</td>
-              <td style={td}>{r.fee != null ? money(r.fee) : 'mixed'}</td>
-              <td style={td}>{r.weeks.join(', ')}</td>
-              <td style={td}>{r.st.nSettled}/{r.nTotal}</td>
-              <td style={td}>{money(r.cost_total)}</td>
-              <td style={{ ...td, color: pnlColor(r.roi) }}>{pct(r.roi)}</td>
-              <td style={{ ...td, color: pnlColor(r.pnl) }}>{money(r.pnl)}</td>
-              <td style={td}>{rate(r.st.top1, r.st.nSettled)}</td>
-              <td style={td}>{rate(r.st.top01, r.st.nSettled)}</td>
-              <td style={td}>{rate(r.st.itm, r.st.nSettled)}</td>
+            <tr key={r.label} style={{ borderTop: '1px solid var(--border-glass)', verticalAlign: 'top' }}>
+              <th scope="row" style={{ ...firstCell, fontSize: '0.85rem' }}>{r.label}</th>
+              <td style={value}>{r.expected}{r.expectedSub && <div style={mutedText}>{r.expectedSub}</div>}</td>
+              <td style={{ ...value, color: r.color || 'var(--text-white)' }}>{r.actual}{r.actualSub && <div style={mutedText}>{r.actualSub}</div>}</td>
+              <td style={{ ...cell, fontSize: '0.85rem' }}>{r.diff}</td>
             </tr>
           ))}
         </tbody>
@@ -409,227 +215,182 @@ function ContestTotals({ builds, selected, onSelect }) {
   );
 }
 
-/** Drill-down for one account: every build's lineups, contest info, settled
- * real result once available, and an editable notes/late-swap annotation
- * per lineup (see paper_store.update_entry). */
-function AccountDetail({ account, onBack }) {
-  const [builds, setBuilds] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [openBuildId, setOpenBuildId] = useState(null);
-  const [openPlayersId, setOpenPlayersId] = useState(null);
-  const [sortKey, setSortKey] = useState(null);
-  const [sortDir, setSortDir] = useState('asc');
-  const [contestFilter, setContestFilter] = useState(null);
-
-  const toggleSort = (key) => {
-    if (sortKey === key) { setSortDir(d => d === 'asc' ? 'desc' : 'asc'); }
-    else { setSortKey(key); setSortDir('asc'); }
+/**
+ * One row per week; clicking rows picks which weeks the figures above cover.
+ * Nothing picked = full history. Shift-click picks every week back to the last
+ * one clicked.
+ */
+function WeekPicker({ buckets, picked, onPick }) {
+  const [anchor, setAnchor] = useState(null);
+  const weeks = weeksOf(buckets);
+  const click = (week, shift) => {
+    const next = new Set(picked);
+    if (shift && anchor != null) {
+      weeks.filter(w => w >= Math.min(anchor, week) && w <= Math.max(anchor, week)).forEach(w => next.add(w));
+    } else if (next.has(week)) {
+      next.delete(week);
+    } else {
+      next.add(week);
+    }
+    setAnchor(week);
+    onPick(next);
   };
-  // Nulls (not-yet-settled columns) always sort last regardless of direction.
-  const sortEntries = (entries) => {
-    if (!sortKey) return entries;
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return [...entries].sort((a, b) => {
-      const av = a[sortKey], bv = b[sortKey];
-      if (av == null && bv == null) return 0;
-      if (av == null) return 1;
-      if (bv == null) return -1;
-      return av > bv ? dir : av < bv ? -dir : 0;
-    });
-  };
-  const SortTh = ({ label, sortKeyName }) => (
-    <th onClick={() => toggleSort(sortKeyName)} title="Click to sort"
-      style={{ padding: '3px 4px', cursor: 'pointer', userSelect: 'none' }}>
-      {label}{sortKey === sortKeyName ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-    </th>
-  );
-
-  useEffect(() => {
-    setLoading(true);
-    ApiService.getBankrollAccountEntries(account.account_id).then(bs => {
-      setBuilds(bs);
-      setLoading(false);
-      if (bs.length === 1) setOpenBuildId(bs[0].build_id);
-    });
-  }, [account.account_id]);
-
-  const patchEntry = async (build, entryId, patch) => {
-    const saved = await ApiService.patchPaperEntry(entryId, build.slate_id, build.week, patch);
-    if (!saved) return;
-    setBuilds(bs => bs.map(b => b.build_id !== build.build_id ? b : {
-      ...b,
-      entries: b.entries.map(e => e.entry_id === entryId ? { ...e, notes: saved.notes, late_swap: !!saved.late_swap } : e),
-    }));
-  };
-
-  // Safety net for a lineup filed under the wrong contest (or any other
-  // mis-tag) -- pulls it out of bankroll tracking entirely without touching
-  // the Optimizer's own Builds panel. Does not delete/undo the Build itself.
-  const removeEntry = async (build, entryId, label) => {
-    if (!window.confirm(`Remove "${label}" from this account's bankroll tracking? This can't be undone.`)) return;
-    const ok = await ApiService.deletePaperEntry(entryId, build.slate_id, build.week);
-    if (!ok) { window.alert('Remove failed — is the backend running?'); return; }
-    setBuilds(bs => bs.map(b => b.build_id !== build.build_id ? b : {
-      ...b,
-      entries: b.entries.filter(e => e.entry_id !== entryId),
-    }));
-  };
-
+  const headers = ['Lineups', 'Cost', 'Winnings', 'Net P&L', 'Exp. ROI', 'ROI', 'Exp. top 1%', 'Top 1%', 'Exp. top 0.1%', 'Top 0.1%'];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <button onClick={onBack} style={{ ...inputStyle, cursor: 'pointer' }}>← Back</button>
-        <h1 style={{ fontSize: '1.2rem', margin: 0 }}>{account.label}</h1>
-        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-          {KIND_LABELS[account.kind] || account.kind}
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px', flexWrap: 'wrap' }}>
+        <span style={mutedText}>
+          {picked.size ? `Showing week${picked.size > 1 ? 's' : ''} ${[...picked].sort((a, b) => a - b).join(', ')}.` : 'Showing full history.'}
+          {' '}Click a week to see its contests; shift-click for a range.
         </span>
+        {picked.size > 0 && <button onClick={() => onPick(new Set())} style={buttonStyle}>Show full history</button>}
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr style={{ color: 'var(--text-muted)' }}>
+              <th style={firstCell}>Week</th>
+              {headers.map(h => <th key={h} style={cell}>{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {weeks.map(week => {
+              const w = summarize(buckets.filter(b => b.week === week));
+              const on = picked.has(week);
+              return (
+                <tr key={week} onClick={e => click(week, e.shiftKey)}
+                  style={{ borderTop: '1px solid var(--border-glass)', cursor: 'pointer', userSelect: 'none', background: on ? 'rgba(59,130,246,0.18)' : 'transparent' }}>
+                  <td style={firstCell}>
+                    <button type="button" aria-pressed={on} style={on ? activeButton : buttonStyle}>Week {week}</button>
+                  </td>
+                  <td style={cell}>{w.n}</td>
+                  <td style={cell}>{money(w.cost)}</td>
+                  <td style={cell}>{money(w.winnings)}</td>
+                  <td style={{ ...cell, color: pnlColor(w.netPnl) }}>{money(w.netPnl, true)}</td>
+                  <td style={cell}>{roi(w.expRoiPct)}</td>
+                  <td style={{ ...cell, color: pnlColor(w.roiPct) }}>{roi(w.roiPct)}</td>
+                  <td style={cell}>{rate(w.expTop1Rate)}</td>
+                  <td style={cell}>{rate(w.top1Rate)}</td>
+                  <td style={cell}>{rate(w.expTop01Rate)}</td>
+                  <td style={cell}>{rate(w.top01Rate)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function AccountDetail({ title, account, onBack }) {
+  const [format, setFormat] = useState('all');
+  const [picked, setPicked] = useState(() => new Set());
+  const [view, setView] = useState('charts');
+  // Picking a week is a request to see its contests; clearing goes back.
+  const pick = (next) => { setPicked(next); setView(next.size ? 'contests' : 'charts'); };
+  const inFormat = account.buckets.filter(b => format === 'all' || b.format === format);
+  const selected = inFormat.filter(b => !picked.size || picked.has(b.week));
+  const s = summarize(selected);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+        <button onClick={onBack} style={buttonStyle}>← Back</button>
+        <h1 style={{ fontSize: '1.2rem', margin: 0 }}>{title}</h1>
+        <div role="group" aria-label="Contest format" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          {FORMATS.map(f => (
+            <button key={f.id} onClick={() => setFormat(f.id)} aria-pressed={format === f.id}
+              style={format === f.id ? activeButton : buttonStyle}>{f.label}</button>
+          ))}
+        </div>
       </div>
 
-      {loading && <div style={{ color: 'var(--text-muted)' }}>Loading…</div>}
-      {!loading && builds.length === 0 && (
-        <div style={{ color: 'var(--text-muted)' }}>No builds tagged to this account yet.</div>
-      )}
-
-      {!loading && builds.length > 0 && (() => {
-        const byWeek = {};
-        for (const b of builds) {
-          if (!byWeek[b.week]) byWeek[b.week] = [];
-          byWeek[b.week].push(b);
-        }
-        const weeks = Object.keys(byWeek).map(Number).sort((a, z) => a - z);
-        return (
-          <div style={{ ...cardStyle, overflowX: 'auto' }}>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>TOTALS BY WEEK</div>
-            <table style={{ width: '100%', fontSize: '0.76rem', borderCollapse: 'collapse' }}>
-              <thead>
-                <tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
-                  <th style={{ textAlign: 'left', padding: '3px 6px' }}>Week</th>
-                  <th style={{ padding: '3px 6px' }}>Lineups</th>
-                  <th style={{ padding: '3px 6px' }}>Settled</th>
-                  <th style={{ padding: '3px 6px' }}>Entry Fees</th>
-                  <th style={{ padding: '3px 6px' }}>ROI</th>
-                  <th style={{ padding: '3px 6px' }}>P&amp;L</th>
-                  <th style={{ padding: '3px 6px' }}>Top 1%</th>
-                  <th style={{ padding: '3px 6px' }}>Top 0.1%</th>
-                  <th style={{ padding: '3px 6px' }}>ITM</th>
-                </tr>
-              </thead>
-              <tbody>
-                {weeks.map(wk => {
-                  const s = sumStats(byWeek[wk].map(b => computeStats(b.entries, b.entry_fee)));
-                  return (
-                    <tr key={wk} style={{ borderTop: '1px solid var(--border-glass)', textAlign: 'right' }}>
-                      <td style={{ textAlign: 'left', padding: '3px 6px' }}>{wk}</td>
-                      <td style={{ padding: '3px 6px' }}>{s.nTotal}</td>
-                      <td style={{ padding: '3px 6px' }}>{s.nSettled}/{s.nTotal}</td>
-                      <td style={{ padding: '3px 6px' }}>{money(s.cost_total)}</td>
-                      <td style={{ padding: '3px 6px', color: pnlColor(roiOf(s)) }}>{pct(roiOf(s))}</td>
-                      <td style={{ padding: '3px 6px', color: pnlColor(s.pnl) }}>{money(s.pnl)}</td>
-                      <td style={{ padding: '3px 6px' }}>{s.top1}</td>
-                      <td style={{ padding: '3px 6px' }}>{s.top01}</td>
-                      <td style={{ padding: '3px 6px' }}>{s.itm}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        );
-      })()}
-
-      {!loading && builds.length > 0 && (
-        <ContestTotals builds={builds} selected={contestFilter} onSelect={setContestFilter} />
-      )}
-
-      {builds.filter(b => !contestFilter || b.contest_name === contestFilter).map(b => {
-        const isOpen = openBuildId === b.build_id;
-        const stats = computeStats(b.entries, b.entry_fee);
-        const roi = roiOf(stats);
-        return (
-          <div key={b.build_id} style={cardStyle}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
-              onClick={() => setOpenBuildId(isOpen ? null : b.build_id)}>
-              <div>
-                <div>
-                  <span style={{ fontWeight: 600 }}>{isOpen ? '▾' : '▸'} {b.label || b.build_id}</span>
-                  <span style={{ marginLeft: '10px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Wk {b.week} · {b.contest_name} · {money(b.entry_fee)}/entry · {b.entries.length} lineups · {stats.nSettled} settled
-                  </span>
-                </div>
-                <div style={{ marginTop: '3px', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  Entry fees {money(stats.cost_total)} · ROI <span style={{ color: pnlColor(roi) }}>{pct(roi)}</span>
-                  {' '}· P&amp;L <span style={{ color: pnlColor(stats.pnl) }}>{money(stats.pnl)}</span>
-                  {' '}· Top 1% {stats.top1} · Top 0.1% {stats.top01} · ITM {stats.itm}
-                </div>
-              </div>
+      {!inFormat.length ? (
+        <>
+          <section style={cardStyle}>
+            <div style={mutedText}>
+              {format === 'battle_royale' && account.notes.battle_royale
+                ? `${account.notes.battle_royale} Battle Royale entries are not graded yet, so there are no results or expected figures; the lineups are below.`
+                : 'No entries yet.'}
             </div>
-
-            {isOpen && (
-              <div style={{ overflowX: 'auto', marginTop: '10px' }}>
-                <table style={{ width: '100%', fontSize: '0.74rem', borderCollapse: 'collapse' }}>
-                  <thead>
-                    <tr style={{ color: 'var(--text-muted)', textAlign: 'right' }}>
-                      <th style={{ textAlign: 'left', padding: '3px 4px' }}></th>
-                      <SortTh label="Predicted" sortKeyName="predicted_score" />
-                      <SortTh label="Actual" sortKeyName="actual_score" />
-                      <SortTh label="Rank" sortKeyName="actual_rank" />
-                      <SortTh label="Finish %ile" sortKeyName="finish_percentile" />
-                      <SortTh label="Payout" sortKeyName="estimated_payout" />
-                      <th style={{ textAlign: 'left', padding: '3px 4px' }}>Late swap</th>
-                      <th style={{ textAlign: 'left', padding: '3px 4px' }}>Notes</th>
-                      <th style={{ padding: '3px 4px' }}></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortEntries(b.entries).map((e, i) => (
-                      <Fragment key={e.entry_id}>
-                        <tr style={{ borderTop: '1px solid var(--border-glass)', textAlign: 'right' }}>
-                          <td style={{ textAlign: 'left', padding: '3px 4px' }}>
-                            <span style={{ cursor: 'pointer', color: 'var(--text-muted)' }}
-                              onClick={() => setOpenPlayersId(openPlayersId === e.entry_id ? null : e.entry_id)}>
-                              #{i + 1} {openPlayersId === e.entry_id ? '▾' : '▸'}
-                            </span>
-                          </td>
-                          <td style={{ padding: '3px 4px' }}>{e.predicted_score ?? '—'}</td>
-                          <td style={{ padding: '3px 4px' }}>{e.settled ? e.actual_score : (e.actual_score != null ? e.actual_score : 'pending')}</td>
-                          <td style={{ padding: '3px 4px' }}>{e.actual_rank != null ? `${e.actual_rank.toLocaleString()} / ${e.field_size?.toLocaleString() ?? '—'}` : '—'}</td>
-                          <td style={{ padding: '3px 4px' }}>{e.finish_percentile != null ? `${e.finish_percentile}%` : '—'}</td>
-                          <td style={{ padding: '3px 4px', color: pnlColor(e.estimated_payout != null ? e.estimated_payout - b.entry_fee : null) }}>
-                            {e.estimated_payout != null ? money(e.estimated_payout) : (e.settled ? 'n/a' : '—')}
-                          </td>
-                          <td style={{ textAlign: 'left', padding: '3px 4px' }}>
-                            <input type="checkbox" checked={!!e.late_swap}
-                              onChange={ev => patchEntry(b, e.entry_id, { late_swap: ev.target.checked })} />
-                          </td>
-                          <td style={{ textAlign: 'left', padding: '3px 4px' }}>
-                            <input defaultValue={e.notes || ''} placeholder="—"
-                              onBlur={ev => { const v = ev.target.value.trim() || null; if (v !== e.notes) patchEntry(b, e.entry_id, { notes: v }); }}
-                              style={{ ...inputStyle, padding: '2px 5px', fontSize: '0.72rem', width: '140px' }} />
-                          </td>
-                          <td style={{ padding: '3px 4px' }}>
-                            <button onClick={() => removeEntry(b, e.entry_id, b.label || `Lineup #${i + 1}`)}
-                              title="Remove this lineup from bankroll tracking (e.g. filed under the wrong contest)"
-                              style={{ ...inputStyle, padding: '2px 6px', fontSize: '0.68rem', cursor: 'pointer', color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)' }}>
-                              🗑
-                            </button>
-                          </td>
-                        </tr>
-                        {openPlayersId === e.entry_id && (
-                          <tr>
-                            <td colSpan={9} style={{ padding: '4px 4px 8px 24px', color: 'var(--text-secondary)' }}>
-                              {e.players.map(p => `${p.slot || p.pos}: ${p.name} (${p.team})`).join('  ·  ')}
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+          </section>
+          {format === 'battle_royale' && <BankrollContests weeks={account.notes.battle_royale_weeks} format={format} />}
+        </>
+      ) : (
+        <>
+          <section style={cardStyle}>
+            <div style={{ ...mutedText, marginBottom: '10px' }}>
+              {s.n} lineups · {money(s.cost)} entered · {money(s.winnings)} won
+              {s.n_exp < s.n_graded && ` · expected figures cover only ${s.n_exp} of ${s.n_graded} lineups`}
+            </div>
+            <ExpectedVsActual s={s} />
+            <div style={{ ...mutedText, marginTop: '10px' }}>
+              Expected: each lineup played through the week&apos;s simulations against that contest&apos;s real field and payout table.
+              {account.notes.projections.includes('etr') && ' Player means are ETR’s where an ETR file covered the slate; the spread and correlation are ours.'}
+            </div>
+          </section>
+          <section style={cardStyle}>
+            <WeekPicker buckets={inFormat} picked={picked} onPick={pick} />
+          </section>
+          <div role="group" aria-label="Detail view" style={{ display: 'flex', gap: '6px' }}>
+            {[['charts', 'Charts'], ['contests', 'Contests']].map(([id, label]) => (
+              <button key={id} onClick={() => setView(id)} aria-pressed={view === id} style={view === id ? activeButton : buttonStyle}>{label}</button>
+            ))}
           </div>
-        );
-      })}
+          {view === 'charts' && <BankrollCharts format={format} weeks={weeksOf(inFormat).filter(w => picked.has(w))} />}
+          {view === 'contests' && (picked.size
+            ? <BankrollContests weeks={weeksOf(inFormat).filter(w => picked.has(w))} format={format} />
+            : <div style={mutedText}>Click a week above to see its contests and lineups.</div>)}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Things that make the totals incomplete, said out loud. */
+function Warnings({ notes }) {
+  const lines = [];
+  if (notes.battle_royale) lines.push(`${notes.battle_royale} Battle Royale entries are not graded yet, so their fees and winnings are not in these totals.`);
+  if (notes.missing_payout.length) lines.push(`No payout table for ${notes.missing_payout.join(', ')}: those entries count as cost only (scripts/dfs_ownership/snapshot_contest_payouts.py).`);
+  if (notes.unfinished) lines.push(`${notes.unfinished} entries are in standings exported before their games finished; download those files again.`);
+  if (notes.unprojected) lines.push(`${notes.unprojected} rostered players had no projection and count as 0 in the expected figures.`);
+  return lines.map(l => <div key={l} style={{ ...mutedText, color: '#f59e0b' }}>{l}</div>);
+}
+
+/**
+ * Bankroll: the real-money account, graded from DraftKings standings files
+ * (src/api/actual_bankroll.py). AccountCard / AccountDetail take any payload of
+ * that shape, so the planned "goal" account can reuse them.
+ */
+export default function Bankroll() {
+  const [account, setAccount] = useState(null); // null = loading
+  const [viewing, setViewing] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  const reload = () => ApiService.getActualBankroll().then(setAccount);
+  useEffect(() => { reload(); }, []);
+
+  const saveStarting = async (value) => {
+    const ok = await ApiService.setActualStartingBankroll(value);
+    setSaveError(!ok);
+    if (ok) reload();
+  };
+
+  if (!account) return <div style={mutedText}>Grading entries… the first load after new standings files can take a minute.</div>;
+  if (account.loadError) {
+    return <div style={{ color: '#ef4444' }}>Could not load the bankroll: {account.loadError}</div>;
+  }
+  if (viewing) return <AccountDetail title="Actual account" account={account} onBack={() => setViewing(false)} />;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <h1 style={{ fontSize: '1.4rem', margin: 0 }}>🏦 Bankroll</h1>
+      <div style={mutedText}>
+        From week {account.start_week}, read from your DraftKings standings files in data/dfs_ownership.
+      </div>
+      {saveError && <div style={{ ...mutedText, color: '#ef4444' }}>Could not save the starting bankroll.</div>}
+      <Warnings notes={account.notes} />
+      <AccountCard title="Actual account" account={account} onOpen={() => setViewing(true)} onSaveStarting={saveStarting} />
     </div>
   );
 }

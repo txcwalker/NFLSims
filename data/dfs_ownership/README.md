@@ -27,11 +27,9 @@ scripts/dfs_ownership/
   sim_replay_field.py           # post-settle: standings CSVs + paper_entries.json + a week sim -> _processed/sim_replay.parquet
 ```
 
-`score_paper_entries.py`, `eval_field.py` and `sim_replay_field.py` all feed the
-**Evaluation** page (`frontend/src/pages/EvaluationTab.jsx`, 🧪 in the nav) — all
-three are read-only JSON views over their parquet output (`GET /api/eval/paper`,
-`GET /api/eval/field`, `GET /api/eval/sim_replay`), so run the script, then just
-reload the page.
+`score_paper_entries.py` feeds `GET /api/eval/paper`. The `eval_field.py` and
+`sim_replay_field.py` outputs have no page since 2026-12-08; read the parquet
+files directly.
 
 ---
 

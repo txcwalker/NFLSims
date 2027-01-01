@@ -9,7 +9,9 @@ import json
 import os
 
 import numpy as np
+import pytest
 
+from src.api import cash_pool_store, etr_projections
 from src.evaluation import cash_lineup_eval as ce
 
 KEY = lambda name: (name, None)  # noqa: E731 -- player_key for an already-normalized skill name
@@ -112,3 +114,89 @@ def test_load_benchmarks_filters_week(tmp_path):
 def test_build_cash_eval_not_gradable_without_standings(tmp_path):
     assert ce.build_cash_eval(2026, 9, [], [], str(tmp_path)) == {
         "gradable": False, "ours": [], "benchmarks": [], "summary": {}}
+
+
+def test_rescale_draws_moves_mean_and_keeps_shape():
+    draws = {KEY("a"): np.array([5.0, 10.0, 15.0]), KEY("b"): np.array([0.0, 1.0]), KEY("c"): np.array([2.0, 4.0])}
+    out = ce.rescale_draws(draws, {KEY("a"): 20.0, KEY("b"): 9.0})
+    assert list(out[KEY("a")]) == [10.0, 20.0, 30.0]
+    assert list(out[KEY("b")]) == [0.0, 1.0]      # draw mean <= 1 point: left alone
+    assert list(out[KEY("c")]) == [2.0, 4.0]      # no target: left alone
+    assert list(draws[KEY("a")]) == [5.0, 10.0, 15.0]   # input untouched
+
+
+def test_no_percentile_when_a_player_has_no_sim_draws():
+    sims = {KEY("jared goff"): np.array([10.0, 20.0])}
+    g = ce.grade_lineup(_players(), {}, {KEY("jared goff"): 16.0}, {}, sims, 2)
+    assert g["sim"] is None
+
+
+def test_cash_line_round_trip_and_unreadable_file(tmp_path):
+    base = str(tmp_path)
+    assert ce.load_cash_line(2026, 13, base) is None
+    assert ce.save_cash_line(2026, 13, 128.456, base) == 128.46
+    ce.save_cash_line(2026, 12, 119, base)
+    assert ce.load_cash_line(2026, 13, base) == 128.46
+    assert ce.save_cash_line(2026, 13, None, base) is None
+    assert ce.load_cash_line(2026, 12, base) == 119.0
+    with open(ce.cash_line_path(2026, base), "w") as f:
+        f.write("{broken")
+    with pytest.raises(ValueError):
+        ce.save_cash_line(2026, 13, 100, base)    # never overwrite what couldn't be read
+
+
+def test_summarize_cash_line_counts_ties_as_cashed():
+    ours = [_graded("Build 1", 120.0, []), _graded("Build 2", 119.9, [])]
+    bench = [_graded("Adam Levitan", 130.0, [])]
+    s = ce.summarize(ours, bench, cash_line=120.0)
+    assert s["n_cashed"] == 1 and s["benchmarks"][0]["cashed"] is True
+    s = ce.summarize(ours, bench)
+    assert s["n_cashed"] is None and s["benchmarks"][0]["cashed"] is None
+
+
+def test_cash_pools_are_kept_per_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(cash_pool_store, "_BASE", str(tmp_path))
+    cash_pool_store.write_pool(2026, 13, [{"name": "A", "team": "X"}], [], "etr")
+    assert cash_pool_store.read_pool(2026, 13) == {"excluded": [], "locked": []}
+    assert cash_pool_store.read_pool(2026, 13, "etr")["excluded"] == [{"name": "A", "team": "X"}]
+    with pytest.raises(ValueError):
+        cash_pool_store.read_pool(2026, 13, "../x")
+
+
+def test_etr_cash_pool_matches_the_optimizer_rules():
+    def row(name, team, salary=5000, mean=10.0, is_main=True, pos="WR"):
+        return {"name": name, "team": team, "pos": pos, "salary": salary, "dk_score": mean,
+                "is_main": is_main, "opponent": "vs OPP"}
+    pool_rows = [row("Matched", "DET"), row("Omitted", "DET"), row("Uncovered", "CHI"),
+                 row("OffSlate", "DET", is_main=False), row("Unpriced", "DET", salary=None)]
+    extra = {"name": "Added", "team": "DET", "pos": "QB", "salary": 4800, "mean": 15.5}
+    payload = {"matches": {"Matched_DET": {"mean": 18.0}}, "teams": ["DET", "SEA"],
+               "etr_only": [extra, {**extra, "name": "OtherSlate", "team": "SEA"},
+                            {**extra, "name": "Matched"}]}
+    got = {p["name"]: p for p in etr_projections.build_cash_pool(payload, pool_rows)}
+    assert set(got) == {"Matched", "Omitted", "Uncovered", "Added"}
+    assert got["Matched"]["projection"] == 18.0 and got["Matched"]["sim_mean"] == 10.0
+    assert got["Omitted"]["etr_omitted"] and got["Omitted"]["projection"] == 0.0
+    assert not got["Uncovered"]["etr"] and got["Uncovered"]["projection"] == 10.0
+    assert got["Added"]["etr_only"] and got["Added"]["salary"] == 4800 and got["Added"]["opponent"] == "vs OPP"
+
+
+def test_season_row_and_totals(tmp_path):
+    base = str(tmp_path)
+    _write_standings(ce.main_slate_dir(2026, 1, base), "a.csv",
+                     [("Jared Goff", "QB", "20.0"), ("Devaughn Vele", "WR", "10.0"), ("Jets", "DST", "5")], 1000)
+    p = ce.benchmark_path(2026, base)
+    os.makedirs(os.path.dirname(p))
+    with open(p, "w") as f:
+        json.dump({"lineups": [{"week": 1, "label": "Adam Levitan", "h2h_win_pct": 60.0,
+                                "players": _players()[:2]}]}, f)
+    ours = [{"slots": _players()}, {"slots": _players()[1:]}]      # 35.0 and 15.0 real points
+    row = ce.season_row(2026, 1, ours, base)
+    assert (row["top"], row["avg"], row["best"], row["bench"]) == (35.0, 25.0, 35.0, 30.0)
+    assert row["n_beat_bench"] == 1 and row["shared"] == 2 and row["h2h_win_pct"] == 60.0
+    assert ce.season_row(2026, 2, ours, base) is None            # no standings archived
+    no_bench = {**row, "week": 10, "bench": None, "top": 500.0}
+    totals = ce.season_totals([row, no_bench])                   # unmatched week excluded
+    assert totals["weeks"] == 1 and totals["top"] == 35.0 and totals["top_beat_weeks"] == 1
+    assert (totals["n_beat_bench"], totals["n_builds"]) == (1, 2)
+    assert ce.season_totals([no_bench]) is None

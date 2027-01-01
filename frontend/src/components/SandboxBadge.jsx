@@ -15,7 +15,7 @@ export function SandboxBadge({ reason }) {
       border: '1px solid rgba(245, 158, 11, 0.25)',
       width: 'fit-content'
     }}
-    title={reason || "Using estimated mock sandbox data due to backend connectivity issues"}
+    title={reason || "The backend didn't answer, so some data on this page is missing"}
     >
       <span style={{
         width: '6px',
@@ -24,7 +24,7 @@ export function SandboxBadge({ reason }) {
         background: '#f59e0b',
         display: 'inline-block'
       }}></span>
-      <span>Sandbox Fallback</span>
+      <span>API offline</span>
     </div>
   );
 }
