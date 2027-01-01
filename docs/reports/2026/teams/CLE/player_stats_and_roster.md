@@ -8,58 +8,63 @@
 
 | Player | Pos | Rush Att | Rush Yds | Rush TDs |
 | :--- | :---: | :---: | :---: | :---: |
-| **Quinshon Judkins** | RB | 226.0 | 822.0 | 7.0 |
-| **Deshaun Watson** | QB | 85.0 | 413.0 | 2.0 |
-| **Dylan Sampson** | RB | 44.0 | 190.0 | 1.0 |
-| **Shedeur Sanders** | QB | 30.0 | 155.0 | 0.0 |
-| **Raheim Sanders** | RB | 24.0 | 99.0 | 0.0 |
-| **KC Concepcion** | WR | 18.0 | 67.0 | 1.0 |
-| **Michael Burton** | RB | 2.0 | 6.0 | 0.0 |
-| **Total** | — | 429.0 | 1752.0 | 11.0 |
+| **Quinshon Judkins** | RB | 184.0 | 672.0 | 5.0 |
+| **Deshaun Watson** | QB | 68.0 | 320.0 | 2.0 |
+| **Dylan Sampson** | RB | 57.0 | 253.0 | 1.0 |
+| **Raheim Sanders** | RB | 57.0 | 227.0 | 3.0 |
+| **Dylan Sampson** | RB | 56.0 | 250.0 | 1.0 |
+| **Raheim Sanders** | RB | 52.0 | 206.0 | 3.0 |
+| **Shedeur Sanders** | QB | 44.0 | 201.5 | 0.0 |
+| **KC Concepcion** | WR | 13.0 | 48.0 | 1.0 |
+| **Michael Burton** | RB | 1.0 | 2.0 | 0.0 |
+| **Total** | — | 532.0 | 2179.5 | 16.0 |
 
 **By Targets (season median)**
 
 | Player | Pos | Targets | Rec | Rec Yds | Rec TDs |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **KC Concepcion** | WR | 95.0 | 62.0 | 751.0 | 3.0 |
-| **Denzel Boston** | WR | 83.0 | 45.0 | 667.0 | 4.0 |
-| **Denzel Boston** | WR | 67.0 | 36.0 | 558.0 | 3.0 |
-| **Jerry Jeudy** | WR | 54.0 | 34.0 | 448.0 | 3.0 |
-| **Quinshon Judkins** | RB | 46.0 | 39.0 | 284.0 | 1.0 |
-| **Jerry Jeudy** | WR | 45.0 | 29.0 | 382.0 | 2.0 |
-| **Dylan Sampson** | RB | 44.0 | 30.0 | 255.5 | 0.0 |
-| **Harold Fannin** | TE | 23.0 | 15.0 | 150.0 | 1.0 |
-| **Raheim Sanders** | RB | 18.0 | 16.0 | 108.0 | 0.0 |
-| **Isaiah Bond** | WR | 18.0 | 9.0 | 136.0 | 0.0 |
-| **Tylan Wallace** | WR | 17.0 | 11.0 | 113.0 | 0.0 |
-| **Blake Whiteheart** | TE | 12.0 | 6.0 | 64.0 | 1.0 |
-| **Malachi Corley** | WR | 9.0 | 7.0 | 76.0 | 0.0 |
-| **Michael Burton** | RB | 5.0 | 2.0 | 15.0 | 0.0 |
-| **Davon Booth** | RB | 3.0 | 2.0 | 17.0 | 0.0 |
-| **Total** | — | 539.0 | 343.0 | 4024.5 | 18.0 |
+| **KC Concepcion** | WR | 103.0 | 68.0 | 808.0 | 2.0 |
+| **Denzel Boston** | WR | 85.0 | 47.0 | 700.0 | 5.0 |
+| **Jerry Jeudy** | WR | 51.0 | 35.0 | 421.0 | 2.0 |
+| **Jerry Jeudy** | WR | 50.0 | 35.0 | 421.5 | 2.0 |
+| **Dylan Sampson** | RB | 47.0 | 34.0 | 281.0 | 0.0 |
+| **Dylan Sampson** | RB | 47.0 | 34.0 | 276.0 | 0.0 |
+| **Quinshon Judkins** | RB | 39.0 | 33.0 | 246.0 | 0.0 |
+| **Tylan Wallace** | WR | 16.0 | 10.0 | 92.0 | 0.0 |
+| **Raheim Sanders** | RB | 16.0 | 15.0 | 90.0 | 0.0 |
+| **Raheim Sanders** | RB | 16.0 | 15.0 | 89.0 | 0.0 |
+| **Isaiah Bond** | WR | 11.0 | 6.0 | 90.0 | 0.0 |
+| **Isaiah Bond** | WR | 11.0 | 6.0 | 93.0 | 0.0 |
+| **Harold Fannin** | TE | 11.0 | 8.0 | 77.0 | 0.0 |
+| **Blake Whiteheart** | TE | 10.0 | 6.0 | 57.0 | 1.0 |
+| **Malachi Corley** | WR | 9.0 | 6.0 | 70.0 | 0.0 |
+| **Carsen Ryan** | TE | 3.0 | 2.0 | 30.0 | 0.0 |
+| **Michael Burton** | RB | 2.0 | 0.0 | 0.0 | 0.0 |
+| **Davon Booth** | RB | 1.0 | 0.0 | 0.0 | 0.0 |
+| **Total** | — | 528.0 | 360.0 | 3841.5 | 12.0 |
 
 ## Quarterbacks
 
 | Player | Slot | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Deshaun Watson** | QB | Pass Yds | 2845.0 | 3000.9 | 3112.0 | **3190.0** | 3272.2 | 3395.0 | 3601.0 |
-| **Deshaun Watson** | QB | Pass TDs | 8.0 | 10.0 | 12.0 | **13.0** | 15.0 | 17.0 | 20.0 |
-| **Deshaun Watson** | QB | Cmp % | 44.7 | 53.9 | 58.3 | **61.3** | 64.0 | 69.0 | 75.0 |
-| **Deshaun Watson** | QB | INTs | 4.0 | 4.0 | 5.0 | **6.0** | 8.0 | 10.0 | 14.0 |
-| **Deshaun Watson** | QB | Std Fantasy | 165.5 | 181.5 | 195.6 | **205.2** | 215.0 | 231.9 | 265.7 |
-| **Deshaun Watson** | QB | DK Fantasy | 191.3 | 205.3 | 218.4 | **227.5** | 237.8 | 255.2 | 289.7 |
-| **Shedeur Sanders** | QB2 | Pass Yds | 520.0 | 582.0 | 628.0 | **668.0** | 705.0 | 762.0 | 905.0 |
-| **Shedeur Sanders** | QB2 | Pass TDs | 4.0 | 4.0 | 5.0 | **5.0** | 6.0 | 7.0 | 9.0 |
-| **Shedeur Sanders** | QB2 | Cmp % | 25.0 | 43.9 | 53.1 | **60.0** | 66.7 | 75.9 | 92.3 |
-| **Shedeur Sanders** | QB2 | INTs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 5.0 |
-| **Shedeur Sanders** | QB2 | Std Fantasy | 43.7 | 50.4 | 55.7 | **61.1** | 66.7 | 75.8 | 93.8 |
-| **Shedeur Sanders** | QB2 | DK Fantasy | 53.7 | 58.7 | 63.8 | **69.1** | 74.7 | 84.0 | 102.5 |
-| **Team Total** | — | Pass Yds | 534.0 | 757.0 | 875.0 | **960.0** | 1055.0 | 1194.0 | 1418.0 |
-| **Team Total** | — | Pass TDs | 0.0 | 3.0 | 5.0 | **7.0** | 8.0 | 10.0 | 14.0 |
-| **Team Total** | — | Cmp % | 47.2 | 54.1 | 58.3 | **60.9** | 63.6 | 67.6 | 71.9 |
-| **Team Total** | — | INTs | 0.0 | 1.0 | 2.0 | **3.0** | 4.0 | 6.0 | 11.0 |
-| **Team Total** | — | Std Fantasy | 25.3 | 51.7 | 66.1 | **77.3** | 88.6 | 106.3 | 128.5 |
-| **Team Total** | — | DK Fantasy | 37.3 | 57.6 | 72.7 | **83.5** | 94.8 | 112.5 | 138.1 |
+| **Deshaun Watson** | QB | Pass Yds | 2416.0 | 2490.9 | 2547.0 | **2585.0** | 2625.0 | 2691.1 | 2843.0 |
+| **Deshaun Watson** | QB | Pass TDs | 8.0 | 8.0 | 8.0 | **9.0** | 10.0 | 11.0 | 12.0 |
+| **Deshaun Watson** | QB | Cmp % | 34.3 | 48.3 | 56.2 | **62.1** | 67.7 | 76.0 | 86.8 |
+| **Deshaun Watson** | QB | INTs | 4.0 | 4.0 | 4.0 | **4.0** | 5.0 | 6.0 | 8.0 |
+| **Deshaun Watson** | QB | Std Fantasy | 141.9 | 148.6 | 153.5 | **157.8** | 163.0 | 171.1 | 192.0 |
+| **Deshaun Watson** | QB | DK Fantasy | 162.9 | 168.3 | 172.8 | **176.8** | 181.9 | 191.0 | 211.0 |
+| **Shedeur Sanders** | QB2 | Pass Yds | 1215.0 | 1306.0 | 1356.0 | **1393.0** | 1434.2 | 1492.0 | 1576.0 |
+| **Shedeur Sanders** | QB2 | Pass TDs | 6.0 | 6.0 | 7.0 | **8.0** | 8.0 | 9.0 | 12.0 |
+| **Shedeur Sanders** | QB2 | Cmp % | 42.1 | 53.3 | 63.0 | **68.6** | 75.0 | 82.6 | 100.0 |
+| **Shedeur Sanders** | QB2 | INTs | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 4.0 | 6.0 |
+| **Shedeur Sanders** | QB2 | Std Fantasy | 70.6 | 81.0 | 87.0 | **92.0** | 97.4 | 107.0 | 122.0 |
+| **Shedeur Sanders** | QB2 | DK Fantasy | 88.6 | 95.1 | 101.0 | **106.1** | 111.4 | 120.8 | 137.6 |
+| **Team Total** | — | Pass Yds | 185.0 | 282.0 | 358.0 | **408.0** | 464.0 | 547.0 | 681.0 |
+| **Team Total** | — | Pass TDs | 0.0 | 0.0 | 2.0 | **3.0** | 4.0 | 5.0 | 7.0 |
+| **Team Total** | — | Cmp % | 43.9 | 55.4 | 60.9 | **65.1** | 69.0 | 74.6 | 84.9 |
+| **Team Total** | — | INTs | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 5.0 |
+| **Team Total** | — | Std Fantasy | 4.4 | 17.4 | 25.3 | **32.9** | 39.8 | 51.5 | 78.7 |
+| **Team Total** | — | DK Fantasy | 7.8 | 19.9 | 27.4 | **34.9** | 41.8 | 54.0 | 78.7 |
 
 ## Running Backs
 
@@ -68,120 +73,150 @@
 | **Davon Booth** | RB6 | Rush Att | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 0.0 |
 | **Davon Booth** | RB6 | Rush Yds | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 0.0 |
 | **Davon Booth** | RB6 | Rush TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 0.0 |
-| **Davon Booth** | RB6 | Receptions | 0.0 | 0.0 | 1.0 | **2.0** | 3.0 | 5.0 | 9.0 |
-| **Davon Booth** | RB6 | Std Fantasy | -0.6 | 0.0 | 1.3 | **2.8** | 4.7 | 8.2 | 20.9 |
-| **Davon Booth** | RB6 | DK Fantasy | 0.0 | 0.0 | 2.0 | **3.8** | 6.3 | 10.6 | 25.4 |
-| **Dylan Sampson** | RB2 | Rush Att | 30.0 | 37.0 | 41.0 | **44.0** | 47.0 | 52.0 | 59.0 |
-| **Dylan Sampson** | RB2 | Rush Yds | 118.0 | 151.0 | 171.0 | **190.0** | 213.0 | 249.0 | 335.0 |
-| **Dylan Sampson** | RB2 | Rush TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 4.0 |
-| **Dylan Sampson** | RB2 | Receptions | 22.0 | 26.0 | 28.0 | **30.0** | 33.0 | 36.0 | 43.0 |
-| **Dylan Sampson** | RB2 | Std Fantasy | 49.6 | 57.6 | 63.4 | **69.0** | 74.9 | 85.5 | 108.7 |
-| **Dylan Sampson** | RB2 | DK Fantasy | 67.6 | 77.6 | 84.2 | **90.4** | 97.4 | 109.5 | 133.8 |
-| **Michael Burton** | RB4 | Rush Att | 1.0 | 1.0 | 1.0 | **2.0** | 3.0 | 4.0 | 9.0 |
-| **Michael Burton** | RB4 | Rush Yds | -7.0 | 1.0 | 2.0 | **6.0** | 11.0 | 24.0 | 79.0 |
+| **Davon Booth** | RB6 | Receptions | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 4.0 |
+| **Davon Booth** | RB6 | Std Fantasy | -1.1 | 0.0 | 0.0 | **0.0** | 1.4 | 2.9 | 11.7 |
+| **Davon Booth** | RB6 | DK Fantasy | 0.0 | 0.0 | 0.0 | **0.0** | 2.0 | 4.0 | 12.7 |
+| **Dylan Sampson** | RB2 | Rush Att | 53.0 | 54.0 | 56.0 | **57.0** | 58.0 | 61.0 | 65.0 |
+| **Dylan Sampson** | RB2 | Rush Yds | 230.0 | 237.0 | 245.0 | **253.0** | 264.0 | 286.0 | 332.0 |
+| **Dylan Sampson** | RB2 | Rush TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 3.0 |
+| **Dylan Sampson** | RB2 | Receptions | 32.0 | 32.0 | 33.0 | **34.0** | 35.0 | 37.0 | 40.0 |
+| **Dylan Sampson** | RB2 | Std Fantasy | 70.8 | 73.0 | 74.8 | **76.7** | 79.4 | 85.7 | 103.2 |
+| **Dylan Sampson** | RB2 | DK Fantasy | 94.2 | 95.3 | 97.7 | **99.8** | 103.0 | 109.5 | 129.7 |
+| **Dylan Sampson** | RB3 | Rush Att | 53.0 | 54.0 | 55.0 | **56.0** | 58.0 | 60.0 | 64.0 |
+| **Dylan Sampson** | RB3 | Rush Yds | 231.0 | 236.0 | 242.0 | **250.0** | 261.0 | 282.0 | 401.0 |
+| **Dylan Sampson** | RB3 | Rush TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 3.0 |
+| **Dylan Sampson** | RB3 | Receptions | 32.0 | 32.0 | 33.0 | **34.0** | 36.0 | 37.0 | 40.0 |
+| **Dylan Sampson** | RB3 | Std Fantasy | 70.6 | 73.3 | 75.2 | **77.6** | 81.2 | 88.2 | 105.3 |
+| **Dylan Sampson** | RB3 | DK Fantasy | 93.7 | 95.8 | 98.2 | **101.0** | 104.8 | 112.1 | 131.8 |
+| **Michael Burton** | RB4 | Rush Att | 1.0 | 1.0 | 1.0 | **1.0** | 1.2 | 2.0 | 5.0 |
+| **Michael Burton** | RB4 | Rush Yds | -8.0 | 2.0 | 2.0 | **2.0** | 2.0 | 11.0 | 59.0 |
 | **Michael Burton** | RB4 | Rush TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
-| **Michael Burton** | RB4 | Receptions | 0.0 | 0.0 | 1.0 | **2.0** | 3.0 | 5.0 | 8.0 |
-| **Michael Burton** | RB4 | Std Fantasy | -0.6 | 0.5 | 2.0 | **3.5** | 5.4 | 10.2 | 20.6 |
-| **Michael Burton** | RB4 | DK Fantasy | -0.1 | 0.6 | 2.8 | **4.6** | 6.9 | 12.3 | 23.1 |
-| **Quinshon Judkins** | RB1 | Rush Att | 195.0 | 210.0 | 218.0 | **226.0** | 233.0 | 243.0 | 264.0 |
-| **Quinshon Judkins** | RB1 | Rush Yds | 655.0 | 725.0 | 777.0 | **822.0** | 868.0 | 938.0 | 1053.0 |
-| **Quinshon Judkins** | RB1 | Rush TDs | 4.0 | 5.0 | 6.0 | **7.0** | 8.0 | 11.0 | 17.0 |
-| **Quinshon Judkins** | RB1 | Receptions | 31.0 | 34.0 | 36.0 | **39.0** | 41.0 | 44.0 | 50.0 |
-| **Quinshon Judkins** | RB1 | Std Fantasy | 141.3 | 152.8 | 165.9 | **176.6** | 189.6 | 209.6 | 247.7 |
-| **Quinshon Judkins** | RB1 | DK Fantasy | 163.8 | 178.3 | 192.3 | **203.6** | 217.2 | 240.6 | 277.7 |
-| **Raheim Sanders** | RB3 | Rush Att | 15.0 | 19.0 | 21.0 | **24.0** | 26.0 | 30.0 | 38.0 |
-| **Raheim Sanders** | RB3 | Rush Yds | 55.0 | 71.0 | 86.0 | **99.0** | 118.0 | 150.0 | 212.0 |
-| **Raheim Sanders** | RB3 | Rush TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
-| **Raheim Sanders** | RB3 | Receptions | 11.0 | 13.0 | 15.0 | **16.0** | 18.0 | 20.0 | 26.0 |
-| **Raheim Sanders** | RB3 | Std Fantasy | 19.7 | 23.1 | 26.7 | **29.7** | 34.0 | 42.0 | 52.2 |
-| **Raheim Sanders** | RB3 | DK Fantasy | 26.4 | 30.1 | 34.4 | **38.0** | 43.0 | 50.7 | 61.2 |
-| **Team Total** | — | Rush Att | 68.0 | 86.0 | 98.0 | **106.0** | 115.0 | 128.0 | 148.0 |
-| **Team Total** | — | Rush Yds | 217.0 | 308.0 | 378.0 | **434.0** | 491.0 | 577.0 | 710.0 |
-| **Team Total** | — | Rush TDs | 0.0 | 1.0 | 2.0 | **3.0** | 5.0 | 7.0 | 13.0 |
-| **Team Total** | — | Receptions | 15.0 | 21.0 | 26.0 | **30.0** | 34.0 | 40.0 | 49.0 |
-| **Team Total** | — | Std Fantasy | 50.2 | 76.8 | 94.2 | **108.2** | 123.7 | 146.5 | 183.6 |
-| **Team Total** | — | DK Fantasy | 63.2 | 90.8 | 111.8 | **125.2** | 142.8 | 167.4 | 209.0 |
+| **Michael Burton** | RB4 | Receptions | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 4.0 |
+| **Michael Burton** | RB4 | Std Fantasy | -1.6 | 0.2 | 0.2 | **0.5** | 1.7 | 4.1 | 12.3 |
+| **Michael Burton** | RB4 | DK Fantasy | -0.8 | 0.2 | 0.2 | **0.6** | 2.3 | 4.8 | 13.3 |
+| **Quinshon Judkins** | RB1 | Rush Att | 170.0 | 175.0 | 180.0 | **184.0** | 187.0 | 193.0 | 201.0 |
+| **Quinshon Judkins** | RB1 | Rush Yds | 578.0 | 617.0 | 648.0 | **672.0** | 700.0 | 742.0 | 819.0 |
+| **Quinshon Judkins** | RB1 | Rush TDs | 4.0 | 4.0 | 4.0 | **5.0** | 6.0 | 7.0 | 10.0 |
+| **Quinshon Judkins** | RB1 | Receptions | 30.0 | 31.0 | 32.0 | **33.0** | 35.0 | 37.0 | 41.0 |
+| **Quinshon Judkins** | RB1 | Std Fantasy | 120.8 | 127.1 | 134.6 | **140.2** | 146.8 | 158.3 | 176.4 |
+| **Quinshon Judkins** | RB1 | DK Fantasy | 141.8 | 149.8 | 157.4 | **163.9** | 170.9 | 183.0 | 205.9 |
+| **Raheim Sanders** | RB2 | Rush Att | 49.0 | 52.0 | 54.0 | **57.0** | 59.0 | 62.0 | 68.0 |
+| **Raheim Sanders** | RB2 | Rush Yds | 191.0 | 202.0 | 215.0 | **227.0** | 243.0 | 273.0 | 345.0 |
+| **Raheim Sanders** | RB2 | Rush TDs | 3.0 | 3.0 | 3.0 | **3.0** | 4.0 | 5.0 | 7.0 |
+| **Raheim Sanders** | RB2 | Receptions | 14.0 | 14.0 | 14.0 | **15.0** | 15.0 | 16.0 | 18.0 |
+| **Raheim Sanders** | RB2 | Std Fantasy | 53.0 | 54.7 | 56.6 | **59.3** | 63.6 | 70.8 | 87.8 |
+| **Raheim Sanders** | RB2 | DK Fantasy | 63.0 | 64.8 | 66.9 | **69.8** | 74.1 | 81.8 | 101.8 |
+| **Raheim Sanders** | RB3 | Rush Att | 49.0 | 50.0 | 51.0 | **52.0** | 54.0 | 56.0 | 59.0 |
+| **Raheim Sanders** | RB3 | Rush Yds | 185.0 | 194.0 | 200.0 | **206.0** | 217.0 | 235.0 | 308.0 |
+| **Raheim Sanders** | RB3 | Rush TDs | 3.0 | 3.0 | 3.0 | **3.0** | 3.0 | 4.0 | 6.0 |
+| **Raheim Sanders** | RB3 | Receptions | 14.0 | 14.0 | 14.0 | **15.0** | 16.0 | 17.0 | 19.0 |
+| **Raheim Sanders** | RB3 | Std Fantasy | 51.9 | 53.6 | 54.7 | **56.1** | 59.0 | 64.6 | 77.8 |
+| **Raheim Sanders** | RB3 | DK Fantasy | 62.9 | 63.6 | 65.0 | **66.8** | 69.8 | 75.6 | 88.8 |
+| **Team Total** | — | Rush Att | 23.0 | 31.0 | 38.0 | **44.0** | 49.0 | 58.0 | 72.0 |
+| **Team Total** | — | Rush Yds | 65.0 | 125.0 | 170.0 | **208.0** | 246.2 | 302.0 | 425.0 |
+| **Team Total** | — | Rush TDs | 0.0 | 0.0 | 1.0 | **2.0** | 3.0 | 4.0 | 7.0 |
+| **Team Total** | — | Receptions | 1.0 | 7.0 | 9.0 | **11.0** | 13.0 | 17.0 | 24.0 |
+| **Team Total** | — | Std Fantasy | 19.7 | 28.9 | 39.8 | **48.4** | 58.0 | 73.7 | 94.5 |
+| **Team Total** | — | DK Fantasy | 22.7 | 33.9 | 46.1 | **54.4** | 64.9 | 82.3 | 104.7 |
 
 ## Wide Receivers & Tight Ends
 
 | Player | Slot | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Blake Whiteheart** | WR8 | Targets | 8.0 | 9.0 | 10.0 | **12.0** | 13.0 | 15.0 | 19.0 |
-| **Blake Whiteheart** | WR8 | Receptions | 4.0 | 4.0 | 5.0 | **6.0** | 7.0 | 9.0 | 12.0 |
-| **Blake Whiteheart** | WR8 | Rec Yds | 41.0 | 48.0 | 53.0 | **64.0** | 80.0 | 116.0 | 196.0 |
-| **Blake Whiteheart** | WR8 | Rec TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 2.0 | 3.0 |
-| **Blake Whiteheart** | WR8 | Std Fantasy | 12.4 | 12.8 | 14.1 | **15.6** | 18.2 | 25.2 | 35.9 |
-| **Blake Whiteheart** | WR8 | DK Fantasy | 14.8 | 14.8 | 16.7 | **18.7** | 22.0 | 29.5 | 40.9 |
-| **Denzel Boston** | WR3 | Targets | 71.0 | 76.0 | 80.0 | **83.0** | 86.0 | 91.0 | 101.0 |
-| **Denzel Boston** | WR3 | Receptions | 37.0 | 40.0 | 43.0 | **45.0** | 47.0 | 50.0 | 56.0 |
-| **Denzel Boston** | WR3 | Rec Yds | 556.0 | 593.0 | 633.0 | **667.0** | 705.0 | 764.0 | 893.0 |
-| **Denzel Boston** | WR3 | Rec TDs | 3.0 | 3.0 | 4.0 | **4.0** | 5.0 | 7.0 | 10.0 |
-| **Denzel Boston** | WR3 | Std Fantasy | 93.3 | 100.2 | 108.6 | **115.4** | 124.4 | 136.8 | 166.6 |
-| **Denzel Boston** | WR3 | DK Fantasy | 115.3 | 123.9 | 133.2 | **141.4** | 151.4 | 166.0 | 199.6 |
-| **Denzel Boston** | WR4 | Targets | 63.0 | 64.0 | 65.0 | **67.0** | 68.0 | 71.0 | 76.0 |
-| **Denzel Boston** | WR4 | Receptions | 34.0 | 34.0 | 35.0 | **36.0** | 37.0 | 39.0 | 42.0 |
-| **Denzel Boston** | WR4 | Rec Yds | 537.0 | 542.0 | 547.0 | **558.0** | 571.0 | 598.0 | 650.0 |
-| **Denzel Boston** | WR4 | Rec TDs | 3.0 | 3.0 | 3.0 | **3.0** | 4.0 | 5.0 | 7.0 |
-| **Denzel Boston** | WR4 | Std Fantasy | 89.2 | 89.2 | 90.7 | **92.9** | 97.2 | 104.0 | 118.0 |
-| **Denzel Boston** | WR4 | DK Fantasy | 109.2 | 109.2 | 111.3 | **114.1** | 118.4 | 125.9 | 140.5 |
-| **Harold Fannin** | WR1 | Targets | 8.0 | 16.0 | 20.0 | **23.0** | 26.0 | 31.0 | 39.0 |
-| **Harold Fannin** | WR1 | Receptions | 4.0 | 9.0 | 12.0 | **15.0** | 17.0 | 21.0 | 28.0 |
-| **Harold Fannin** | WR1 | Rec Yds | 30.0 | 71.9 | 112.8 | **150.0** | 191.0 | 251.0 | 398.0 |
-| **Harold Fannin** | WR1 | Rec TDs | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 5.0 |
-| **Harold Fannin** | WR1 | Std Fantasy | 6.5 | 14.5 | 22.2 | **29.2** | 36.3 | 48.8 | 70.9 |
-| **Harold Fannin** | WR1 | DK Fantasy | 9.5 | 20.1 | 29.0 | **36.7** | 45.3 | 60.1 | 90.9 |
-| **Isaiah Bond** | WR5 | Targets | 10.0 | 13.0 | 16.0 | **18.0** | 19.0 | 23.0 | 27.0 |
-| **Isaiah Bond** | WR5 | Receptions | 5.0 | 6.0 | 8.0 | **9.0** | 10.0 | 13.0 | 18.0 |
-| **Isaiah Bond** | WR5 | Rec Yds | 82.0 | 93.0 | 115.0 | **136.0** | 163.0 | 210.0 | 327.0 |
-| **Isaiah Bond** | WR5 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
-| **Isaiah Bond** | WR5 | Std Fantasy | 11.1 | 12.5 | 15.5 | **18.4** | 22.1 | 28.8 | 41.7 |
-| **Isaiah Bond** | WR5 | DK Fantasy | 13.6 | 15.6 | 19.5 | **23.0** | 27.2 | 34.6 | 50.7 |
-| **Jerry Jeudy** | WR3 | Targets | 42.0 | 43.0 | 44.0 | **45.0** | 47.0 | 49.0 | 52.0 |
-| **Jerry Jeudy** | WR3 | Receptions | 27.0 | 27.0 | 28.0 | **29.0** | 30.0 | 32.0 | 36.0 |
-| **Jerry Jeudy** | WR3 | Rec Yds | 359.0 | 364.0 | 370.0 | **382.0** | 396.0 | 422.0 | 514.0 |
-| **Jerry Jeudy** | WR3 | Rec TDs | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 3.0 | 5.0 |
-| **Jerry Jeudy** | WR3 | Std Fantasy | 59.9 | 61.9 | 63.4 | **65.7** | 69.4 | 75.4 | 93.6 |
-| **Jerry Jeudy** | WR3 | DK Fantasy | 77.9 | 78.4 | 80.6 | **83.2** | 87.2 | 93.8 | 114.1 |
-| **Jerry Jeudy** | WR4 | Targets | 44.0 | 48.0 | 51.0 | **54.0** | 56.0 | 60.0 | 67.0 |
-| **Jerry Jeudy** | WR4 | Receptions | 27.0 | 30.0 | 32.0 | **34.0** | 36.0 | 39.0 | 45.0 |
-| **Jerry Jeudy** | WR4 | Rec Yds | 364.0 | 391.0 | 422.0 | **448.0** | 478.0 | 531.0 | 659.0 |
-| **Jerry Jeudy** | WR4 | Rec TDs | 2.0 | 2.0 | 2.0 | **3.0** | 3.0 | 4.0 | 8.0 |
-| **Jerry Jeudy** | WR4 | Std Fantasy | 61.9 | 67.7 | 73.0 | **77.7** | 83.5 | 93.1 | 130.4 |
-| **Jerry Jeudy** | WR4 | DK Fantasy | 78.4 | 86.4 | 92.6 | **98.1** | 104.4 | 114.9 | 158.9 |
-| **KC Concepcion** | WR2 | Targets | 84.0 | 88.0 | 92.0 | **95.0** | 98.0 | 103.0 | 111.0 |
-| **KC Concepcion** | WR2 | Receptions | 51.0 | 56.0 | 59.0 | **62.0** | 64.0 | 68.0 | 76.0 |
-| **KC Concepcion** | WR2 | Rec Yds | 610.0 | 671.0 | 715.0 | **751.0** | 792.0 | 863.0 | 1057.0 |
-| **KC Concepcion** | WR2 | Rec TDs | 2.0 | 2.0 | 2.0 | **3.0** | 3.0 | 5.0 | 9.0 |
-| **KC Concepcion** | WR2 | Std Fantasy | 109.1 | 119.7 | 127.2 | **133.8** | 141.9 | 154.5 | 189.9 |
-| **KC Concepcion** | WR2 | DK Fantasy | 138.6 | 152.7 | 161.3 | **169.2** | 178.2 | 191.8 | 229.4 |
-| **Malachi Corley** | WR7 | Targets | 4.0 | 5.0 | 7.0 | **9.0** | 10.0 | 12.0 | 17.0 |
-| **Malachi Corley** | WR7 | Receptions | 3.0 | 4.0 | 6.0 | **7.0** | 8.0 | 11.0 | 15.0 |
-| **Malachi Corley** | WR7 | Rec Yds | 33.0 | 40.0 | 57.0 | **76.0** | 100.0 | 140.0 | 213.0 |
-| **Malachi Corley** | WR7 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
-| **Malachi Corley** | WR7 | Std Fantasy | 5.2 | 6.2 | 8.6 | **11.2** | 14.6 | 21.6 | 38.3 |
-| **Malachi Corley** | WR7 | DK Fantasy | 6.7 | 8.3 | 11.6 | **14.8** | 18.8 | 26.4 | 43.3 |
-| **Tylan Wallace** | WR6 | Targets | 12.0 | 14.0 | 16.0 | **17.0** | 19.0 | 22.0 | 30.0 |
-| **Tylan Wallace** | WR6 | Receptions | 8.0 | 9.0 | 10.0 | **11.0** | 13.0 | 15.0 | 19.0 |
-| **Tylan Wallace** | WR6 | Rec Yds | 67.0 | 74.0 | 92.0 | **113.0** | 136.0 | 184.0 | 325.0 |
-| **Tylan Wallace** | WR6 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 3.0 |
-| **Tylan Wallace** | WR6 | Std Fantasy | 11.2 | 12.1 | 14.4 | **17.0** | 20.0 | 27.5 | 43.4 |
-| **Tylan Wallace** | WR6 | DK Fantasy | 15.2 | 16.6 | 19.5 | **22.9** | 26.3 | 34.5 | 53.5 |
-| **Team Total** | — | Targets | 74.0 | 89.0 | 100.0 | **108.0** | 115.0 | 125.0 | 139.0 |
-| **Team Total** | — | Receptions | 41.0 | 53.0 | 59.0 | **65.0** | 71.0 | 79.0 | 91.0 |
-| **Team Total** | — | Rec Yds | 379.0 | 541.0 | 650.8 | **728.0** | 810.2 | 939.0 | 1149.0 |
-| **Team Total** | — | Rec TDs | 0.0 | 2.0 | 4.0 | **5.0** | 7.0 | 9.0 | 13.0 |
-| **Team Total** | — | Std Fantasy | 73.9 | 104.1 | 124.3 | **140.9** | 155.7 | 178.8 | 214.2 |
-| **Team Total** | — | DK Fantasy | 99.9 | 132.8 | 156.2 | **174.8** | 192.1 | 217.6 | 263.2 |
+| **Blake Whiteheart** | WR8 | Targets | 9.0 | 9.0 | 10.0 | **10.0** | 11.0 | 13.0 | 18.0 |
+| **Blake Whiteheart** | WR8 | Receptions | 5.0 | 5.0 | 5.0 | **6.0** | 7.0 | 8.0 | 13.0 |
+| **Blake Whiteheart** | WR8 | Rec Yds | 45.0 | 53.0 | 53.0 | **57.0** | 66.0 | 89.0 | 173.0 |
+| **Blake Whiteheart** | WR8 | Rec TDs | 1.0 | 1.0 | 1.0 | **1.0** | 1.0 | 1.0 | 2.0 |
+| **Blake Whiteheart** | WR8 | Std Fantasy | 12.5 | 13.8 | 13.8 | **14.7** | 16.0 | 19.5 | 30.3 |
+| **Blake Whiteheart** | WR8 | DK Fantasy | 16.3 | 16.3 | 16.3 | **17.7** | 19.2 | 23.5 | 34.8 |
+| **Carsen Ryan** | WR9 | Targets | 2.0 | 2.0 | 2.0 | **3.0** | 3.0 | 5.0 | 8.0 |
+| **Carsen Ryan** | WR9 | Receptions | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 4.0 | 6.0 |
+| **Carsen Ryan** | WR9 | Rec Yds | 25.0 | 30.0 | 30.0 | **30.0** | 39.0 | 60.0 | 99.0 |
+| **Carsen Ryan** | WR9 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Carsen Ryan** | WR9 | Std Fantasy | 2.9 | 4.0 | 4.0 | **4.0** | 5.5 | 7.8 | 15.8 |
+| **Carsen Ryan** | WR9 | DK Fantasy | 5.0 | 5.0 | 5.0 | **5.0** | 7.1 | 9.8 | 18.3 |
+| **Cedric Tillman** | WR10 | Targets | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 5.0 |
+| **Cedric Tillman** | WR10 | Receptions | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 1.0 | 4.0 |
+| **Cedric Tillman** | WR10 | Rec Yds | -4.0 | 0.0 | 0.0 | **0.0** | 1.0 | 20.0 | 68.0 |
+| **Cedric Tillman** | WR10 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Cedric Tillman** | WR10 | Std Fantasy | 0.0 | 0.0 | 0.0 | **0.0** | 0.6 | 2.5 | 10.6 |
+| **Cedric Tillman** | WR10 | DK Fantasy | 0.0 | 0.0 | 0.0 | **0.0** | 1.1 | 3.3 | 11.6 |
+| **Denzel Boston** | WR3 | Targets | 76.0 | 80.0 | 83.0 | **85.0** | 87.0 | 91.0 | 95.0 |
+| **Denzel Boston** | WR3 | Receptions | 42.0 | 44.0 | 45.0 | **47.0** | 49.0 | 51.0 | 55.0 |
+| **Denzel Boston** | WR3 | Rec Yds | 649.0 | 657.0 | 677.0 | **700.0** | 726.0 | 770.0 | 835.0 |
+| **Denzel Boston** | WR3 | Rec TDs | 4.0 | 4.0 | 4.0 | **5.0** | 5.0 | 6.0 | 8.0 |
+| **Denzel Boston** | WR3 | Std Fantasy | 109.9 | 112.2 | 116.6 | **121.1** | 127.3 | 136.0 | 153.2 |
+| **Denzel Boston** | WR3 | DK Fantasy | 133.9 | 137.1 | 142.7 | **147.7** | 154.5 | 164.3 | 183.7 |
+| **Gage Larvadain** | WR11 | Targets | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 1.0 | 3.0 |
+| **Gage Larvadain** | WR11 | Receptions | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
+| **Gage Larvadain** | WR11 | Rec Yds | -4.0 | 0.0 | 0.0 | **0.0** | 0.0 | 12.0 | 54.0 |
+| **Gage Larvadain** | WR11 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 0.0 |
+| **Gage Larvadain** | WR11 | Std Fantasy | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.8 | 6.4 |
+| **Gage Larvadain** | WR11 | DK Fantasy | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 2.3 | 7.4 |
+| **Harold Fannin** | WR1 | Targets | 2.0 | 6.0 | 9.0 | **11.0** | 13.0 | 16.0 | 22.0 |
+| **Harold Fannin** | WR1 | Receptions | 0.0 | 3.0 | 6.0 | **8.0** | 9.0 | 12.0 | 19.0 |
+| **Harold Fannin** | WR1 | Rec Yds | -2.0 | 22.0 | 49.0 | **77.0** | 106.0 | 150.1 | 223.0 |
+| **Harold Fannin** | WR1 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 4.0 |
+| **Harold Fannin** | WR1 | Std Fantasy | 0.0 | 4.4 | 9.4 | **13.7** | 19.0 | 27.0 | 42.6 |
+| **Harold Fannin** | WR1 | DK Fantasy | 0.0 | 6.6 | 12.7 | **17.7** | 23.8 | 33.1 | 53.1 |
+| **Isaiah Bond** | WR4 | Targets | 9.0 | 9.0 | 10.0 | **11.0** | 12.0 | 13.0 | 16.0 |
+| **Isaiah Bond** | WR4 | Receptions | 5.0 | 5.0 | 5.0 | **6.0** | 7.0 | 8.0 | 10.0 |
+| **Isaiah Bond** | WR4 | Rec Yds | 81.0 | 86.0 | 86.0 | **93.0** | 107.0 | 135.0 | 186.0 |
+| **Isaiah Bond** | WR4 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
+| **Isaiah Bond** | WR4 | Std Fantasy | 9.7 | 11.1 | 11.1 | **12.7** | 14.7 | 20.3 | 32.8 |
+| **Isaiah Bond** | WR4 | DK Fantasy | 13.2 | 13.6 | 13.6 | **15.7** | 18.1 | 23.8 | 36.8 |
+| **Isaiah Bond** | WR5 | Targets | 9.0 | 9.0 | 10.0 | **11.0** | 12.0 | 13.0 | 16.0 |
+| **Isaiah Bond** | WR5 | Receptions | 5.0 | 5.0 | 5.0 | **6.0** | 6.0 | 8.0 | 10.0 |
+| **Isaiah Bond** | WR5 | Rec Yds | 82.0 | 86.0 | 86.0 | **90.0** | 104.0 | 131.0 | 219.0 |
+| **Isaiah Bond** | WR5 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Isaiah Bond** | WR5 | Std Fantasy | 10.4 | 11.1 | 11.1 | **12.0** | 13.6 | 16.9 | 31.9 |
+| **Isaiah Bond** | WR5 | DK Fantasy | 13.6 | 13.6 | 13.6 | **15.0** | 16.8 | 20.5 | 38.9 |
+| **Jerry Jeudy** | WR4 | Targets | 48.0 | 48.0 | 50.0 | **51.0** | 52.0 | 54.0 | 57.0 |
+| **Jerry Jeudy** | WR4 | Receptions | 33.0 | 33.0 | 34.0 | **35.0** | 36.0 | 37.0 | 40.0 |
+| **Jerry Jeudy** | WR4 | Rec Yds | 400.0 | 405.0 | 409.0 | **421.0** | 434.0 | 462.0 | 537.0 |
+| **Jerry Jeudy** | WR4 | Rec TDs | 2.0 | 2.0 | 2.0 | **2.0** | 2.0 | 3.0 | 4.0 |
+| **Jerry Jeudy** | WR4 | Std Fantasy | 66.7 | 67.0 | 68.1 | **69.8** | 72.3 | 77.5 | 87.2 |
+| **Jerry Jeudy** | WR4 | DK Fantasy | 87.5 | 87.5 | 89.2 | **91.3** | 94.4 | 99.9 | 110.7 |
+| **Jerry Jeudy** | WR5 | Targets | 48.0 | 48.0 | 49.0 | **50.0** | 51.0 | 53.0 | 56.0 |
+| **Jerry Jeudy** | WR5 | Receptions | 33.0 | 33.0 | 34.0 | **35.0** | 36.0 | 37.0 | 41.0 |
+| **Jerry Jeudy** | WR5 | Rec Yds | 401.0 | 405.0 | 410.0 | **421.5** | 436.0 | 463.0 | 508.0 |
+| **Jerry Jeudy** | WR5 | Rec TDs | 2.0 | 2.0 | 2.0 | **2.0** | 3.0 | 3.0 | 5.0 |
+| **Jerry Jeudy** | WR5 | Std Fantasy | 67.0 | 67.0 | 68.3 | **70.5** | 75.3 | 82.2 | 92.8 |
+| **Jerry Jeudy** | WR5 | DK Fantasy | 87.5 | 87.5 | 89.4 | **92.1** | 97.0 | 104.5 | 119.8 |
+| **KC Concepcion** | WR2 | Targets | 95.0 | 98.0 | 101.0 | **103.0** | 105.0 | 108.0 | 113.0 |
+| **KC Concepcion** | WR2 | Receptions | 62.0 | 65.0 | 66.0 | **68.0** | 70.0 | 72.0 | 78.0 |
+| **KC Concepcion** | WR2 | Rec Yds | 731.0 | 759.0 | 784.0 | **808.0** | 833.2 | 883.0 | 977.0 |
+| **KC Concepcion** | WR2 | Rec TDs | 2.0 | 2.0 | 2.0 | **2.0** | 2.0 | 3.0 | 5.0 |
+| **KC Concepcion** | WR2 | Std Fantasy | 125.8 | 129.8 | 133.5 | **137.1** | 141.5 | 150.3 | 163.4 |
+| **KC Concepcion** | WR2 | DK Fantasy | 160.8 | 166.3 | 170.9 | **175.3** | 180.4 | 190.5 | 210.7 |
+| **Malachi Corley** | WR7 | Targets | 7.0 | 7.0 | 8.0 | **9.0** | 10.0 | 11.0 | 15.0 |
+| **Malachi Corley** | WR7 | Receptions | 5.0 | 5.0 | 6.0 | **6.0** | 7.0 | 9.0 | 13.0 |
+| **Malachi Corley** | WR7 | Rec Yds | 52.0 | 59.0 | 59.0 | **70.0** | 84.2 | 111.0 | 195.0 |
+| **Malachi Corley** | WR7 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Malachi Corley** | WR7 | Std Fantasy | 7.9 | 8.4 | 8.9 | **10.3** | 12.1 | 16.3 | 24.5 |
+| **Malachi Corley** | WR7 | DK Fantasy | 10.9 | 10.9 | 12.0 | **13.6** | 15.8 | 20.7 | 32.5 |
+| **Tylan Wallace** | WR6 | Targets | 14.0 | 14.0 | 15.0 | **16.0** | 18.0 | 19.0 | 24.0 |
+| **Tylan Wallace** | WR6 | Receptions | 9.0 | 9.0 | 10.0 | **10.0** | 11.0 | 13.0 | 17.0 |
+| **Tylan Wallace** | WR6 | Rec Yds | 74.0 | 77.0 | 80.0 | **92.0** | 106.0 | 135.0 | 243.0 |
+| **Tylan Wallace** | WR6 | Rec TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 0.0 | 1.0 |
+| **Tylan Wallace** | WR6 | Std Fantasy | 10.9 | 12.2 | 13.1 | **14.4** | 16.3 | 20.8 | 32.8 |
+| **Tylan Wallace** | WR6 | DK Fantasy | 16.7 | 16.7 | 18.1 | **19.7** | 21.8 | 27.3 | 44.3 |
+| **Team Total** | — | Targets | 26.0 | 34.0 | 40.0 | **45.0** | 50.0 | 57.0 | 67.0 |
+| **Team Total** | — | Receptions | 17.0 | 21.0 | 26.0 | **30.0** | 33.0 | 38.0 | 44.0 |
+| **Team Total** | — | Rec Yds | 133.0 | 206.9 | 275.0 | **322.5** | 374.0 | 445.0 | 550.0 |
+| **Team Total** | — | Rec TDs | 0.0 | 0.0 | 1.0 | **2.0** | 3.0 | 5.0 | 7.0 |
+| **Team Total** | — | Std Fantasy | 25.7 | 39.2 | 50.6 | **60.4** | 70.8 | 85.2 | 102.7 |
+| **Team Total** | — | DK Fantasy | 37.2 | 50.7 | 64.6 | **76.2** | 87.6 | 104.5 | 123.5 |
 
 ## Defense & Special Teams
 
 | DST Team | Stat | Min | 5th Pct | 25th Pct | Median | 75th Pct | 95th Pct | Max |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Defense** | Sacks | 8.0 | 14.0 | 18.0 | **21.0** | 24.0 | 29.0 | 39.0 |
-| **Defense** | INTs | 0.0 | 1.0 | 2.0 | **3.0** | 4.0 | 7.0 | 10.0 |
-| **Defense** | Fumble Rec | 0.0 | 0.0 | 1.0 | **2.0** | 3.0 | 4.0 | 7.0 |
-| **Defense** | TDs | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 3.0 |
-| **Defense** | Pts Allowed | 36.0 | 59.0 | 77.0 | **90.0** | 104.0 | 125.0 | 151.0 |
-| **Defense** | Std Fantasy | 8.0 | 25.0 | 35.0 | **42.0** | 50.0 | 64.0 | 81.0 |
-| **Defense** | DK Fantasy | 8.0 | 25.0 | 35.0 | **42.0** | 50.0 | 64.0 | 81.0 |
+| **Defense** | Sacks | 0.0 | 1.0 | 3.0 | **4.0** | 6.0 | 8.0 | 12.0 |
+| **Defense** | INTs | 0.0 | 0.0 | 0.0 | **1.0** | 2.0 | 3.0 | 7.0 |
+| **Defense** | Fumble Rec | 0.0 | 0.0 | 0.0 | **0.0** | 1.0 | 2.0 | 4.0 |
+| **Defense** | TDs | 0.0 | 0.0 | 0.0 | **0.0** | 0.0 | 1.0 | 2.0 |
+| **Defense** | Pts Allowed | 6.0 | 23.0 | 34.0 | **41.5** | 51.0 | 65.0 | 83.0 |
+| **Defense** | Std Fantasy | -6.0 | 1.0 | 6.0 | **10.0** | 15.0 | 23.0 | 36.0 |
+| **Defense** | DK Fantasy | -6.0 | 1.0 | 6.0 | **10.0** | 15.0 | 23.0 | 36.0 |
 

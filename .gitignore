@@ -169,3 +169,16 @@ data/bankroll/actual/
 
 # Post Mortem page: my notes and graded results (money + ETR-derived; public repo).
 data/postmortem/
+
+# personal DFS take sheets (scripts/dfs_ownership/check_takes.py); public repo
+data/takes/
+
+# Private or paid content, held back until Cam says to publish (public repo).
+# Files already tracked are unaffected: leave those unstaged by hand.
+data/entries/
+data/dfs_ownership/**/paper_entries.json
+/DraftKings NFL DFS Projections*.csv
+/DK NFL Showdown Projections*.csv
+# per-player ETR figures
+docs/eda_outputs/lineup_conditions/PHASE0_REPORT.md
+docs/eda_outputs/lineup_conditions/phase0_*

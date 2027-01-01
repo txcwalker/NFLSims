@@ -1,277 +1,277 @@
 {
  "_metadata": {
-  "completed_week": 13,
+  "completed_week": 16,
   "league_nh_rate": {
-   "lead2": 0.0569,
-   "neutral": 0.0908,
-   "trail2": 0.2725
+   "lead2": 0.0593,
+   "neutral": 0.088,
+   "trail2": 0.2816
   },
-  "nh_log_effect": -0.2449,
+  "nh_log_effect": -0.2451,
   "pace_calibration": 0.52,
   "pace_tau2": {
    "lead2": 1e-06,
-   "neutral": 0.000332,
-   "trail2": 0.00038
+   "neutral": 0.000388,
+   "trail2": 0.000325
   },
   "prior_weight": 0.5,
   "year": 2026
  },
  "teams": {
   "ARI": {
-   "nh_lead2": 0.0402,
-   "nh_neutral": 0.0563,
-   "nh_trail2": 0.2659,
+   "nh_lead2": 0.0394,
+   "nh_neutral": 0.0538,
+   "nh_trail2": 0.2862,
    "pace_lead2": 1e-05,
-   "pace_neutral": -0.00222,
-   "pace_trail2": -0.00635
+   "pace_neutral": -0.00282,
+   "pace_trail2": -0.00525
   },
   "ATL": {
-   "nh_lead2": 0.0391,
-   "nh_neutral": 0.0968,
-   "nh_trail2": 0.2324,
-   "pace_lead2": 0.0,
-   "pace_neutral": 0.00527,
-   "pace_trail2": -0.00291
+   "nh_lead2": 0.0384,
+   "nh_neutral": 0.1079,
+   "nh_trail2": 0.2549,
+   "pace_lead2": 1e-05,
+   "pace_neutral": 0.00378,
+   "pace_trail2": -0.00113
   },
   "BAL": {
-   "nh_lead2": 0.0082,
-   "nh_neutral": 0.0303,
-   "nh_trail2": 0.1262,
+   "nh_lead2": 0.0061,
+   "nh_neutral": 0.0389,
+   "nh_trail2": 0.1291,
    "pace_lead2": 2e-05,
-   "pace_neutral": 0.00343,
-   "pace_trail2": 0.01093
+   "pace_neutral": 0.00305,
+   "pace_trail2": 0.01019
   },
   "BUF": {
-   "nh_lead2": 0.044,
-   "nh_neutral": 0.061,
-   "nh_trail2": 0.1652,
-   "pace_lead2": 3e-05,
-   "pace_neutral": 0.00251,
-   "pace_trail2": 0.00029
+   "nh_lead2": 0.0438,
+   "nh_neutral": 0.0573,
+   "nh_trail2": 0.1952,
+   "pace_lead2": 4e-05,
+   "pace_neutral": 0.00265,
+   "pace_trail2": -0.00105
   },
   "CAR": {
-   "nh_lead2": 0.0731,
-   "nh_neutral": 0.0591,
-   "nh_trail2": 0.2991,
-   "pace_lead2": -7e-05,
-   "pace_neutral": -0.01044,
-   "pace_trail2": -0.00209
+   "nh_lead2": 0.0589,
+   "nh_neutral": 0.0811,
+   "nh_trail2": 0.3001,
+   "pace_lead2": -9e-05,
+   "pace_neutral": -0.01184,
+   "pace_trail2": -0.00172
   },
   "CHI": {
    "nh_lead2": 0.0508,
-   "nh_neutral": 0.0744,
-   "nh_trail2": 0.2211,
+   "nh_neutral": 0.067,
+   "nh_trail2": 0.2344,
    "pace_lead2": -6e-05,
-   "pace_neutral": -0.01059,
-   "pace_trail2": -0.01237
+   "pace_neutral": -0.01127,
+   "pace_trail2": -0.0095
   },
   "CIN": {
-   "nh_lead2": 0.0297,
-   "nh_neutral": 0.015,
-   "nh_trail2": 0.1624,
-   "pace_lead2": 6e-05,
-   "pace_neutral": 0.01011,
-   "pace_trail2": 0.00904
+   "nh_lead2": 0.0258,
+   "nh_neutral": 0.0205,
+   "nh_trail2": 0.1637,
+   "pace_lead2": 7e-05,
+   "pace_neutral": 0.01222,
+   "pace_trail2": 0.00969
   },
   "CLE": {
-   "nh_lead2": 0.0169,
-   "nh_neutral": 0.0551,
-   "nh_trail2": 0.2092,
-   "pace_lead2": -0.0,
-   "pace_neutral": -0.00416,
-   "pace_trail2": 0.00308
+   "nh_lead2": 0.008,
+   "nh_neutral": 0.0531,
+   "nh_trail2": 0.2594,
+   "pace_lead2": 2e-05,
+   "pace_neutral": -0.00298,
+   "pace_trail2": 0.0042
   },
   "DAL": {
    "nh_lead2": 0.0489,
-   "nh_neutral": 0.0467,
-   "nh_trail2": 0.3105,
+   "nh_neutral": 0.0481,
+   "nh_trail2": 0.2893,
    "pace_lead2": -7e-05,
-   "pace_neutral": -0.02108,
-   "pace_trail2": -0.01518
+   "pace_neutral": -0.02231,
+   "pace_trail2": -0.01467
   },
   "DEN": {
-   "nh_lead2": 0.0898,
-   "nh_neutral": 0.1209,
-   "nh_trail2": 0.2091,
+   "nh_lead2": 0.0912,
+   "nh_neutral": 0.1075,
+   "nh_trail2": 0.2113,
    "pace_lead2": 1e-05,
-   "pace_neutral": 0.00263,
-   "pace_trail2": -0.00332
+   "pace_neutral": 0.00277,
+   "pace_trail2": -0.00284
   },
   "DET": {
-   "nh_lead2": 0.035,
-   "nh_neutral": 0.0551,
-   "nh_trail2": 0.2404,
-   "pace_lead2": -6e-05,
-   "pace_neutral": -0.00843,
-   "pace_trail2": -0.00333
+   "nh_lead2": 0.0279,
+   "nh_neutral": 0.0528,
+   "nh_trail2": 0.2422,
+   "pace_lead2": -7e-05,
+   "pace_neutral": -0.01134,
+   "pace_trail2": -0.00286
   },
   "GB": {
-   "nh_lead2": 0.0917,
-   "nh_neutral": 0.1336,
-   "nh_trail2": 0.3364,
-   "pace_lead2": 4e-05,
-   "pace_neutral": 0.00794,
-   "pace_trail2": -0.00296
+   "nh_lead2": 0.0887,
+   "nh_neutral": 0.1316,
+   "nh_trail2": 0.3376,
+   "pace_lead2": 5e-05,
+   "pace_neutral": 0.0083,
+   "pace_trail2": -0.00049
   },
   "HOU": {
-   "nh_lead2": 0.0185,
-   "nh_neutral": 0.0571,
-   "nh_trail2": 0.1985,
+   "nh_lead2": 0.0177,
+   "nh_neutral": 0.05,
+   "nh_trail2": 0.2392,
    "pace_lead2": -0.0,
-   "pace_neutral": 0.0054,
-   "pace_trail2": 0.00397
+   "pace_neutral": 0.00652,
+   "pace_trail2": 0.00139
   },
   "IND": {
-   "nh_lead2": 0.0307,
-   "nh_neutral": 0.0389,
-   "nh_trail2": 0.2061,
-   "pace_lead2": -2e-05,
-   "pace_neutral": 0.00224,
-   "pace_trail2": 0.00674
+   "nh_lead2": 0.022,
+   "nh_neutral": 0.04,
+   "nh_trail2": 0.1696,
+   "pace_lead2": -0.0,
+   "pace_neutral": 0.00504,
+   "pace_trail2": 0.01268
   },
   "JAX": {
-   "nh_lead2": 0.0273,
-   "nh_neutral": 0.0761,
-   "nh_trail2": 0.3112,
-   "pace_lead2": 6e-05,
-   "pace_neutral": 0.01561,
-   "pace_trail2": -0.0014
+   "nh_lead2": 0.0309,
+   "nh_neutral": 0.0732,
+   "nh_trail2": 0.3134,
+   "pace_lead2": 8e-05,
+   "pace_neutral": 0.01637,
+   "pace_trail2": -0.00113
   },
   "KC": {
-   "nh_lead2": 0.0069,
-   "nh_neutral": 0.0077,
-   "nh_trail2": 0.1624,
+   "nh_lead2": 0.0055,
+   "nh_neutral": 0.0065,
+   "nh_trail2": 0.1675,
    "pace_lead2": -6e-05,
-   "pace_neutral": -0.01152,
-   "pace_trail2": 0.00065
+   "pace_neutral": -0.01427,
+   "pace_trail2": 0.00068
   },
   "LA": {
-   "nh_lead2": 0.0407,
-   "nh_neutral": 0.1073,
-   "nh_trail2": 0.3002,
-   "pace_lead2": -1e-05,
-   "pace_neutral": 0.00285,
-   "pace_trail2": -0.01148
+   "nh_lead2": 0.0405,
+   "nh_neutral": 0.1009,
+   "nh_trail2": 0.3398,
+   "pace_lead2": -0.0,
+   "pace_neutral": 0.00522,
+   "pace_trail2": -0.00464
   },
   "LAC": {
-   "nh_lead2": 0.0232,
-   "nh_neutral": 0.0272,
-   "nh_trail2": 0.2027,
-   "pace_lead2": -0.0,
-   "pace_neutral": -0.00518,
-   "pace_trail2": 0.00232
+   "nh_lead2": 0.0172,
+   "nh_neutral": 0.0263,
+   "nh_trail2": 0.2454,
+   "pace_lead2": 0.0,
+   "pace_neutral": -0.00799,
+   "pace_trail2": 0.00136
   },
   "LV": {
-   "nh_lead2": 0.0671,
-   "nh_neutral": 0.0597,
-   "nh_trail2": 0.2748,
-   "pace_lead2": -2e-05,
-   "pace_neutral": -0.00432,
-   "pace_trail2": -0.01039
+   "nh_lead2": 0.0468,
+   "nh_neutral": 0.0639,
+   "nh_trail2": 0.2701,
+   "pace_lead2": -5e-05,
+   "pace_neutral": -0.00543,
+   "pace_trail2": -0.01343
   },
   "MIA": {
-   "nh_lead2": 0.0142,
-   "nh_neutral": 0.0317,
-   "nh_trail2": 0.1669,
+   "nh_lead2": 0.0118,
+   "nh_neutral": 0.0364,
+   "nh_trail2": 0.1572,
    "pace_lead2": 4e-05,
-   "pace_neutral": 0.00561,
-   "pace_trail2": 0.01993
+   "pace_neutral": 0.00618,
+   "pace_trail2": 0.01519
   },
   "MIN": {
-   "nh_lead2": 0.0714,
-   "nh_neutral": 0.0943,
-   "nh_trail2": 0.2745,
-   "pace_lead2": 1e-05,
-   "pace_neutral": 0.00885,
-   "pace_trail2": 0.01187
+   "nh_lead2": 0.0705,
+   "nh_neutral": 0.0978,
+   "nh_trail2": 0.2931,
+   "pace_lead2": 2e-05,
+   "pace_neutral": 0.00837,
+   "pace_trail2": 0.01325
   },
   "NE": {
-   "nh_lead2": 0.0158,
-   "nh_neutral": 0.019,
-   "nh_trail2": 0.0908,
+   "nh_lead2": 0.0148,
+   "nh_neutral": 0.0204,
+   "nh_trail2": 0.0911,
    "pace_lead2": -6e-05,
-   "pace_neutral": -0.01114,
-   "pace_trail2": -0.00405
+   "pace_neutral": -0.01304,
+   "pace_trail2": -0.0041
   },
   "NO": {
-   "nh_lead2": 0.0852,
-   "nh_neutral": 0.2316,
-   "nh_trail2": 0.3967,
-   "pace_lead2": 0.0,
-   "pace_neutral": -0.00485,
-   "pace_trail2": -0.00125
+   "nh_lead2": 0.1238,
+   "nh_neutral": 0.2351,
+   "nh_trail2": 0.3808,
+   "pace_lead2": -4e-05,
+   "pace_neutral": -0.00507,
+   "pace_trail2": -0.00434
   },
   "NYG": {
-   "nh_lead2": 0.1693,
-   "nh_neutral": 0.1793,
-   "nh_trail2": 0.3508,
-   "pace_lead2": 0.0,
-   "pace_neutral": 0.00532,
-   "pace_trail2": -0.00355
+   "nh_lead2": 0.1762,
+   "nh_neutral": 0.1642,
+   "nh_trail2": 0.3209,
+   "pace_lead2": -0.0,
+   "pace_neutral": 0.00765,
+   "pace_trail2": 0.00077
   },
   "NYJ": {
-   "nh_lead2": 0.0672,
-   "nh_neutral": 0.0695,
-   "nh_trail2": 0.2368,
-   "pace_lead2": 0.0,
-   "pace_neutral": 0.0012,
-   "pace_trail2": 4e-05
+   "nh_lead2": 0.1291,
+   "nh_neutral": 0.0634,
+   "nh_trail2": 0.2379,
+   "pace_lead2": -1e-05,
+   "pace_neutral": 0.00151,
+   "pace_trail2": 0.00029
   },
   "PHI": {
-   "nh_lead2": 0.1482,
-   "nh_neutral": 0.2104,
-   "nh_trail2": 0.5235,
+   "nh_lead2": 0.1529,
+   "nh_neutral": 0.1945,
+   "nh_trail2": 0.4997,
    "pace_lead2": 3e-05,
-   "pace_neutral": 0.00375,
-   "pace_trail2": -8e-05
+   "pace_neutral": 0.0035,
+   "pace_trail2": 0.00188
   },
   "PIT": {
-   "nh_lead2": 0.1059,
-   "nh_neutral": 0.106,
-   "nh_trail2": 0.2884,
+   "nh_lead2": 0.1094,
+   "nh_neutral": 0.0949,
+   "nh_trail2": 0.325,
    "pace_lead2": 3e-05,
-   "pace_neutral": 0.01486,
-   "pace_trail2": 0.0002
+   "pace_neutral": 0.01234,
+   "pace_trail2": -0.00055
   },
   "SEA": {
-   "nh_lead2": 0.0396,
-   "nh_neutral": 0.0553,
-   "nh_trail2": 0.2254,
+   "nh_lead2": 0.037,
+   "nh_neutral": 0.0454,
+   "nh_trail2": 0.2283,
    "pace_lead2": 4e-05,
-   "pace_neutral": 0.00219,
-   "pace_trail2": 0.00039
+   "pace_neutral": 0.00448,
+   "pace_trail2": 0.00048
   },
   "SF": {
-   "nh_lead2": 0.0236,
-   "nh_neutral": 0.0367,
-   "nh_trail2": 0.1285,
-   "pace_lead2": -0.0,
-   "pace_neutral": -0.01005,
-   "pace_trail2": -0.01072
+   "nh_lead2": 0.0178,
+   "nh_neutral": 0.0366,
+   "nh_trail2": 0.1447,
+   "pace_lead2": 1e-05,
+   "pace_neutral": -0.00883,
+   "pace_trail2": -0.0095
   },
   "TB": {
-   "nh_lead2": 0.0757,
-   "nh_neutral": 0.0816,
-   "nh_trail2": 0.2305,
-   "pace_lead2": 8e-05,
-   "pace_neutral": 0.01832,
-   "pace_trail2": 0.01033
+   "nh_lead2": 0.0629,
+   "nh_neutral": 0.0738,
+   "nh_trail2": 0.2233,
+   "pace_lead2": 9e-05,
+   "pace_neutral": 0.02072,
+   "pace_trail2": 0.00745
   },
   "TEN": {
-   "nh_lead2": 0.3635,
-   "nh_neutral": 0.2818,
-   "nh_trail2": 0.4389,
-   "pace_lead2": -0.0,
-   "pace_neutral": 0.00243,
-   "pace_trail2": 0.00652
+   "nh_lead2": 0.4622,
+   "nh_neutral": 0.3082,
+   "nh_trail2": 0.4798,
+   "pace_lead2": -4e-05,
+   "pace_neutral": 0.003,
+   "pace_trail2": -0.00087
   },
   "WAS": {
-   "nh_lead2": 0.4401,
-   "nh_neutral": 0.3645,
-   "nh_trail2": 0.5303,
+   "nh_lead2": 0.4978,
+   "nh_neutral": 0.3185,
+   "nh_trail2": 0.5268,
    "pace_lead2": 0.0,
-   "pace_neutral": -0.00234,
-   "pace_trail2": 0.00131
+   "pace_neutral": -0.00277,
+   "pace_trail2": 0.00103
   }
  }
 }
